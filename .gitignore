@@ -1,0 +1,7 @@
+app/build/
+tests/out/
+base/.toolchain/
+base/.venv/
+*.img
+.DS_Store
+firmware.json

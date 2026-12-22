@@ -1,0 +1,18 @@
+# a forged session (tests/forge_store.py) in the flash: the FM-1 starts, plays, draws, and says nothing went wrong
+flash_load out:forged.img
+reboot
+wait 800
+shot forged.png
+tap PLAY
+wait 3000
+expect run 1
+expect dropped 0
+turn PRESET 1
+wait 2200
+turn PRESET 1
+wait 2200
+peakreset
+wait 1000
+expect peak_db_max <0
+tap PLAY
+expect sick 0

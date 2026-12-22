@@ -1,0 +1,23 @@
+# a power cut in the middle of a save: the next start has the old session or the new one, whole, and runs
+wait 600
+turn PRESET 1
+wait 100
+tap SAVE
+wait 100
+expect store_writes 1
+turn PRESET 1
+wait 100
+turn K1 3
+tap SAVE
+crash_in_save
+wait 800
+tap PLAY
+wait 1500
+expect run 1
+expect dropped 0
+tap PLAY
+crash
+wait 800
+tap PLAY
+wait 1000
+expect run 1

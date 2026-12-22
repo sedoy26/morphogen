@@ -1,0 +1,18 @@
+# part 2: the damaged flash: the session is refused, the FM-1 starts on the factory scenes, and saves again
+flash_load out:damaged.img
+reboot
+wait 800
+expect scene 0
+expect act 58
+tap PLAY
+wait 1500
+expect run 1
+expect step >5
+tap PLAY
+turn K1 2
+tap SAVE
+wait 100
+expect save_rc 0
+reboot
+wait 800
+expect act 62

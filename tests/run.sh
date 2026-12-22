@@ -1,0 +1,74 @@
+#!/bin/sh
+# MORPHOGEN's tests, all of them: the engine (sanitizers, every scene's progression, torture, fuzz), the FM-1 build
+# and its checks (stack, RAM, flash, no doubles, no 64-bit multiply beside a load, register access), the host simulator
+# (plain and with sanitizers) through every scenario in tests/host, damaged and forged flash, the browser emulator.
+#   tests/run.sh [FUZZ_ROUNDS]
+set -eu
+cd "$(dirname "$0")/.."
+PY=base/.venv/bin/python
+NODE=base/.toolchain/node/bin/node
+OUT=tests/out
+HO=$OUT/host
+mkdir -p "$HO"
+fail() { echo "FAIL: $*"; exit 1; }
+
+echo "== engine (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off \
+   app/core.c tests/engine_test.c -o "$OUT/engine_test" -lm
+"$OUT/engine_test" "${1:-3000}" | tee "$OUT/engine.log" | grep -E "^scene [0-9]|^torture|^fuzz|PASS|FAIL"
+grep -q "ALL PASS" "$OUT/engine.log" || fail engine
+
+echo "== FM-1 build and its checks"
+$PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }
+grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
+grep -q "FAIL" "$OUT/build.log" && fail "build checks"
+
+scenarios() {   # $1: the simulator
+    for t in play sync save governor powercut corrupt-a; do
+        "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
+        grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
+        echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"
+    done
+    $PY - "$HO/saved.img" "$HO/damaged.img" <<'PYEOF'
+import sys
+d = bytearray(open(sys.argv[1], "rb").read())
+for base in (0xFC000, 0xFD000):            # both of the session's sectors: bit errors all through them
+    for i in range(0x40, 0x400, 7):
+        d[base + i] ^= 0x5A
+open(sys.argv[2], "wb").write(d)
+PYEOF
+    "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"
+    echo "  ok   damaged flash: refused, factory scenes, saves again"
+    for k in short garbage hostile; do
+        $PY tests/forge_store.py "$HO/saved.img" "$HO/forged.img" $k
+        "$1" tests/host/forged.txt "$HO" > "$HO/forged-$k.log" 2>&1 || true
+        grep -q "FAIL\|ERROR\|runtime error" "$HO/forged-$k.log" && fail "forged session: $k"
+        echo "  ok   forged session ($k): starts, plays"
+    done
+}
+
+echo "== host simulator"
+$PY base/tools/build.py app --host > "$OUT/host-build.log" 2>&1 || fail "host build"
+scenarios app/build/host/morphogen_host
+
+echo "== host simulator, ASan and UBSan"
+CC="$PWD/tests/cc-san.sh" $PY base/tools/build.py app --host > "$OUT/host-san-build.log" 2>&1 || fail "host build (sanitizers)"
+mv app/build/host/morphogen_host app/build/host/morphogen_host_san
+scenarios app/build/host/morphogen_host_san
+$PY base/tools/build.py app --host > /dev/null 2>&1
+
+echo "== browser emulator"
+if [ -f "$HOME/emsdk/emsdk_env.sh" ]; then
+    export EMSDK_PYTHON="${EMSDK_PYTHON:-$(command -v python3.11 || command -v python3)}"
+    . "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+fi
+if command -v emcc > /dev/null; then
+    $PY base/tools/build.py app --web > "$OUT/web-build.log" 2>&1 || fail "web build"
+    $NODE tests/emu_test.mjs | tee "$OUT/emu.log" | tail -3
+    grep -q "FAIL" "$OUT/emu.log" && fail emulator
+else
+    echo "  (skipped: no emcc; ~/emsdk/emsdk_env.sh)"
+fi
+echo
+echo "ALL PASS: $(grep '^package' "$OUT/build.log")"

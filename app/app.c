@@ -1,0 +1,847 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* MORPHOGEN on fm1-base: the panel, the screen, the session in flash and the load governor around the engine
+ * (core.c, compiled apart at -O2). Part of the unity build (device/unity.c, host/plat_host.c), after the platform:
+ * gfx.c and announce.c are in scope.
+ *
+ * Threads: the engine belongs to the audio interrupt (app_render). The UI never calls it while audio runs: it posts
+ * commands to a single-producer single-consumer ring that the render drains before each block, and reads a snapshot
+ * the render publishes after each block. The visual worlds (morph_row) read only plain ints of the engine: a torn
+ * read draws a pixel wrong for one frame, nothing more. */
+#include "core.h"
+
+/* the engine's control ids (core.c) */
+enum {
+    G_ACT, G_EVO, G_COLOR, G_SPACE, G_BPM, G_ROOT, G_EXT, G_RUN, G_MASK, G_SEED, G_FOCUS, G_VOL, G_FREEZE, G_SCENE,
+    G_CHAN, G_CMD, G_STEP, G_FX, G_CLOCK, G_SCALE = 24, G_CHORD = 25, G_ARM = 26, G_CAPTURE = 27, G_QUEUED = 28,
+    G_SWING = 29, G_FORM = 32, G_FORM_RAW = 33, G_COHERE = 35, G_COHERENCE = 50, G_STATS = 51, G_CAP = 60,
+    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 68
+};
+enum {
+    L_MACHINE, L_GEN, L_MODE, L_LEVEL, L_PAN, L_LENGTH, L_HITS, L_ROTATE, L_PROB, L_RANGE, L_ATTACK, L_RELEASE,
+    L_INDEX, L_RATIO, L_FEEDBACK, L_DETUNE, L_DELAY, L_REVERB, L_LFO_RATE, L_LFO_DEPTH, L_LFO_SHAPE, L_LFO_TARGET,
+    L_GATE, L_MUTATION, L_LOCK, L_N
+};
+#define GEN_CONVERGE 9
+#define SCENE_FIELDS (32 + 4 * L_N + 128)
+
+/* ------------------------------------------------------------------ commands, UI -> render --- */
+enum { C_SET, C_LAYER, C_LOCAL, C_FX, C_PANIC, C_SCENE, C_STORE, C_CAPTURE, C_UNDO, C_CONVERGE };
+typedef struct {
+    uint8_t kind;
+    int16_t a;
+    int32_t b;
+} mg_cmd_t;
+#define MG_Q 64u
+static mg_cmd_t mg_q[MG_Q];
+static volatile uint32_t mg_wr, mg_rd, mg_dropped;
+
+static void post(int kind, int a, int32_t b)
+{
+    uint32_t w = mg_wr;
+    if (w - mg_rd >= MG_Q) { /* full: dropped, never waited for */
+        mg_dropped++;
+        return;
+    }
+    mg_q[w & (MG_Q - 1u)] = (mg_cmd_t){(uint8_t)kind, (int16_t)a, b};
+    __asm__ volatile("" ::: "memory"); /* the slot is written before the index moves */
+    mg_wr = w + 1u;
+}
+
+/* ------------------------------------------------------------------ snapshot, render -> UI --- */
+static volatile int32_t snap_g[G_N], snap_l[4][L_N];
+static volatile uint32_t snap_acks; /* commands applied so far (C_STORE waits on it) */
+
+/* ------------------------------------------------------------------------------- governor --- */
+/* The FM-1's DSP capacity for this engine was never measured, so nothing here assumes it. app_overload (the platform,
+ * after a render past 90 % of its block) sheds: two voices at a time down to 4, then convergence voices down to 3,
+ * then, if blocks still run over, the engine is bypassed (silence, "CPU LIMIT" on the screen) so that the main loop
+ * always runs and feeds the watchdog: an engine too heavy for the chip is quiet, never a restart. Calm blocks (under
+ * half load for 2 s) give a step back each time; a bypass is left only by the player (a scene, PLAY, panic). */
+#define GOV_BYPASS_AFTER 16u                /* overloads at the floor before the engine is bypassed */
+static volatile uint32_t gov_overloads;
+static volatile int gov_bypass;
+static uint32_t gov_calm, gov_floor_hits;
+static int gov_cap = 16, gov_cvcap = 6;
+
+void app_overload(void)                    /* audio interrupt, right after the render */
+{
+    gov_overloads = gov_overloads + 1u;
+    gov_calm = 0;
+    if (gov_cap > 4) {
+        gov_cap = gov_cap - 2 < 4 ? 4 : gov_cap - 2;
+        morph_set(G_CAP, gov_cap);
+    } else if (gov_cvcap > 3) {
+        gov_cvcap--;
+        morph_set(G_CVCAP_SET, gov_cvcap);
+    } else if (!gov_bypass && ++gov_floor_hits >= GOV_BYPASS_AFTER) {
+        gov_bypass = 1;
+        if (morph_get(G_RUN)) morph_set(G_TOGGLE, 1);   /* stopped: nothing plays on unheard */
+        morph_panic();
+    }
+}
+
+static void governor_calm(void)            /* audio interrupt: one step back after 2 s under half load */
+{
+    if (gov_bypass || (gov_cap == 16 && gov_cvcap == 6)) return;
+    if (plat_cpu_pct() >= 50u) {
+        gov_calm = 0;
+        return;
+    }
+    if (++gov_calm < 2u * 44100u / APP_BLOCK) return;
+    gov_calm = 0;
+    gov_floor_hits = 0;
+    if (gov_cvcap < 6) morph_set(G_CVCAP_SET, ++gov_cvcap);
+    else morph_set(G_CAP, ++gov_cap);
+}
+
+static void governor_resume(void)          /* audio interrupt: the player asked for sound again after a bypass */
+{
+    if (!gov_bypass) return;
+    gov_bypass = 0;
+    gov_floor_hits = 0;
+}
+
+#ifdef PLAT_HOST
+static volatile uint32_t host_overloads;   /* the host's "overload N": N overloads at the next render */
+#endif
+
+/* ---------------------------------------------------------------------------------- audio --- */
+static float mg_gain;                      /* glides to MASTER: no step at a block's edge */
+
+static void apply(const mg_cmd_t *c)
+{
+    if (c->kind == C_SCENE || c->kind == C_PANIC || c->kind == C_CONVERGE || (c->kind == C_SET && c->a == G_TOGGLE))
+        governor_resume();
+    switch (c->kind) {
+    case C_SET: morph_set(c->a, c->b); break;
+    case C_LAYER: morph_layer_set(c->a / 32, c->a % 32, c->b); break;
+    case C_LOCAL: morph_local(c->a, c->b); break;
+    case C_FX: morph_fx(c->a, c->b); break;
+    case C_PANIC: morph_panic(); break;
+    case C_SCENE: morph_scene(c->a, 0); break;
+    case C_STORE: morph_scene(c->a, 1); break;
+    case C_CAPTURE: morph_capture(c->a, c->b); break;
+    case C_UNDO: morph_undo(); break;
+    case C_CONVERGE: morph_convergence_preset(); break;
+    }
+}
+
+static void publish(void)
+{
+    for (int i = 0; i < G_N; i++) snap_g[i] = morph_get(i);
+    for (int l = 0; l < 4; l++)
+        for (int p = 0; p < L_N; p++) snap_l[l][p] = morph_layer_get(l, p);
+}
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    uint32_t pkt;
+    int port;
+    while (mg_rd != mg_wr) {
+        __asm__ volatile("" ::: "memory");
+        mg_cmd_t c = mg_q[mg_rd & (MG_Q - 1u)];
+        mg_rd = mg_rd + 1u;
+        apply(&c);
+        snap_acks = snap_acks + 1u;
+    }
+    while (plat_midi_in(&pkt, &port)) morph_midi((int)((pkt >> 8) & 0xFFu), (int)((pkt >> 16) & 0x7Fu), (int)((pkt >> 24) & 0x7Fu));
+    governor_calm();
+#ifdef PLAT_HOST
+    while (host_overloads) {
+        host_overloads = host_overloads - 1u;
+        app_overload();
+    }
+#endif
+    float target = (float)master_q12 * (8388000.0f / 4096.0f);
+    if (gov_bypass) {                       /* the engine is bypassed: silence, nothing computed */
+        for (uint32_t i = 0; i < 2u * n; i++) lr[i] = 0;
+        mg_gain = 0;
+        publish();
+        return;
+    }
+    for (uint32_t off = 0; off < n;) {
+        uint32_t len = n - off > 256u ? 256u : n - off;
+        morph_block((int)len);
+        const float *a = morph_audio();
+        for (uint32_t i = 0; i < len; i++) {
+            mg_gain += (target - mg_gain) * 0.004f;
+            lr[2u * (off + i)] = (int32_t)(a[2u * i] * mg_gain);
+            lr[2u * (off + i) + 1u] = (int32_t)(a[2u * i + 1u] * mg_gain);
+        }
+        off += len;
+    }
+    publish();
+}
+
+void app_panic(void)                       /* silence now (before an update rewrites the flash) */
+{
+    uint32_t f = plat_lock();
+    morph_panic();
+    plat_unlock(f);
+}
+
+/* -------------------------------------------------------------------------------- session --- */
+/* The session in flash: the eight scenes and the player's settings. Loaded whole or not at all: the length, magic,
+ * version and checksum must match, and every value goes through the engine's own clamps (morph_scene_set). Not
+ * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
+#define SES_MAGIC 0x3146524Du               /* "MRF1" */
+#define SES_VERSION 1u
+typedef struct {
+    uint32_t magic;
+    uint16_t version, size;
+    uint8_t slot, chan, cmd, sync;          /* scene, MIDI channel 0..15, command notes, 0 AUTO / 1 INTERNAL */
+    uint8_t kbd, octave, rsv[2];
+    uint8_t world[8];                       /* each scene's visual world */
+    uint16_t global[8][32];
+    uint8_t layer[8][4 * L_N];
+    uint8_t pattern[8][128];
+    uint32_t sum;
+} session_t;
+static session_t ses;
+
+static uint32_t ses_sum(const session_t *s)
+{
+    const uint8_t *p = (const uint8_t *)s;
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < (uint32_t)((const uint8_t *)&s->sum - p); i++) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+static struct {
+    int kbd;                                /* 0 scale notes, 1 chords and roots, 2 chromatic */
+    int octave;                             /* -2 .. +2 */
+    uint8_t world[8];
+    int dirty;                              /* changed since the last save: SAVE lit */
+    int save_state;                         /* 0 none, 1 waiting for the engine's copy, 2 waiting for the stop */
+    uint32_t save_ack;
+    int save_rc;
+    uint32_t saves;
+} st = {0, 0, {0, 3, 7, 1, 5, 6, 2, 8}, 0, 0, 0, 0, 0};
+
+static int session_load(void)
+{
+    int n = plat_store_load(OBJ_SESSION, &ses, sizeof ses);
+    if (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION || ses.size != sizeof ses
+        || ses.sum != ses_sum(&ses))
+        return 0;
+    for (int s = 0; s < 8; s++) {
+        for (int f = 0; f < 32; f++) morph_scene_set(s, f, ses.global[s][f]);
+        for (int f = 0; f < 4 * L_N; f++) morph_scene_set(s, 32 + f, ses.layer[s][f]);
+        for (int f = 0; f < 128; f++) morph_scene_set(s, 32 + 4 * L_N + f, ses.pattern[s][f]);
+        st.world[s] = (uint8_t)(ses.world[s] % 12u);
+    }
+    morph_set(G_CHAN, ses.chan & 15);
+    morph_set(G_CMD, ses.cmd & 1);
+    morph_set(G_SYNC, ses.sync & 1);
+    st.kbd = ses.kbd % 3u;
+    st.octave = clamp((int8_t)ses.octave, -2, 2);
+    morph_scene(ses.slot & 7, 0);
+    return 1;
+}
+
+static void session_build(void)            /* the engine's scenes into ses (the render locked out meanwhile) */
+{
+    uint32_t f = plat_lock();
+    for (int s = 0; s < 8; s++) {
+        for (int f = 0; f < 32; f++) ses.global[s][f] = (uint16_t)morph_scene_get(s, f);
+        for (int f = 0; f < 4 * L_N; f++) ses.layer[s][f] = (uint8_t)morph_scene_get(s, 32 + f);
+        for (int f = 0; f < 128; f++) ses.pattern[s][f] = (uint8_t)morph_scene_get(s, 32 + 4 * L_N + f);
+    }
+    plat_unlock(f);
+    ses.magic = SES_MAGIC;
+    ses.version = SES_VERSION;
+    ses.size = (uint16_t)sizeof ses;
+    ses.slot = (uint8_t)snap_g[G_SCENE];
+    ses.chan = (uint8_t)snap_g[G_CHAN];
+    ses.cmd = (uint8_t)snap_g[G_CMD];
+    ses.sync = (uint8_t)snap_g[G_SYNC];
+    ses.kbd = (uint8_t)st.kbd;
+    ses.octave = (uint8_t)(int8_t)st.octave;
+    for (int s = 0; s < 8; s++) ses.world[s] = st.world[s];
+    ses.sum = ses_sum(&ses);
+}
+
+/* the last start failed (fm1-base's boot guard: a crash or hang in its first 30 s): the saved session is left alone
+ * this time, so nothing saved can keep the FM-1 from starting. The host simulator's "badstart" makes the next start
+ * one (app_host_cmd) */
+#ifdef PLAT_HOST
+static int host_bad_start;
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
+{
+    (void)b; (void)c; (void)d;
+    if (!strcmp(cmd, "overload")) {         /* overload N: the platform's overload call, N times */
+        host_overloads = (uint32_t)atoi(a);
+        return 1;
+    }
+    if (strcmp(cmd, "badstart")) return 0;
+    host_bad_start = 1;
+    return 1;
+}
+static int last_start_failed(void)
+{
+    int f = host_bad_start;
+    host_bad_start = 0;
+    return f;
+}
+#else
+static int last_start_failed(void) { return bootguard.failed != 0; }
+#endif
+
+void app_init(void)
+{
+    morph_init(44100);
+    morph_set(G_CHAN, 15);                 /* channel 16: an MPC's pads on other channels pass by */
+    if (!last_start_failed()) session_load();
+    publish();
+}
+
+/* -------------------------------------------------------------------------------- the UI --- */
+static const char *const MACHINES[8] = {"ACID", "DUB", "FRACTAL", "DRIFT", "GLITCH", "RESON", "POLY", "TEXTURE"};
+static const char *const GENS[10] = {"EUCLID", "TURING", "WALK", "ARP", "CHORD", "DRONE",
+                                     "CELL", "MARKOV", "COUNTER", "CONVERGE"};
+static const char *const MODES[4] = {"FOLLOW", "GEN", "RESPOND", "OFF"};
+static const char *const SCALES[6] = {"DORIAN", "MAJOR", "MINOR", "PHRYG", "MIXO", "PENTA"};
+static const char *const ROMAN[7] = {"I", "II", "III", "IV", "V", "VI", "VII"};
+static const char *const FORMS[5] = {"MANUAL", "DEEP", "ASCENT", "CINEMA", "WALK"};
+static const char *const NOTES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const SHAPES[4] = {"SINE", "SQUARE", "TRI", "RANDOM"};
+static const char *const TARGETS[4] = {"INDEX", "PITCH", "AMP", "PAN"};
+static const char *const WORLDS[12] = {"TUNNEL", "TERRAIN", "STRUCTURE", "PLOTTER", "MATTER", "SIGNAL",
+                                       "PLASMA", "RECURSION", "JULIA", "MANDELBROT", "IFS", "BRANCH"};
+static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
+static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
+static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
+                                      {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
+
+enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
+       F_COHERE };
+typedef struct {
+    const char *label;
+    uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter */
+    uint8_t id, step, fmt;
+} control_t;
+typedef struct {
+    const char *name;
+    control_t c[4];
+} page_t;
+enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_N };
+static const page_t PAGES[P_N] = {
+    {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
+              {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
+    {"SEQUENCE", {{"LENGTH", 1, L_LENGTH, 1, F_NUM}, {"HITS", 1, L_HITS, 1, F_NUM},
+                  {"ROTATE", 1, L_ROTATE, 1, F_NUM}, {"PROB", 1, L_PROB, 2, F_NUM}}},
+    {"HARMONY", {{"ROOT", 0, G_ROOT, 1, F_NOTE}, {"SCALE", 0, G_SCALE, 1, F_SCALE},
+                 {"CHORD", 0, G_CHORD, 1, F_CHORD}, {"FORM", 0, G_FORM, 1, F_FORM}}},
+    {"SETUP", {{"TEMPO", 0, G_BPM, 1, F_NUM}, {"SYNC", 0, G_SYNC, 1, F_SYNC},
+               {"CHANNEL", 0, G_CHAN, 1, F_CHAN}, {"COMMANDS", 0, G_CMD, 1, F_ONOFF}}},
+    {"EFFECTS", {{"DELAY", 1, L_DELAY, 2, F_NUM}, {"REVERB", 1, L_REVERB, 2, F_NUM},
+                 {"SWING", 0, G_SWING, 2, F_NUM}, {"MUTATION", 1, L_MUTATION, 2, F_NUM}}},
+    {"SOUND", {{"MACHINE", 1, L_MACHINE, 1, F_MACH}, {"INDEX", 1, L_INDEX, 2, F_NUM},
+               {"RATIO", 1, L_RATIO, 1, F_NUM}, {"FEEDBACK", 1, L_FEEDBACK, 2, F_NUM}}},
+    {"ENVELOPE", {{"ATTACK", 1, L_ATTACK, 2, F_NUM}, {"RELEASE", 1, L_RELEASE, 2, F_NUM},
+                  {"GATE", 1, L_GATE, 2, F_NUM}, {"DETUNE", 1, L_DETUNE, 2, F_NUM}}},
+    {"LFO", {{"RATE", 1, L_LFO_RATE, 2, F_NUM}, {"DEPTH", 1, L_LFO_DEPTH, 2, F_NUM},
+             {"SHAPE", 1, L_LFO_SHAPE, 1, F_SHAPE}, {"TARGET", 1, L_LFO_TARGET, 1, F_TARGET}}},
+    {"MIXER", {{"LEVEL", 1, L_LEVEL, 2, F_NUM}, {"PAN", 1, L_PAN, 2, F_NUM},
+               {"MODE", 1, L_MODE, 1, F_MODE}, {"RANGE", 1, L_RANGE, 1, F_NUM}}},
+    {"CONVERGE", {{"COHERENCE", 0, G_COHERENCE, 2, F_COHERE}, {"SPREAD", 1, L_LFO_DEPTH, 2, F_NUM},
+                  {"GLITCH", 1, L_MUTATION, 2, F_NUM}, {"GLIDE", 1, L_DETUNE, 2, F_NUM}}},
+    {"ENSEMBLE", {{"BARS", 1, L_LENGTH, 1, F_NUM}, {"VOICES", 1, L_HITS, 1, F_NUM},
+                  {"HOLD", 1, L_GATE, 2, F_NUM}, {"SPECTRUM", 1, L_INDEX, 2, F_NUM}}},
+};
+
+static struct {
+    int page;
+    uint32_t btn, keys;
+    uint32_t sel_used;                      /* something else happened while SEL was held: no MIXER page on release */
+    int keynote[NKEYS];                     /* the note a held key started (-1: none) */
+    int keychord[NKEYS];                    /* 1: a held key set a chord or a root */
+    char msg[2][24];
+    uint32_t msg_until;
+    int strip;                              /* the next strip of the visual world to draw */
+    uint32_t tick;                          /* the worlds' animation clock: one step a whole picture */
+    uint32_t bar_hash;                      /* what the bars showed last: redrawn only on a change */
+    uint32_t bar_at;
+} ui;
+
+#define VIS_Y0 20
+#define VIS_STRIPS 15                       /* 15 strips of 12 rows: rows 20 .. 199 */
+#define FOOT_Y 200
+
+static int focus(void) { return snap_g[G_FOCUS] & 3; }
+static int focus_gen(void) { return snap_l[focus()][L_GEN]; }
+
+/* the page the 4 knobs act on: a convergence layer has its own two */
+static int page_now(void)
+{
+    if (focus_gen() == GEN_CONVERGE) {
+        if (ui.page == P_HOME) return P_CONVERGE;
+        if (ui.page == P_SEQ) return P_SHAPE;
+    }
+    return ui.page;
+}
+
+static void text_cat(char *d, const char *s)
+{
+    while (*d) d++;
+    while (*s) *d++ = *s++;
+    *d = 0;
+}
+static void int_text(int32_t v, char *b)
+{
+    char t[12];
+    int n = 0;
+    uint32_t u = (uint32_t)(v < 0 ? -v : v);
+    do t[n++] = (char)('0' + u % 10u);
+    while ((u /= 10u) && n < 11);
+    if (v < 0) *b++ = '-';
+    while (n) *b++ = t[--n];
+    *b = 0;
+}
+
+static int control_value(const control_t *c)
+{
+    return c->layer ? snap_l[focus()][c->id] : snap_g[c->id];
+}
+
+static void value_text(const control_t *c, int v, char *b)
+{
+    const char *s = 0;
+    switch (c->fmt) {
+    case F_NOTE: s = NOTES[(unsigned)v % 12u]; break;
+    case F_SCALE: s = SCALES[(unsigned)v % 6u]; break;
+    case F_CHORD: s = ROMAN[(unsigned)v % 7u]; break;
+    case F_FORM: s = FORMS[(unsigned)v % 5u]; break;
+    case F_MACH: s = MACHINES[(unsigned)v % 8u]; break;
+    case F_GEN: s = GENS[(unsigned)v % 10u]; break;
+    case F_MODE: s = MODES[(unsigned)v % 4u]; break;
+    case F_SHAPE: s = SHAPES[(unsigned)v % 4u]; break;
+    case F_TARGET: s = TARGETS[(unsigned)v % 4u]; break;
+    case F_SYNC: s = v ? "INTERNAL" : "AUTO"; break;
+    case F_ONOFF: s = v ? "ON" : "OFF"; break;
+    case F_COHERE: if (v < 0) s = "AUTO"; break;
+    case F_CHAN: int_text(v + 1, b); return;
+    }
+    if (s) {
+        b[0] = 0;
+        text_cat(b, s);
+    } else {
+        int_text(v, b);
+    }
+}
+
+void app_say(const char *a, const char *b)
+{
+    uint32_t i;
+    for (i = 0; i < 23u && a && a[i]; i++) ui.msg[0][i] = a[i];
+    ui.msg[0][i] = 0;
+    for (i = 0; i < 23u && b && b[i]; i++) ui.msg[1][i] = b[i];
+    ui.msg[1][i] = 0;
+    ui.msg_until = plat_ms() + 1300u;
+    if (ann_on()) {
+        char t[52] = "";
+        text_cat(t, ui.msg[0]);
+        text_cat(t, " ");
+        text_cat(t, ui.msg[1]);
+        ann_say(t, 0, ANN_NOW);
+    }
+}
+
+static void turn(const control_t *c, int32_t e)
+{
+    int v = control_value(c) + e * c->step;
+    char t[16];
+    if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
+    if (c->fmt == F_COHERE && v < -1) v = -1;
+    if (c->layer) post(C_LAYER, focus() * 32 + c->id, v);
+    else post(C_SET, c->id, v);
+    st.dirty = 1;
+    /* what the engine will take, for the message (its clamps are the truth; the bar shows them next frame) */
+    if (c->fmt == F_NUM || c->fmt == F_CHAN || c->fmt == F_COHERE) v = clamp(v, c->fmt == F_COHERE ? -1 : 0, 999);
+    value_text(c, v, t);
+    app_say(c->label, t);
+}
+
+static void scene_select(int32_t e)
+{
+    int s = ((snap_g[G_SCENE] + e) % 8 + 8) % 8;
+    char t[24];
+    post(C_SCENE, s, 0);
+    int_text(s + 1, t);
+    text_cat(t, " ");
+    text_cat(t, morph_preset_name(s));
+    app_say(snap_g[G_RUN] ? "NEXT BAR" : "SCENE", t);
+}
+
+static void save_request(void)
+{
+    post(C_STORE, snap_g[G_SCENE], 0);
+    st.save_ack = mg_wr;                    /* done when the render has applied up to here */
+    st.save_state = 1;
+}
+
+static void save_run(void)                 /* main loop: the copy, then the flash write once stopped */
+{
+    if (st.save_state == 1 && (int32_t)(snap_acks - st.save_ack) >= 0) {
+        session_build();
+        st.save_state = 2;
+        if (snap_g[G_RUN]) app_say("SAVE", "AT STOP");
+    }
+    if (st.save_state == 2 && !snap_g[G_RUN]) { /* a flash write stalls the sound: never while it plays */
+        st.save_rc = plat_store_save(OBJ_SESSION, &ses, sizeof ses);
+        st.save_state = 0;
+        st.saves++;
+        if (st.save_rc == 0) st.dirty = 0;
+        app_say("SAVE", st.save_rc == 0 ? "DONE" : "FAILED");
+    }
+}
+
+static int white_index(uint32_t k)
+{
+    static const uint8_t W[16] = PLAT_WHITE_KEYS;
+    for (int i = 0; i < 16; i++)
+        if (W[i] == k) return i;
+    return -1;
+}
+static int black_index(uint32_t k)
+{
+    static const uint8_t B[11] = PLAT_BLACK_KEYS;
+    for (int i = 0; i < 11; i++)
+        if (B[i] == k) return i;
+    return -1;
+}
+
+static void key_down(uint32_t k, uint32_t btn)
+{
+    int w = white_index(k), b = black_index(k);
+    ui.keynote[k] = -1;
+    ui.keychord[k] = 0;
+    if (btn >> B_SEL & 1u) {                /* SEL + the first four white keys: layers A..D on or off */
+        ui.sel_used = 1;
+        if (w >= 0 && w < 4) {
+            post(C_SET, G_MASK, snap_g[G_MASK] ^ (1 << w));
+            st.dirty = 1;
+            app_say(LAYER_NAME[w], (snap_g[G_MASK] >> w & 1) ? "OFF" : "ON");
+        }
+        return;
+    }
+    if (st.kbd == 2) {                      /* chromatic: every key a note, F3 up */
+        ui.keynote[k] = clamp(53 + (int)k + 12 * st.octave, 0, 127);
+    } else if (b >= 0) {                    /* the black keys: the momentary transformations */
+        post(C_FX, b, 1);
+        ui.keynote[k] = -2;
+        return;
+    } else if (st.kbd == 1) {               /* chords: I..VII, then the roots C..G# */
+        ui.keychord[k] = 1;
+        if (w < 7) {
+            post(C_SET, G_CHORD, w);
+            app_say("CHORD", ROMAN[w]);
+        } else {
+            post(C_SET, G_ROOT, w - 7);
+            app_say("ROOT", NOTES[w - 7]);
+        }
+        st.dirty = 1;
+        return;
+    } else {                                /* scale notes from the root, three octaves of the scale */
+        int sc = snap_g[G_SCALE] % 6, per = sc == 5 ? 5 : 7;
+        ui.keynote[k] = clamp(48 + snap_g[G_ROOT] + SCALE_STEPS[sc][w % per] + 12 * (w / per + st.octave), 0, 127);
+    }
+    post(C_LOCAL, ui.keynote[k], 100);
+}
+
+static void key_up(uint32_t k)
+{
+    if (ui.keynote[k] >= 0) post(C_LOCAL, ui.keynote[k], 0);
+    else if (ui.keynote[k] == -2) post(C_FX, black_index(k), 0);
+    ui.keynote[k] = -1;
+}
+
+static void button_down(uint32_t b, uint32_t btn)
+{
+    int sel = btn >> B_SEL & 1u;
+    if (b != B_SEL && sel) ui.sel_used = 1;
+    switch (b) {
+    case B_SEL: ui.sel_used = 0; break;
+    case B_HOME: ui.page = P_HOME; break;
+    case B_SEQ:
+        if (sel) {
+            post(C_CONVERGE, 0, 0);
+            ui.page = P_HOME;
+            st.dirty = 1;
+            app_say("CONVERGENCE", "LOADED");
+        } else {
+            ui.page = P_SEQ;
+        }
+        break;
+    case B_GLO: ui.page = sel ? P_SETUP : P_GLO; break;
+    case B_FX: ui.page = P_FX; break;
+    case B_EDIT: ui.page = P_EDIT; break;
+    case B_ENV: ui.page = P_ENV; break;
+    case B_LFO: ui.page = P_LFO; break;
+    case B_PLAY:
+        if (sel) {
+            post(C_PANIC, 0, 0);
+            app_say("PANIC", "ALL OFF");
+        } else {
+            post(C_SET, G_TOGGLE, 1);
+        }
+        break;
+    case B_SAVE:
+        if (sel) {
+            post(C_UNDO, 0, 0);
+            app_say("UNDO", "PATTERN");
+        } else {
+            save_request();
+        }
+        break;
+    case B_REC:
+        post(C_CAPTURE, 4, sel);
+        app_say("CAPTURE", sel ? "4 BARS SOLO" : "4 BARS");
+        break;
+    case B_ARP:
+        st.kbd = (st.kbd + 1) % 3;
+        for (uint32_t k = 0; k < NKEYS; k++) key_up(k);
+        app_say("KEYS", KBDS[st.kbd]);
+        break;
+    case B_OCTDN:
+    case B_OCTUP: {
+        char t[4] = {0};
+        st.octave = clamp(st.octave + (b == B_OCTUP ? 1 : -1), -2, 2);
+        t[0] = st.octave < 0 ? '-' : '+';
+        t[1] = (char)('0' + (st.octave < 0 ? -st.octave : st.octave));
+        app_say("OCTAVE", t);
+        break;
+    }
+    }
+}
+
+static void input(void)
+{
+    uint32_t btn = plat_buttons(), keys = plat_keys(), k;
+    int32_t e;
+    for (k = 0; k < NB; k++) {
+        uint32_t bit = 1u << k;
+        if ((btn & bit) && !(ui.btn & bit)) button_down(k, btn);
+    }
+    if (!(btn >> B_SEL & 1u) && (ui.btn >> B_SEL & 1u) && !ui.sel_used) ui.page = P_MIX;   /* SEL alone */
+    for (k = 0; k < NKEYS; k++) {
+        uint32_t bit = 1u << k;
+        if ((keys & bit) && !(ui.keys & bit)) key_down(k, btn);
+        else if (!(keys & bit) && (ui.keys & bit)) key_up(k);
+    }
+    if ((e = plat_enc(EN_SELECT)) != 0) {
+        int f = ((focus() + e) % 4 + 4) % 4;
+        post(C_SET, G_FOCUS, f);
+        app_say("LAYER", LAYER_NAME[f]);
+        if (btn >> B_SEL & 1u) ui.sel_used = 1;
+    }
+    if ((e = plat_enc(EN_ALGO)) != 0) {
+        if (btn >> B_HOME & 1u) {           /* HOME + ALGORITHM: the visual world */
+            int s = snap_g[G_SCENE] & 7;
+            st.world[s] = (uint8_t)(((st.world[s] + e) % 12 + 12) % 12);
+            st.dirty = 1;
+            app_say("WORLD", WORLDS[st.world[s]]);
+        } else {
+            control_t c = {"GENERATOR", 1, L_GEN, 1, F_GEN};
+            turn(&c, e);
+        }
+    }
+    if ((e = plat_enc(EN_PRESET)) != 0) scene_select(e);
+    for (k = 0; k < 4; k++)
+        if ((e = plat_enc(EN_K1 + (int)k)) != 0) turn(&PAGES[page_now()].c[k], e);
+    ui.btn = btn;
+    ui.keys = keys;
+}
+
+static void lights(void)
+{
+    static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO, B_GLO, B_FX, B_EDIT, B_ENV, B_LFO, B_SEL, B_HOME, B_SEQ};
+    static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
+    uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
+    if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
+    if (st.dirty || st.save_state) lit |= 1u << B_SAVE;
+    if (snap_g[G_CAPTURE]) lit |= 1u << B_REC;
+    if (st.kbd) lit |= 1u << B_ARP;
+    if (st.kbd == 1) keys |= 1u << W[snap_g[G_CHORD] % 7];
+    for (int i = 0; i < 11; i++)
+        if (st.kbd != 2 && (snap_g[G_FX] >> i & 1)) keys |= 1u << B[i];
+    plat_glow(1);
+    plat_leds(lit, keys);
+}
+
+void app_input_only(void) { input(); }
+
+/* the header: the scene, sync and tempo, transport; or a message for a moment */
+static void draw_header(uint32_t now)
+{
+    char t[24];
+    cv_begin(240, 20, C_BLACK);
+    if (gov_bypass) {
+        cv_text(6, 2, &FONT_XS, "CPU LIMIT", C_HI);
+        cv_text(80, 2, &FONT_XS, "PLAY, SCENE OR PANIC", C_GRAY);
+    } else if (now < ui.msg_until) {
+        int32_t x = cv_text(6, 2, &FONT_XS, ui.msg[0], C_WHITE);
+        cv_text(x + 8, 2, &FONT_XS, ui.msg[1], C_HI);
+    } else {
+        int s = snap_g[G_SCENE] & 7;
+        int_text(s + 1, t);
+        int32_t x = cv_text(6, 2, &FONT_XS, t, C_HI);
+        cv_text(x + 5, 2, &FONT_XS, morph_preset_name(s), C_WHITE);
+        const char *sync = snap_g[G_EXT] ? (snap_g[G_CLOCK] ? "EXT" : "WAIT") : "INT";
+        cv_text(150, 2, &FONT_XS, sync, snap_g[G_EXT] ? C_HI : C_GRAY);
+        int_text(snap_g[G_BPM], t);
+        cv_text(180, 2, &FONT_XS, t, C_WHITE);
+        cv_text(210, 2, &FONT_XS, snap_g[G_RUN] ? "RUN" : "STOP", snap_g[G_RUN] ? C_HI : C_DIM);
+    }
+    cv_rect(0, 19, 240, 1, C_LINE);
+    cv_blit(0, 0);
+}
+
+/* the bars: the page, the focused layer and the harmony; the four knobs */
+static void draw_footer(void)
+{
+    const page_t *pg = &PAGES[page_now()];
+    char t[24];
+    int f = focus();
+    cv_begin(240, 40, C_BLACK);
+    cv_rect(0, 0, 240, 1, C_LINE);
+    int32_t x = cv_text(4, 2, &FONT_XS, pg->name, C_HI);
+    t[0] = 0;
+    if (page_now() == P_SETUP) {            /* the audio load and what the governor kept: for the first runs */
+        char n[12];
+        text_cat(t, "CPU ");
+        int_text((int32_t)plat_cpu_pct(), n);
+        text_cat(t, n);
+        text_cat(t, "% V");
+        int_text(snap_g[G_CAP], n);
+        text_cat(t, n);
+        text_cat(t, " X");
+        int_text((int32_t)plat_xruns(), n);
+        text_cat(t, n);
+        x = cv_text(x + 8, 2, &FONT_XS, t, C_WHITE);
+    } else {
+        text_cat(t, LAYER_NAME[f]);
+        text_cat(t, " ");
+        text_cat(t, MACHINES[snap_l[f][L_MACHINE] % 8]);
+        text_cat(t, "/");
+        text_cat(t, GENS[snap_l[f][L_GEN] % 10]);
+        x = cv_text(x + 8, 2, &FONT_XS, t, (snap_g[G_MASK] >> f & 1) ? C_WHITE : C_DIM);
+    }
+    t[0] = 0;
+    text_cat(t, NOTES[snap_g[G_ROOT] % 12]);
+    text_cat(t, " ");
+    text_cat(t, ROMAN[snap_g[G_CHORD] % 7]);
+    cv_text(236 - text_w(&FONT_XS, t), 2, &FONT_XS, t, C_AMB);
+    for (int i = 0; i < 4; i++) {
+        const control_t *c = &pg->c[i];
+        value_text(c, control_value(c), t);
+        cv_text(4 + i * 59, 13, &FONT_T, c->label, C_GRAY);
+        cv_text(4 + i * 59, 24, &FONT_XS, t, C_WHITE);
+    }
+    cv_blit(0, FOOT_Y);
+}
+
+static uint32_t bars_hash(uint32_t now)
+{
+    uint32_t h = 2166136261u;
+    int32_t v[] = {ui.page, page_now(), snap_g[G_SCENE], snap_g[G_EXT], snap_g[G_CLOCK], snap_g[G_BPM],
+                   snap_g[G_RUN], snap_g[G_ROOT], snap_g[G_CHORD], snap_g[G_MASK], focus(), (int32_t)(now < ui.msg_until),
+                   (int32_t)ui.msg_until, gov_bypass, (int32_t)(snap_g[G_CAP] * 8 + gov_cvcap)};
+    for (unsigned i = 0; i < sizeof v / sizeof *v; i++) h = (h ^ (uint32_t)v[i]) * 16777619u;
+    const page_t *pg = &PAGES[page_now()];
+    for (int i = 0; i < 4; i++) h = (h ^ (uint32_t)control_value(&pg->c[i])) * 16777619u;
+    for (int l = 0; l < 4; l++) h = (h ^ (uint32_t)(snap_l[l][L_MACHINE] * 16 + snap_l[l][L_GEN])) * 16777619u;
+    return h;
+}
+
+/* the visual world, a strip of 12 rows at a time, as long as the frame's budget lasts */
+static void draw_world(uint32_t budget_ms)
+{
+    uint32_t t0 = plat_ms();
+    int world = st.world[snap_g[G_SCENE] & 7] % 12;
+    do {
+        int y0 = VIS_Y0 + ui.strip * 12;
+        cv_begin(240, 12, C_BLACK);
+        for (int j = 0; j < 12; j++) {
+            const uint16_t *p = morph_row(y0 + j, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
+                                          snap_g[G_STEP] & 0xFFFF, snap_g[G_FX]);
+            uint16_t *d = &cv_px[j * 240];
+            for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
+        }
+        cv_blit(0, (uint32_t)y0);
+        if (++ui.strip == VIS_STRIPS) {
+            ui.strip = 0;
+            ui.tick++;
+            break;
+        }
+    } while (plat_ms() - t0 < budget_ms);
+}
+
+void app_ui_init(void)
+{
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    for (uint32_t k = 0; k < NKEYS; k++) ui.keynote[k] = -1;
+    ui.bar_hash = 0;
+}
+
+void app_frame(void)
+{
+    uint32_t now = plat_ms();
+    input();
+    save_run();
+    lights();
+    if (ann_on() && ann_where()) {          /* a screen reader asks where it is: the scene and the page */
+        char t[64] = "";
+        text_cat(t, morph_preset_name(snap_g[G_SCENE] & 7));
+        text_cat(t, ". ");
+        text_cat(t, PAGES[page_now()].name);
+        ann_say(t, 0, ANN_NOW);
+    }
+    ann_tick(now);
+    uint32_t h = bars_hash(now);
+    if (h != ui.bar_hash || now - ui.bar_at > 500u) {
+        ui.bar_hash = h;
+        ui.bar_at = now;
+        draw_header(now);
+        draw_footer();
+    }
+    draw_world(6u);
+}
+
+/* --------------------------------------------------------------------- the host's checks --- */
+#ifdef PLAT_HOST
+int app_expect(const char *what, int *got)
+{
+    static const struct {
+        const char *name;
+        int id;
+    } G[] = {{"run", G_RUN}, {"ext", G_EXT}, {"bpm", G_BPM}, {"swing", G_SWING}, {"root", G_ROOT}, {"chord", G_CHORD},
+             {"scene", G_SCENE}, {"focus", G_FOCUS}, {"mask", G_MASK}, {"chan", G_CHAN}, {"sync", G_SYNC},
+             {"form", G_FORM}, {"step", G_STEP}, {"cap", G_CAP}, {"act", G_ACT}, {"clock", G_CLOCK},
+             {"capture", G_CAPTURE}, {"scale", G_SCALE}};
+    for (unsigned i = 0; i < sizeof G / sizeof *G; i++)
+        if (!strcmp(what, G[i].name)) {
+            *got = snap_g[G[i].id];
+            return 1;
+        }
+    if (!strcmp(what, "page")) *got = page_now();
+    else if (!strcmp(what, "dirty")) *got = st.dirty;
+    else if (!strcmp(what, "saves")) *got = (int)st.saves;
+    else if (!strcmp(what, "save_rc")) *got = st.save_rc;
+    else if (!strcmp(what, "save_state")) *got = st.save_state;
+    else if (!strcmp(what, "kbd")) *got = st.kbd;
+    else if (!strcmp(what, "world")) *got = st.world[snap_g[G_SCENE] & 7];
+    else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
+    else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
+    else if (!strcmp(what, "level")) *got = snap_l[focus()][L_LEVEL];
+    else if (!strcmp(what, "dropped")) *got = (int)mg_dropped;
+    else if (!strcmp(what, "overloads")) *got = (int)gov_overloads;
+    else if (!strcmp(what, "bypass")) *got = gov_bypass;
+    else if (!strcmp(what, "sick")) *got = snap_g[G_SICK];
+    else if (!strcmp(what, "cvcap")) *got = gov_cvcap;
+    else if (!strcmp(what, "fx")) *got = snap_g[G_FX];
+    else if (!strcmp(what, "octave")) *got = st.octave;
+    else return 0;
+    return 1;
+}
+#endif

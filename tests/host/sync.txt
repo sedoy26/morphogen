@@ -1,0 +1,52 @@
+# MORPHOGEN follows an MPC: Start and clock take over, Stop stops, PLAY joins or disarms, clock loss stops.
+wait 600
+midi FA 00 00
+clock 96 21
+expect ext 1
+expect run 1
+expect clock 1
+expect bpm >116
+expect bpm <122
+expect step >10
+midi FC 00 00
+wait 30
+expect run 0
+# a running clock: PLAY joins it
+clock 24 21
+tap PLAY
+clock 48 21
+expect run 1
+expect ext 1
+# PLAY again: stopped; the clock alone does not start it
+tap PLAY
+clock 48 21
+expect run 0
+# the clock stops: PLAY falls back to the internal clock
+wait 1000
+tap PLAY
+wait 500
+expect run 1
+expect ext 0
+tap PLAY
+# SYNC INTERNAL (SEL + GLO, K1): a Start is ignored
+press SEL
+tap GLO
+release SEL
+turn K2 1
+wait 50
+expect sync 1
+midi FA 00 00
+clock 48 21
+expect ext 0
+expect run 0
+# MIDI notes on channel 16 play the focused layer; channel 1 (an MPC's first bank) does not
+midi 90 3C 64
+wait 50
+midi 80 3C 00
+midi 9F 3C 64
+wav note.wav
+wait 300
+wavstop
+midi 8F 3C 00
+expect dropped 0
+expect sick 0

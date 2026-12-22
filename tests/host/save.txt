@@ -1,0 +1,57 @@
+# MORPHOGEN's session in flash: a save, a reboot, a deferred save while playing, a failed save, a bad start.
+wait 600
+expect store_writes 0
+turn PRESET 2
+wait 100
+expect scene 2
+turn K1 5
+wait 100
+expect act 72
+press HOME
+turn ALGO 2
+release HOME
+wait 50
+expect world 9
+tap SAVE
+wait 100
+expect store_writes 1
+expect dirty 0
+expect save_rc 0
+reboot
+wait 800
+expect scene 2
+expect act 72
+expect world 9
+# while playing: the save waits for the stop (a flash write stalls the sound)
+tap PLAY
+wait 300
+turn K2 2
+tap SAVE
+wait 500
+expect save_state 2
+expect store_writes 1
+tap PLAY
+wait 100
+expect store_writes 2
+expect save_state 0
+# a failed save: said, nothing breaks, the old session kept
+flash_fail 1
+turn K1 1
+tap SAVE
+wait 200
+expect save_rc <0
+flash_fail 0
+reboot
+wait 800
+expect act 72
+# a start that failed: the saved session is left alone, factory scenes come up
+badstart
+reboot
+wait 800
+expect scene 0
+expect act 58
+# and the next good start takes the session again
+reboot
+wait 800
+expect scene 2
+expect act 72

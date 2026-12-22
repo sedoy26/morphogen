@@ -1,0 +1,25 @@
+#pragma once
+#include <stdint.h>
+void morph_init(int rate);
+void morph_set(int id, int value);
+int morph_get(int id);
+void morph_layer_set(int l, int p, int value);
+int morph_layer_get(int l, int p);
+void morph_scene(int slot, int save);
+void morph_capture(int bars, int solo);
+void morph_undo(void);
+void morph_midi(int status, int a, int b);
+void morph_local(int n, int vel);
+void morph_fx(int key, int down);
+void morph_panic(void);
+void morph_render(float *out, int frames);
+float *morph_audio(void);
+void morph_block(int frames);
+uint16_t *morph_row(int y, int world, int tick, int energy, int color, int step, int effect);
+int morph_pattern_get(int l, int i);
+void morph_pattern_set(int l, int i, int d);
+int morph_scene_get(int s, int field);
+void morph_scene_set(int s, int field, int value);
+
+void morph_convergence_preset(void);
+const char *morph_preset_name(int s);

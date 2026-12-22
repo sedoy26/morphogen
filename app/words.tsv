@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+# MORPHOGEN words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
+# The build needs a link; MORPHOGEN has no site of its own yet, so it names fm1-base's (a reader then has the common words).
+# url: https://charlesvestal.github.io/fm1-base/words/
+MORPHOGEN	morphogen

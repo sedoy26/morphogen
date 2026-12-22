@@ -1,0 +1,9 @@
+# part 1: a session saved, the flash dumped (run.sh damages it, corrupt-b.txt starts from it)
+wait 600
+turn PRESET 3
+turn K1 4
+wait 100
+tap SAVE
+wait 100
+expect store_writes 1
+flash_dump out:saved.img

@@ -1,0 +1,25 @@
+# MORPHOGEN on fm1-base (tools/build.py)
+name = "MORPHOGEN"
+id_prefix = "FM-1_617"         # free in The Firmware Hub's catalog on 2026-12-22 (no identity there starts 617)
+usb_manufacturer = "MORPHOGEN"
+usb_product = "MORPHOGEN FM-1"
+o2 = ["core.c"]                # the engine: DSP, sequencer, harmony, visual worlds
+o2_cflags = ["-DMORPH_DEVICE"] # its big buffers in the pool (core.c MORPH_POOL)
+ble = false                    # no radio: the most RAM and CPU for the sound
+usb_audio_in = true            # the FM-1 recorded over the cable
+usb_audio_out = false
+ram_layout = "packed"          # one RAM budget, needed for the stack check
+stack_check = true             # the build fails if the stacks' static worst does not fit
+crash_history = true           # crash records kept across power-offs (tools/fm1_remote.py crashes)
+emu = ["midi"]                 # the browser emulator takes Web MIDI (an MPC's clock)
+# the site and firmware.json
+tagline = "a generative performance synth"
+licence = "MPL-2.0"
+credits = "Built on fm1-base (Charles Vestal) and felucca-bsp (Hugelton Instruments)."
+author = "MORPHOGEN project"
+description = "Four generative layers over evolving harmony: 16-bar forms and a weighted chord walk that moves key, Markov and counterpoint lines, cellular rhythms, a six-voice microtonal convergence ensemble, and twelve procedural visual worlds. Follows MIDI clock from an MPC."
+tags = ["synth", "generative", "sequencer", "ambient"]
+words = "words.tsv"
+ir_pass = "ir_pass.py"            # the IR unchanged: turns on the IR route the stack check reads
+stack_bounds = ["branch=7"]    # graphics.inc BRANCH: called with depth 6, returns at 0: 7 levels
+usb_serial = true              # the USB serial carries the configuration (a computer sees this firmware as its own device)

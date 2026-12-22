@@ -1,0 +1,16 @@
+# MORPHOGEN 0.5.1 — standard simulator port
+
+Primary target: Jake Handy's FM-1 Browser Simulator, https://jakehandy.github.io/fm1-browser-simulator/ . Select firmware / open file, choose MORPHOGEN-0.5.1.rfm1. This is a fixed-memory WebAssembly module, RFM1 format 1 / fm1core ABI 6 with sim1 control metadata, not a JieLi firmware binary. Do NOT flash to FM-1 hardware. The supplied source archive is the source reference (manifest uses a project URN; no public repository has been created).
+
+Starts in CONVERGENCE, stopped, internal clock. Click PLAY and turn up MASTER if needed. On HOME or convergence page:
+- K1 COHERENCE: -1 AUTO; 0–100 persistent manual value. Actual smoothed convergence is shown on screen. Turning from AUTO selects a manual value. Use slider view for quick direct setting.
+- K2 SPREAD: 0–100; up to approximately +/-5.3 semitones of wandering excursion when unaligned.
+- K3 GLITCH: 0–100.
+- K4 GLIDE: 0–100 (roughly 35 ms to 1.235 s pitch smoothing time constant).
+- White keys 1–7: chord degrees, 8–16: roots C through G#; remaining roots via GLO K1. Black 5 and 11 latch resolve/dissolve (in convergence performance keyboard mode). Other black keys retain engine transformations, some apply only to discrete-note layers. ARP cycles performance, chord keyboard, chromatic keyboard.
+- SEQ: alternate convergence editing (cycle bars, voice count, hold, spectrum); HOME returns to live controls. SEL+SEQ loads convergence. PRESETS 9 loads convergence; 1–8 recall normal scenes. SELECT chooses focused layer, ALGORITHM chooses generator. Hold HOME + ALGORITHM selects all 12 renderers. SEL + first four white keys toggles layers. GLO: root, scale, chord, profile. SEL+GLO: external clock, MIDI channel, command mode, tempo. FX: mixer/delay/reverb. EDIT: synthesis. ENV: envelopes. LFO: modulation. REC opens capture page; REC again arms. SAVE explicitly saves session to simulated flash (also stores selected scene slot 1–8). SEL+SAVE undo. SEL+PLAY panic.
+- MIDI CC24 coherence, CC25 spread, CC26 glitch, CC27 glide. Notes 84/85 momentarily override manual or auto convergence in command mode; release returns to underlying value. Clock/transport input supported, no output. External mode requires incoming MPC Start and clock. Capture mode retains its prior automatic cycle behavior.
+
+Build: `./build-rfm1.sh` with clang wasm32, Python 3; `node tests/rfm1_test.cjs`. All 34 ABI layout offsets were compared to the published host's constants. Test exercises the exported functions and sim1 metadata, MIDI, audio and explicit SAVE. Native engine tests pass. Actual hosted web UI not end-to-end tested here because the runtime cannot download the simulator files from GitHub. Host may have further integration issues. No physical firmware compilation or benchmark.
+
+The legacy custom HTML player is included as secondary development tool; its interface is not the standard simulator. The experimental physical adapter has been updated with the manual convergence page but has not been built or tested against fm1-base. Firmware sources remain MPL-2.0. ABI layout and panel mapping reference Jake Handy's MIT-licensed h1 port (https://github.com/jakehandy/h1/blob/main/port/rfm1/rfm1.c). The bitmap font is rasterized from DejaVu Sans Mono; see font notice in the source archive.

@@ -1,0 +1,40 @@
+# MORPHOGEN's governor: overloads shed voices, then convergence voices, then bypass the engine (silence, never a
+# starved main loop); calm brings voices back; PLAY after a bypass brings the sound back.
+wait 600
+turn PRESET 7
+wait 100
+tap PLAY
+wait 2000
+expect cap 16
+overload 1
+wait 20
+expect cap 14
+overload 5
+wait 20
+expect cap 4
+overload 3
+wait 20
+expect cvcap 3
+expect bypass 0
+overload 16
+wait 50
+expect bypass 1
+wav bypass.wav
+peakreset
+wait 500
+wavstop
+expect peak_db_max <-90
+shot bypass.png
+# the bypass stopped the transport: PLAY brings the sound back, with the floor's voices; calm blocks give them back
+expect run 0
+tap PLAY
+wait 100
+expect bypass 0
+expect run 1
+wait 30000
+expect cap >7
+expect cvcap 6
+peakreset
+wait 2000
+expect peak_db_max >-30
+expect sick 0
