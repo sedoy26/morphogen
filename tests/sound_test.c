@@ -484,6 +484,87 @@ static void timbre_cost_check(int t)
     check(what, c <= COST_MAX * 1.05, c); /* (5 %: what the same timbre measures from run to run) */
 }
 
+/* ------------------------------------------------------------------------------- the final review's findings --- */
+static void review_test(void)
+{
+    /* low strings (OCTAVE 0): an octave fold decided from the voice's home, not flipping as it wanders */
+    for (int t = 9; t <= 10; t++) {
+        int l = alone(8, t, 0);
+        lp[l][OCTAVE] = 0;
+        fxp[FX_DOPPLER] = 100;
+        float last[EN_N] = {0};
+        int flips = 0;
+        for (int b = 0; b < 44100 * 20 / 256; b++) {
+            morph_block(256);
+            for (int j = 0; j < 8; j++) {
+                float d = cv[j].sd[0];
+                if (last[j] > 0 && (d < last[j] * .7f || d > last[j] * 1.4f)) flips++;
+                last[j] = d;
+            }
+        }
+        char what[96];
+        snprintf(what, sizeof what, "%s at OCTAVE 0: octave folds in 20 s (8 voices; chord changes at most)", TNAME[t]);
+        check(what, flips <= 2, flips);
+    }
+    /* a switch: the new timbre's first samples on its own control values (TUBE's tilt is no string's loss) */
+    {
+        int l = alone(4, 10, 0);
+        render(44100);
+        lp[l][MACHINE] = 9;
+        int ok = 1;
+        for (int n = 0; n < 2000; n++) {
+            morph_block(1);
+            if (cv_play == 9)
+                for (int j = 0; j < 4; j++) ok &= cv[j].sg[0] < 1 && cv[j].sg[1] < 1;
+        }
+        check("TUBE to STRING: the strings' losses under 1 from the first sample", ok, cv[0].sg[0]);
+    }
+    /* voices the governor sheds and lets back: no Doppler swoop, no old string ringing */
+    {
+        int l = alone(8, 9, 0);
+        fxp[FX_DOPPLER] = 100;
+        float steady = 0; /* the bends of voices in flight: the most a voice let in may bend */
+        for (int b = 0; b < 44100 * 3 / 256; b++) {
+            morph_block(256);
+            for (int j = 0; j < 8 && b > 100; j++) steady = fmaxf(steady, fabsf(12 * log2f(cv[j].dop)));
+        }
+        lp[l][HITS] = 2;
+        render(44100 * 2);
+        for (int j = 2; j < 8; j++)
+            for (int i = 0; i < STR_N; i++) cv_line[j][0][i] = 30000;
+        lp[l][HITS] = 8;
+        float most = 0;
+        int stale = 0;
+        for (int b = 0; b < 8; b++) {
+            morph_block(256);
+            for (int j = 2; j < 8; j++) most = fmaxf(most, fabsf(12 * log2f(cv[j].dop)));
+            if (b == 0) /* (one block in: most of a line not yet written over) */
+                for (int j = 2; j < 8; j++)
+                    for (int i = 0; i < STR_N; i++) stale += cv_line[j][0][i] == 30000;
+        }
+        check("voices let back in: no Doppler swoop (bend / the most in flight, first 46 ms)", most <= steady * 1.05f,
+              most / steady);
+        check("and their strings start clean", stale == 0, stale);
+    }
+    /* CONTINUITY's first gap, its noise's level not yet known: no blast */
+    {
+        alone(4, 2, 0);
+        illusion_reset();
+        il.cont = 1;
+        il.ens = .3f;
+        il.gap = 4410;
+        il.fc = 400;
+        float peak = 0;
+        for (int n = 0; n < 4410; n++) {
+            il.dL = il.dR = .1f;
+            float L, R;
+            illusion_bus(&L, &R);
+            peak = fmaxf(peak, fmaxf(fabsf(L), fabsf(R)));
+        }
+        check("CONTINUITY's first gap: the noise bounded", peak < 2, peak);
+    }
+}
+
 int main(int argc, char **argv)
 {
     char what[96];
@@ -506,6 +587,7 @@ int main(int argc, char **argv)
     }
     for (int t = 8; t < 16; t++)
         if (NEW_TIMBRE(t)) timbre_checks(t);
+    review_test();
     controls_test();
     haas_test();
     tartini_test();

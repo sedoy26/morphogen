@@ -40,6 +40,7 @@ typedef struct {
     } gr[5];
     float gnext, sy[2], pluck;     /* GRAIN: the next grain; STRING: the loop filters, a pluck's strength */
     float sd[2], sg[2], sb, se;    /* STRING, TUBE (control rate): delays, losses, the filter's pole, the excitation */
+    float fold;                    /* STRING, TUBE: the octaves up a line plays a low voice (from its home) */
     float tpos;                    /* TABLE: where the scan is */
     float pc[16], ps[16], pr[16], pi[16], pa[16]; /* PARTIALS: each sine's phasor, its turn a sample, its level */
     int np;                        /* PARTIALS: how many sound (under the Nyquist) */
@@ -48,6 +49,7 @@ typedef struct {
     int xn, xk;                       /* XENAKIS: how many breakpoints, the one the phase is past */
     float o3, fb;                     /* FM6: the top operator's phase, its last output (its own feedback) */
     int sw, plucks;                /* STRING: where the strings are written, a pluck's samples left */
+    int quiet;                     /* faded right out (shed, or not yet in): cleared when it is let in */
     int deg, wait;
     uint32_t rng;
 } CVoice;
@@ -65,6 +67,8 @@ static float cv_fraction, cv_phase, cv_cohere, cv_gain, cv_noise;
 static float cv_frequency(float n);
 static void illusion_reset(void);
 static void cv_timbre_reset(void);
+static void cv_voice_clear(CVoice *w, int j);
+static void cv_tables(void);
 
 static void convergence_reset(void)
 {
@@ -213,6 +217,7 @@ static struct {
     uint32_t rng;                                             /* CONTINUITY */
     int gap, gaps;
     float gm, ens, nab, fc, nl[2], nb[2];
+    int warm; /* CONTINUITY: samples its noise has run (a gap waits until its level is known) */
     float vg; /* the voices' gain (convergence_render's gainv): TARTINI's tones at their level */
 } il;
 static void illusion_reset(void)
@@ -285,6 +290,7 @@ static void illusion_tick(int voices, float scatter)
         }
     if (ws > 0) il.fc += (clampf(2 * fs / ws, 150, 5000) - il.fc) * .02f;
     if (il.cont == 0) il.gap = 0;
+    if (il.cont == 0 && il.gm == 0) il.warm = 0;
     if (il.gap > 0)
         il.gap -= 32;
     else if (il.cont > 0 && scatter > .5f && (float)(il_bits() & 65535) < il.cont * 65536.f * 32.f / sr) {
@@ -343,7 +349,8 @@ static void illusion_bus(float *L, float *R)
         r += t;
     }
     if (il.cont > 0 || il.gm > 0) {
-        float gin = il.gap > 0 ? 1.f : 0.f;
+        if (il.warm < 1 << 20) il.warm++;
+        float gin = il.gap > 0 && il.warm > sr * .1f ? 1.f : 0.f;
         il.gm += (gin - il.gm) * (220.f / sr); /* ~4 ms edges */
         if (gin == 0 && il.gm < 1e-4f) il.gm = 0;
         if (il.gap <= 0) il.ens += (absf(l) + absf(r) - il.ens) * (10.f / sr);
@@ -365,10 +372,15 @@ static void illusion_bus(float *L, float *R)
 }
 
 /* a new timbre's state, cleared (its old contents would be another timbre's) */
+static void cv_voice_clear(CVoice *w, int j);
 static void cv_timbre_reset(void)
 {
-    for (int j = 0; j < EN_N; j++) {
-        CVoice *w = &cv[j];
+    for (int j = 0; j < EN_N; j++) cv_voice_clear(&cv[j], j);
+    cv_tables();
+}
+static void cv_voice_clear(CVoice *w, int j)
+{
+    {
         for (int k = 0; k < 5; k++) w->gr[k].wp = 1;
         w->gnext = 0;
         w->sy[0] = w->sy[1] = w->pluck = 0;
@@ -393,7 +405,14 @@ static void cv_timbre_reset(void)
             w->xd[k] = 1;
         }
         w->o3 = w->fb = 0;
+        w->xl = 1; /* (a fresh GENDY cycle first) */
+        w->fold = 1;
+        w->dist = 0;
+        w->dop = 1;
     }
+}
+static void cv_tables(void)
+{
     if (!cv_tab_built) { /* TABLE: harmonic recipes, each shape scaled to a peak of 1 */
         static const float H[8][16] = {
             {1},                                                                           /* sine */
@@ -474,8 +493,7 @@ static float cv_noise1(CVoice *w)
  * a period to ring t60 seconds, the loop filter's pole b (BRIGHT) */
 static void cv_string_tune(CVoice *w, int k, float inc, float b, float t60)
 {
-    float n = 1 / maxf(inc, 1e-5f);
-    while (n > STR_N - 4) n *= .5f;
+    float n = minf(1 / maxf(inc, 1e-5f) / w->fold, STR_N - 4);
     w->sd[k] = n - b;
     w->sg[k] = clampf(1 - 6.9f * n / (sr * t60), .5f, .99995f);
     w->sb = b;
@@ -561,6 +579,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             cv_tfade = 0;
             cv_play = timbre;
             cv_timbre_reset();
+            cv_tick = 0; /* this sample a control tick: the new timbre on its own values from its first sample */
         }
     } else if (cv_tfade < 1)
         cv_tfade = minf(1, cv_tfade + 1.f / (.006f * sr));
@@ -616,6 +635,12 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         for (int j = 0; j < EN_N; j++) {
             CVoice *w = &cv[j];
             if (j >= voices && w->env < .00001f) continue;
+            if (w->quiet && j < voices) { /* let in again: its timbre's state and its flight start clean */
+                float pt = w->pitch;
+                cv_voice_clear(w, j);
+                w->pitch = pt;
+                w->quiet = 0;
+            }
             if (--w->wait <= 0) {
                 cv_wander(w, p, depth);
                 if (timbre == 9) { /* STRING: a wander is a pluck, harder while the voices scatter */
@@ -632,6 +657,13 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
             w->inc = cv_frequency(w->pitch + oct + (timbre == 4 ? 12 : 0)) / sr;
             if (ill) illusion_voice(w, j, scatter, depth);
+            if (timbre == 9 || timbre == 10) { /* the octave a low voice's line plays, from its home and its widest
+                                                   * wander (with DOPPLER's bend), so it holds while the voice moves */
+                float lowest = 1 / (cv_frequency(w->target + oct - 6.5f) / sr) * (timbre == 10 ? .5f : 1);
+                float f = 1;
+                while (lowest / f > STR_N - 4) f *= 2;
+                w->fold = f;
+            }
             if (timbre == 9) {
                 float b = clampf(.5f - .45f * bright, .04f, .5f);
                 float t60 = (.6f + 7.f * fxp[FX_T2] * .01f) * (1 + cv_cohere);
@@ -643,8 +675,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             if (timbre == 10) { /* TUBE: a bore of half the period (a reed tube's odd partials), its open end's loss */
                 float width = p[FEEDBACK] * .00055f * (.35f + .65f * scatter);
                 for (int k = 0; k < 2; k++) {
-                    float n = .5f / maxf(w->inc * (k ? 1 + width : 1), 1e-5f);
-                    while (n > STR_N - 4) n *= .5f;
+                    float n = minf(.5f / maxf(w->inc * (k ? 1 + width : 1), 1e-5f) / w->fold, STR_N - 4);
                     w->sd[k] = n - .5f;
                 }
                 w->sb = clampf(.55f - .45f * bright, .08f, .55f);
@@ -726,6 +757,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         w->env += (target - w->env) / (1 + sr * .12f);
         if (w->env < .00001f) {
             w->env = 0;
+            w->quiet = j >= voices; /* (shed: the next time it is let in, it starts clean) */
             continue;
         }
         float inc = w->inc, i1 = inc * (1 + width), i2 = inc * (1 - width * .93f);
@@ -860,7 +892,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             int k = w->xk;
             float start = k ? w->xe[k - 1] : 0;
             float x = w->xa[k] + w->xs[k] * (w->p - start);
-            w->lp += clampf(.12f + .8f * bright, .05f, .95f) * (x - w->lp);
+            w->lp += clampf(.08f + .6f * bright + .3f * scatter, .05f, .95f) * (x - w->lp); /* (rawer apart) */
             z = .8f * w->lp;
             break;
         }
