@@ -63,11 +63,11 @@ wait 60
 expect page 4
 tap EDIT
 wait 60
-expect page 5
+expect page 11
 shot page-sound.png
 tap ENV
 wait 60
-expect page 6
+expect page 12
 tap LFO
 wait 60
 expect page 7

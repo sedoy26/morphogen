@@ -4,6 +4,9 @@ expect store_writes 0
 turn PRESET 2
 wait 100
 expect scene 2
+# layer A: HOME is ACTIVITY .. SPACE (the ensemble, focused by the scene, has its own HOME)
+turn SELECT 1
+wait 50
 turn K1 5
 wait 100
 expect act 72
@@ -11,7 +14,7 @@ press HOME
 turn ALGO 2
 release HOME
 wait 50
-expect world 9
+expect world 14
 tap SAVE
 wait 100
 expect store_writes 1
@@ -21,7 +24,7 @@ reboot
 wait 800
 expect scene 2
 expect act 72
-expect world 9
+expect world 14
 # while playing: the save waits for the stop (a flash write stalls the sound)
 tap PLAY
 wait 300

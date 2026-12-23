@@ -10,19 +10,31 @@ reworked (harmony, sync, governor, safety) and a real fm1-base adapter, built an
 
 ## The scenes
 
-| # | Scene | Key | Harmony | What moves |
-|---|---|---|---|---|
-| 1 | DEEP CURRENT | D dorian | 16-bar form i–iv–vi–v… | Markov bass, Turing counterline, fractal FM bed |
-| 2 | COUNTERPOINT | A minor | chord walk | two counterpoint voices against a walking bass |
-| 3 | CELL GARDEN | E phrygian | cinematic form | cellular-automaton rhythms, resonant FM |
-| 4 | SLOW ASCENT | F major | ascending form | arpeggio climbing over a drifting pad |
-| 5 | MODAL WALK | G mixolydian | chord walk | walk, Euclid and Markov layers interlocking |
-| 6 | PENTA DRIFT | C# pentatonic | deep form | drones and Turing loops, wide space |
-| 7 | NIGHT ENGINE | C minor | chord walk | acid bass, glitch, dub chords |
-| 8 | CONVERGENCE | D dorian | chord walk | 2–6 voices drifting apart and converging onto the chord |
+Every scene has THE ENSEMBLE at its heart (`app/ensemble.inc`): up to eight voices, each three oscillators, that
+come together on the chord in just intonation, swell as one, then fall apart: each voice wanders on its own (quarter
+tones, sixth tones, the harmonic series' 7th and 11th, excursions to neighbouring scale tones) at its own speed, so
+between the chords they pass through harmonies of their own, and meet again on the next chord, voice-led. Under it,
+the other three layers generate bass, lines and rhythms over the same harmony, and everything goes into THE HALL, an
+eight-line feedback delay network reverb (up to ~11 s).
 
-Measured by `tests/engine_test.c` over 64 bars each: 4–6 distinct chords, 31–43 chord changes, 5–8 pitch classes
-in the busiest layer, the walk scenes never repeating a 32-bar half.
+| # | Scene | Key | Harmony | Ensemble | Tuning | Visual world |
+|---|---|---|---|---|---|---|
+| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | KALEIDO |
+| 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | NEWTON |
+| 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | BURNING SHIP |
+| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | LYAPUNOV |
+| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | PHOENIX |
+| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | CLIFFORD |
+| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | TRICORN |
+| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | CHORD JULIA |
+
+Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
+meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
+31–43 chord changes.
+
+Twenty visual worlds (HOME + ALGO); the eight new fractals follow the music: BURNING SHIP and KALEIDO breathe with the
+ensemble, NEWTON's basins turn with the chord and grow tendrils as the voices scatter, LYAPUNOV's A/B sequence is the
+chord's, CLIFFORD's shape is the chord's, CHORD JULIA's constant is pushed by the voices' actual microtonal strays.
 
 ## Controls
 
@@ -33,14 +45,14 @@ in the busiest layer, the walk scenes never repeating a 32-bar half.
 | PRESET encoder | scene (at the next bar while playing) |
 | SELECT encoder | focused layer A–D |
 | ALGO encoder | the focused layer's generator; HOME + ALGO: the scene's visual world |
-| HOME | ACTIVITY, EVOLVE, COLOR, SPACE (a convergence layer: COHERENCE, SPREAD, GLITCH, GLIDE) |
-| SEQ | LENGTH, HITS, ROTATE, PROB (a convergence layer: BARS, VOICES, HOLD, SPECTRUM) |
+| HOME | ACTIVITY, EVOLVE, COLOR, SPACE; on the ensemble (each scene starts focused on it): COHERENCE (AUTO or held), DRIFT, WANDER, EXCURSION |
+| SEQ | LENGTH, HITS, ROTATE, PROB; on the ensemble: BARS a cycle, VOICES, HOLD, TUNING (JUST, QUARTER, SIXTH, HARMONIC) |
 | SEL + SEQ | load the CONVERGENCE scene |
 | GLO | ROOT, SCALE, CHORD, FORM (MANUAL, DEEP, ASCENT, CINEMA, WALK) |
 | SEL + GLO | SETUP: TEMPO, SYNC (AUTO / INTERNAL), MIDI CHANNEL, COMMANDS; the header shows CPU %, voices, xruns |
 | FX | DELAY, REVERB, SWING, MUTATION |
-| EDIT | MACHINE, INDEX, RATIO, FEEDBACK |
-| ENV | ATTACK, RELEASE, GATE, DETUNE |
+| EDIT | MACHINE, INDEX, RATIO, FEEDBACK; on the ensemble: TIMBRE, BRIGHT, SPAN, UNISON |
+| ENV | ATTACK, RELEASE, GATE, DETUNE; on the ensemble: SWELL, FADE, GLIDE, GRAIN |
 | LFO | RATE, DEPTH, SHAPE, TARGET |
 | SEL (alone) | MIXER: LEVEL, PAN, MODE, RANGE |
 | SEL + white keys 1–4 | layers A–D on / off |

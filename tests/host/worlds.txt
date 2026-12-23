@@ -1,0 +1,68 @@
+# every visual world drawn, a screenshot each (HOME + ALGORITHM), while the ensemble plays
+wait 600
+tap PLAY
+wait 3000
+press HOME
+wait 1500
+shot world-0.png
+turn ALGO 1
+wait 1500
+shot world-1.png
+turn ALGO 1
+wait 1500
+shot world-2.png
+turn ALGO 1
+wait 1500
+shot world-3.png
+turn ALGO 1
+wait 1500
+shot world-4.png
+turn ALGO 1
+wait 1500
+shot world-5.png
+turn ALGO 1
+wait 1500
+shot world-6.png
+turn ALGO 1
+wait 1500
+shot world-7.png
+turn ALGO 1
+wait 1500
+shot world-8.png
+turn ALGO 1
+wait 1500
+shot world-9.png
+turn ALGO 1
+wait 1500
+shot world-10.png
+turn ALGO 1
+wait 1500
+shot world-11.png
+turn ALGO 1
+wait 1500
+shot world-12.png
+turn ALGO 1
+wait 1500
+shot world-13.png
+turn ALGO 1
+wait 1500
+shot world-14.png
+turn ALGO 1
+wait 1500
+shot world-15.png
+turn ALGO 1
+wait 1500
+shot world-16.png
+turn ALGO 1
+wait 1500
+shot world-17.png
+turn ALGO 1
+wait 1500
+shot world-18.png
+turn ALGO 1
+wait 1500
+shot world-19.png
+turn ALGO 1
+release HOME
+expect dropped 0
+expect sick 0

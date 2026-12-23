@@ -81,10 +81,16 @@ static uint32_t rng[4];
 static float countdown, duck, volume, outbuf[512];
 /* Two low-rate stereo delay lines and two allpass diffusers, bounded memory.
  * Update at 1/4 sample rate, interpolate wet signal at audio rate. */
-static int16_t delayL[8192] MORPH_POOL, delayR[8192] MORPH_POOL, reverb[2048] MORPH_POOL;
+static int16_t delayL[8192] MORPH_POOL, delayR[8192] MORPH_POOL;
+/* THE HALL: an eight-line feedback delay network at half the sample rate (Hadamard mixing, damped, two lines
+ * slowly modulated), after two diffusing allpasses: a long, deep, moving tail. ~85 KB of the pool */
+#define HALL_LEN 2560
+static float hall[8][HALL_LEN] MORPH_POOL, hallap[2][512] MORPH_POOL;
+static float hallz[8], hallg[8], hallacc, hallL, hallR, hallPL, hallPR, hallmod, hallrt = -1;
+static int hallpos, hallphase, halllen[8], hallaplen[2], hallapos;
 static int dp, rp, fxphase, composition, manual_harmony, bass_before;
 /* load control (the platform's governor): voices the allocator may use, convergence voices allowed */
-static int voice_cap = 16, cv_cap = 6;
+static int voice_cap = 16, cv_cap = 8;
 static int clock_span, clock_count, bpm_q4; /* the clock's tempo, measured a beat at a time */
 /* sync: 0 AUTO (an incoming Start takes over, PLAY without a clock runs on the internal one), 1 INTERNAL only */
 static int sync_internal;
@@ -108,7 +114,15 @@ static int16_t pcm(float x)
 static void fxclear(void)
 {
     for (int i = 0; i < 8192; i++) delayL[i] = delayR[i] = 0;
-    for (int i = 0; i < 2048; i++) reverb[i] = 0;
+    for (int k = 0; k < 8; k++) {
+        for (int i = 0; i < HALL_LEN; i++) hall[k][i] = 0;
+        hallz[k] = 0;
+    }
+    for (int i = 0; i < 512; i++) hallap[0][i] = hallap[1][i] = 0;
+    hallacc = hallL = hallR = hallPL = hallPR = 0;
+    hallpos = hallphase = hallapos = 0;
+    hallrt = -1;
+    hallmod = 0;
     dp = rp = fxphase = 0;
     fxaccL = fxaccR = fxrev = wetL = wetR = prevWetL = prevWetR = dampL = dampR = dampRev = dcL = dcR = prevL =
         prevR = 0;
@@ -445,7 +459,7 @@ void morph_set(int id, int val)
         voice_cap = bound(val, 4, 16);
         for (int i = voice_cap; i < 16; i++) v[i].gate = 0;
         return;
-    case 61: cv_cap = bound(val, 2, 6); return;
+    case 61: cv_cap = bound(val, 2, 8); return;
     case 62: transport_toggle(); return;
     case 63: sync_internal = !!val; return;
     }
@@ -830,7 +844,7 @@ void morph_convergence_preset(void)
     cfg[ACT] = 65;
     cfg[COLOR] = 45;
     cfg[SPACE] = 65;
-    int d[LPARAMS] = {3, 9, 1, 86, 50, 8, 6, 0, 100, 4, 50, 65, 56, 2, 20, 45, 33, 45, 12, 65, 0, 0, 60, 78, 0};
+    int d[LPARAMS] = {0, 9, 1, 86, 50, 8, 8, 1, 35, 1, 50, 60, 45, 5, 45, 45, 15, 75, 25, 65, 0, 0, 35, 15, 0};
     for (int i = 0; i < LPARAMS; i++) lp[3][i] = d[i];
 }
 void morph_local(int n, int vel)
@@ -997,7 +1011,7 @@ static float saw(float p, float dt)
 {
     return 2 * p - 1 - blep(p, dt);
 }
-#include "convergence.inc"
+#include "ensemble.inc"
 static int convergence_get(int id)
 {
     if (id == 34) return cv_override;
@@ -1014,6 +1028,66 @@ static float tap(const int16_t *d, int pos, float length)
     float f = length - n;
     int k = (pos - n) & 8191;
     return (d[k] * (1 - f) + d[(k - 1) & 8191] * f) / 32768.f;
+}
+static float hall_exp2(float x) /* 2^x for x in [-1, 0] */
+{
+    return 1 + x * (.6931472f + x * (.2402265f + x * .0555041f));
+}
+static void hall_tick(float in, float space, int freeze)
+{
+    static const int base[8] = {887, 1109, 1301, 1493, 1699, 1913, 2129, 2357}; /* at 22.05 kHz */
+    float rt = freeze ? 1000.f : 1.6f + 9.5f * space * space;
+    if (rt != hallrt) {
+        hallrt = rt;
+        float fs = sr * .5f;
+        for (int k = 0; k < 8; k++) {
+            halllen[k] = bound((int)(base[k] * fs / 22050.f), 64, HALL_LEN - 16);
+            hallg[k] = hall_exp2(clampf(-9.966f * halllen[k] / (fs * rt), -1, 0));
+        }
+        hallaplen[0] = bound((int)(142 * fs / 22050.f), 16, 500);
+        hallaplen[1] = bound((int)(379 * fs / 22050.f), 16, 500);
+    }
+    /* two allpasses smear the attacks before the network */
+    for (int a = 0; a < 2; a++) {
+        float *b = hallap[a];
+        int rd = (hallapos - hallaplen[a]) & 511;
+        float d = b[rd], g = a ? .6f : .7f;
+        float v = in + d * g;
+        b[hallapos] = v;
+        in = d - v * g;
+    }
+    hallapos = (hallapos + 1) & 511;
+    hallmod += .00011f * 44100.f / sr;
+    if (hallmod > 1) hallmod -= 1;
+    float y[8];
+    for (int k = 0; k < 8; k++) {
+        float len = (float)halllen[k];
+        if (k == 0) len += 5.f * sn(hallmod);
+        if (k == 5) len += 4.f * sn(hallmod * 1.37f + .3f);
+        int n = (int)len;
+        float f = len - n;
+        int i0 = hallpos - n;
+        if (i0 < 0) i0 += HALL_LEN;
+        int i1 = i0 - 1 < 0 ? HALL_LEN - 1 : i0 - 1;
+        float x = hall[k][i0] + (hall[k][i1] - hall[k][i0]) * f;
+        hallz[k] += (.30f + .0045f * cfg[COLOR]) * (x - hallz[k]);
+        y[k] = hallz[k];
+    }
+    /* Hadamard 8 (fast Walsh-Hadamard), energy preserving */
+    for (int h = 1; h < 8; h <<= 1)
+        for (int i = 0; i < 8; i += h << 1)
+            for (int j = i; j < i + h; j++) {
+                float a = y[j], b = y[j + h];
+                y[j] = a + b;
+                y[j + h] = a - b;
+            }
+    static const float sg[8] = {1, -1, 1, 1, -1, 1, -1, -1};
+    for (int k = 0; k < 8; k++) hall[k][hallpos] = y[k] * .35355339f * hallg[k] + in * sg[k] * .5f;
+    hallpos = hallpos + 1 == HALL_LEN ? 0 : hallpos + 1;
+    hallPL = hallL;
+    hallPR = hallR;
+    hallL = .5f * (hallz[0] - hallz[2] + hallz[4] + hallz[6]);
+    hallR = .5f * (hallz[1] + hallz[3] - hallz[5] + hallz[7]);
 }
 void morph_render(float *out, int frames)
 {
@@ -1192,27 +1266,26 @@ void morph_render(float *out, int frames)
             delayL[dp] = pcm(fxaccL * .25f + dampR * feedback);
             delayR[dp] = pcm(fxaccR * .25f + dampL * feedback);
             dp = (dp + 1) & 8191;
-            int n1 = bound(sr * 29 / 4000, 61, 997), n2 = bound(sr * 43 / 4000, 83, 1021);
-            int ia = (rp - n1) & 1023, ib = 1024 + ((rp - n2) & 1023);
-            float ra = reverb[ia] / 32768.f, rb = reverb[ib] / 32768.f;
-            float input = fxrev * .25f + (dampL + dampR) * .12f + dampRev * (.24f + .18f * space);
-            float va = input - ra * .57f, oa = ra + va * .57f;
-            float vb = oa - rb * .53f, ob = rb + vb * .53f;
-            reverb[rp] = pcm(va);
-            reverb[1024 + rp] = pcm(vb);
-            rp = (rp + 1) & 1023;
-            dampRev += .24f * (ob - dampRev);
             prevWetL = wetL;
             prevWetR = wetR;
-            wetL = dampL * (.2f + .8f * space) + oa * .22f + dampRev * .22f;
-            wetR = dampR * (.2f + .8f * space) + ob * .24f - ra * .15f;
+            wetL = dampL * (.2f + .8f * space);
+            wetR = dampR * (.2f + .8f * space);
             fxaccL = fxaccR = fxrev = 0;
+        }
+        hallacc += rev + (dampL + dampR) * .06f;
+        if (++hallphase == 2) {
+            hallphase = 0;
+            hall_tick(hallacc * .5f, space, (fxmask & (1 << 9)) != 0);
+            hallacc = 0;
         }
         float blend = fxphase * .25f;
         duck += (1 - duck) * .0004f;
         volume += (cfg[VOL] * .01f - volume) * .003f;
-        L = (L * duck + (prevWetL + (wetL - prevWetL) * blend) * space) * volume;
-        R = (R * duck + (prevWetR + (wetR - prevWetR) * blend) * space) * volume;
+        float hb = hallphase * .5f, hallmix = .30f + .70f * space;
+        L = (L * duck + (prevWetL + (wetL - prevWetL) * blend) * space + (hallPL + (hallL - hallPL) * hb) * hallmix) *
+            volume;
+        R = (R * duck + (prevWetR + (wetR - prevWetR) * blend) * space + (hallPR + (hallR - hallPR) * hb) * hallmix) *
+            volume;
         /* DC blocker and conservative soft limiting retain attack and headroom. */
         float hl = L - prevL + .995f * dcL, hr = R - prevR + .995f * dcR;
         prevL = L;
@@ -1225,7 +1298,9 @@ void morph_render(float *out, int frames)
     /* decaying states never reach the denormal range (slow on some FPUs): flushed once a block. A state that is not
      * a finite, sane number (NaN fails every comparison) would hold the sound silent or loud for good: it is reset,
      * the effect lines with it, and the block's output is replaced by silence */
-    float *tiny[] = {&dcL, &dcR, &prevL, &prevR, &dampL, &dampR, &dampRev, &wetL, &wetR, &prevWetL, &prevWetR, &volume, &duck};
+    float *tiny[] = {&dcL,    &dcR,      &prevL,    &prevR,    &dampL,    &dampR,    &dampRev,  &wetL,
+                     &wetR,   &prevWetL, &prevWetR, &volume,   &duck,     &hallL,    &hallR,    &hallz[0],
+                     &hallz[1], &hallz[2], &hallz[3], &hallz[4], &hallz[5], &hallz[6], &hallz[7]};
     int sick = 0;
     for (unsigned j = 0; j < sizeof tiny / sizeof *tiny; j++) {
         if (!(absf(*tiny[j]) < 1e4f)) {

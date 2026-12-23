@@ -772,11 +772,237 @@ static void branchprep(float t, float e, float c)
     }
 }
 
+
+/* MORE FRACTALS, each tied to the music: the ensemble's coherence (cv_cohere: 0 scattered, 1 on the chord), the
+ * chord and the key. Escape-time loops are bounded; every float that indexes anything is masked or clamped. */
+static float music_cohere(void)
+{
+    return clampf(cv_cohere, 0, 1);
+}
+static float music_chord(void) /* the chord as an angle, 0 .. 1 */
+{
+    return (bound(cfg[CHORD], 0, 6) + bound(cfg[ROOT], 0, 11) * .37f) / 7.f;
+}
+static Ink fire(float u)
+{
+    static const Ink f[8] = {{6, 4, 10},     {48, 10, 30},   {130, 22, 30},  {214, 70, 22},
+                             {250, 160, 40}, {255, 236, 160}, {120, 200, 220}, {6, 4, 10}};
+    float q = fract(u) * 7;
+    int k = (int)q;
+    float a = q - k;
+    return mix(f[k & 7], f[(k + 1) & 7], a * a * (3 - 2 * a));
+}
+static Ink aurora(float u)
+{
+    static const Ink f[8] = {{4, 10, 20},   {10, 60, 80},  {30, 150, 130}, {170, 240, 170},
+                             {250, 250, 220}, {200, 120, 240}, {60, 30, 120}, {4, 10, 20}};
+    float q = fract(u) * 7;
+    int k = (int)q;
+    float a = q - k;
+    return mix(f[k & 7], f[(k + 1) & 7], a * a * (3 - 2 * a));
+}
+/* BURNING SHIP: the armada under the ship, the zoom breathing with the ensemble */
+static Ink burningship(int x, int y, float t, float e, float c)
+{
+    float k = music_cohere();
+    float s = .045f * (1 + .35f * vs(t * .07f)) * (1.25f - .4f * k);
+    float X = (x + .5f - 120) / 120, Y = (y + .5f - 120) / 120;
+    float a = -1.7616f + s * X + .002f * vs(t * .05f), b = -.0285f + s * Y;
+    float zx = 0, zy = 0, m = 0;
+    int n = 0, limit = 72;
+    for (; n < limit && m < 16; n++) {
+        float ax = vf(zx), ay = vf(zy);
+        float nx = ax * ax - ay * ay + a;
+        zy = 2 * ax * ay + b;
+        zx = nx;
+        m = zx * zx + zy * zy;
+    }
+    if (n == limit) return ink(4, 3, 8);
+    float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
+    return light(fire(sm * .045f + .2f * c + .05f * e), .45f + .55f * sat(sm / 14));
+}
+/* NEWTON: the basins of z^3 = 1, turned by the chord; apart, the method relaxes and the borders grow tendrils */
+static Ink newton(int x, int y, float t, float e, float c)
+{
+    float k = music_cohere();
+    float th = 6.2831853f * (music_chord() + .01f * t);
+    float zoom = 1.6f - .5f * k;
+    float X = (x + .5f - 120) / 120 * zoom, Y = (y + .5f - 120) / 120 * zoom;
+    float zx = X * vc(th) - Y * vs(th), zy = X * vs(th) + Y * vc(th);
+    float relax = 1 + .85f * (1 - k) * (.6f + .4f * vs(t * .11f));
+    int n = 0;
+    for (; n < 28; n++) {
+        float x2 = zx * zx - zy * zy, y2 = 2 * zx * zy;  /* z^2 */
+        float x3 = x2 * zx - y2 * zy, y3 = x2 * zy + y2 * zx;  /* z^3 */
+        float nx = x3 - 1, ny = y3;
+        float dx = 3 * x2, dy = 3 * y2, dd = dx * dx + dy * dy + 1e-9f;
+        float qx = (nx * dx + ny * dy) / dd, qy = (ny * dx - nx * dy) / dd;
+        zx -= relax * qx;
+        zy -= relax * qy;
+        if (nx * nx + ny * ny < 1e-5f) break;
+        if (zx * zx + zy * zy > 1e6f) break;
+    }
+    float ang = anglef(zy, zx);              /* which root: the three thirds of the circle */
+    int root = ang > 1.0472f ? 1 : ang < -1.0472f ? 2 : 0;
+    static const Ink col[3][2] = {{{30, 40, 110}, {120, 210, 255}},
+                                  {{90, 20, 60}, {255, 140, 120}},
+                                  {{20, 70, 50}, {190, 255, 170}}};
+    float shade = sat(1 - n / 28.f);
+    Ink base = mix(col[root][0], col[root][1], shade * shade);
+    return mix(base, ink(255, 240, 210), sat((.18f - shade) * 3) * .4f * (1 - k) + .05f * c * e);
+}
+/* PHOENIX: z' = z^2 + c + p z_prev, p breathing with the ensemble */
+static Ink phoenix(int x, int y, float t, float e, float c)
+{
+    float k = music_cohere();
+    float X = (x + .5f - 120) / 100, Y = (y + .5f - 120) / 100;
+    float zx = Y, zy = X, px = 0, py = 0, m = 0;
+    float ca = .5667f + .02f * vs(t * .09f), p = -.5f + .07f * (1 - k) * vc(t * .13f);
+    int n = 0, limit = 64;
+    for (; n < limit && m < 16; n++) {
+        float nx = zx * zx - zy * zy + ca + p * px;
+        float ny = 2 * zx * zy + p * py;
+        px = zx;
+        py = zy;
+        zx = nx;
+        zy = ny;
+        m = zx * zx + zy * zy;
+    }
+    if (n == limit) return mix(ink(8, 6, 20), ink(40, 20, 70), sat(m * .5f));
+    float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
+    return light(aurora(sm * .05f + .3f * c + .1f * music_chord()), .4f + .6f * sat(sm / 12));
+}
+/* LYAPUNOV: the logistic map driven by a sequence of A and B taken from the chord; a and b kept under 4 */
+static Ink lyapunov(int x, int y, float t, float e, float c)
+{
+    static const uint8_t SEQ[7] = {0x2a, 0x0f, 0x36, 0x19, 0x0d, 0x33, 0x2d}; /* six-step patterns of A and B */
+    int bits = SEQ[bound(cfg[CHORD], 0, 6)];
+    float k = music_cohere();
+    float span = 1.f - .25f * k;
+    float a = 3.0f + .95f * span * (x + .5f) / 240 + .03f * vs(t * .05f);
+    float b = 2.55f + span * (239.5f - y) / 240 + .03f * vc(t * .04f);
+    a = minf(a, 3.99f);
+    b = minf(b, 3.99f);
+    float v = .5f, sum = 0;
+    for (int i = 0; i < 52; i++) {
+        float r = (bits >> (i % 6)) & 1 ? a : b;
+        v = clampf(r * v * (1 - v), 1e-6f, 1 - 1e-6f);
+        if (i >= 12) sum += fract_log2(vf(r * (1 - 2 * v)) + 1e-6f);
+    }
+    float lam = sum / 40;
+    if (lam < 0) {
+        float s = rootf(sat(-lam * .5f));
+        Ink band = fire(.32f + .35f * s + .1f * c);       /* contours of equal stability */
+        return light(band, .55f + .45f * (.5f + .5f * vc(s * 25.f)));
+    }
+    return mix(ink(8, 14, 34), ink(30, 80, 130), sat(lam * .6f) * (.3f + .3f * e));
+}
+/* TRICORN: the mandelbrot's mirror (z conjugated), turning slowly */
+static Ink tricorn(int x, int y, float t, float e, float c)
+{
+    float k = music_cohere();
+    float rot = t * .02f + 6.2831853f * music_chord() * .15f, s = 1.9f - .3f * k;
+    float X = (x + .5f - 120) / 120 * s, Y = (y + .5f - 120) / 120 * s;
+    float a = X * vc(rot) - Y * vs(rot) - .25f, b = X * vs(rot) + Y * vc(rot);
+    float zx = 0, zy = 0, m = 0;
+    int n = 0, limit = 56;
+    for (; n < limit && m < 16; n++) {
+        float nx = zx * zx - zy * zy + a;
+        zy = -2 * zx * zy + b;
+        zx = nx;
+        m = zx * zx + zy * zy;
+    }
+    if (n == limit) return ink(6, 8, 14);
+    float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
+    return light(fract_palette(sm * .06f + .25f * c, 0), .5f + .5f * sat(sm / 10));
+}
+/* KALEIDO: the Kali set (p = |p| / |p|^2 - c), its constant drawn by the ensemble and the chord */
+static Ink kaleido(int x, int y, float t, float e, float c)
+{
+    float k = music_cohere();
+    float th = t * .012f, z = .5f + .06f * vs(t * .05f);
+    float X = (x + .5f - 120) / 120, Y = (y + .5f - 120) / 120;
+    float px = (X * vc(th) - Y * vs(th)) * z, py = (X * vs(th) + Y * vc(th)) * z;
+    float cx = .9f + .07f * vs(t * .07f) + .12f * (1 - k), cy = .6f + .06f * vc(t * .05f) - .2f * music_chord();
+    float trap = 9, acc = 0;
+    for (int i = 0; i < 6; i++) {
+        float d = px * px + py * py + 1e-4f;
+        px = vf(px) / d - cx;
+        py = vf(py) / d - cy;
+        float r = px * px + py * py;
+        trap = minf(trap, r);
+        acc += 1 / (1 + r * (1.5f + 1.5f * r)); /* ~exp(-1.5 r) */
+    }
+    float v = sat(acc * .37f);
+    float glow = sat(1 - rootf(trap) * 1.5f);
+    Ink col = aurora(.15f + .55f * v + .25f * c + .2f * music_chord());
+    return mix(light(col, .15f + .85f * v * v), ink(255, 240, 200), glow * glow * .5f);
+}
+/* CLIFFORD: a strange attractor; the chord picks one of four shapes, the ensemble bends it. A shape that has
+ * collapsed onto a few points (an orbit that settled) is drawn again from the first */
+static int clifford_fill(const float *p, float t, float k, int count)
+{
+    for (int i = 0; i < 14400; i++) ifsmap[i] = 0;
+    float a = p[0] + .03f * vs(t * .021f), b = p[1] + .03f * vc(t * .017f);
+    float cc = p[2] + .05f * (1 - k) * vs(t * .03f), d = p[3] + .03f * vc(t * .025f);
+    float x = .1f, y = .1f;
+    int fresh = 0;
+    for (int i = 0; i < count; i++) {
+        float nx = vs(a * y) + cc * vc(a * x), ny = vs(b * x) + d * vc(b * y);
+        x = nx;
+        y = ny;
+        if (i < 16) continue;
+        int px = (int)(120 + x * 44), py = (int)(120 + y * 44);
+        fresh += ifsget(px, py) == 0;
+        ifsput(px, py);
+    }
+    return fresh;
+}
+static void cliffordprep(float t, float e, float c)
+{
+    static const float P[4][4] = {{1.7f, 1.7f, .6f, 1.2f}, {1.5f, -1.8f, 1.6f, .9f},
+                                  {-1.4f, 1.6f, 1.0f, .7f}, {1.6f, -.6f, -1.2f, 1.6f}};
+    float k = music_cohere();
+    int count = 36000 + (int)(e * 20000);
+    if (clifford_fill(P[bound(cfg[CHORD], 0, 6) % 4], t, k, count) < 2500) clifford_fill(P[0], t, k, count);
+}
+static Ink cliffordpixel(int x, int y, float c)
+{
+    int a = ifsget(x, y);
+    int b = ifsget(x - 1, y) + ifsget(x + 1, y) + ifsget(x, y - 1) + ifsget(x, y + 1);
+    float d = sat(a * .34f + b * .08f);
+    Ink col = aurora(.40f + .30f * d + .2f * c + .25f * music_chord());
+    return mix(ink(3, 5, 12), light(col, 1.25f), sat(d * 1.3f));
+}
+/* CHORD JULIA: the Julia set whose constant the voices push: as they stray from their chord tones it wanders, as they
+ * meet it settles on the chord's own shape */
+static float julia_dev;
+static Ink chordjulia(int x, int y, float t, float e, float c)
+{
+    float k = music_cohere();
+    float th = 6.2831853f * music_chord() + 1.2f * julia_dev + .02f * vs(t * .05f);
+    float r = .7885f + .015f * (1 - k) * vs(t * .21f);
+    float a = r * vc(th), b = r * vs(th);
+    float X = (x + .5f - 120) / 100, Y = (y + .5f - 120) / 100;
+    float zx = X, zy = Y, m = zx * zx + zy * zy, trap = 9;
+    int n = 0, limit = 60;
+    for (; n < limit && m < 16; n++) {
+        float nx = zx * zx - zy * zy + a;
+        zy = 2 * zx * zy + b;
+        zx = nx;
+        m = zx * zx + zy * zy;
+        trap = minf(trap, vf(zx * zy));
+    }
+    if (n == limit) return mix(ink(5, 6, 16), ink(90, 50, 140), sat((.05f - trap) * 20));
+    float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
+    return light(fract_palette(sm * .055f + music_chord() + .2f * c, 1), .45f + .55f * sat(sm / 12) + .05f * e);
+}
+
 static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
     y = bound(y, 0, 239);
-    world = bound(world, 0, 11);
+    world = bound(world, 0, 19);
     energy = bound(energy, 0, 100);
     color = bound(color, 0, 100);
     int ti = tick & 65535;
@@ -792,6 +1018,12 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
         if (world == 7) recursionprep(t, e, c);
         if (world == 10) ifsprep(t, e, c);
         if (world == 11) branchprep(t, e, c);
+        if (world == 18) cliffordprep(t, e, c);
+        if (world == 19) { /* the voices' mean stray from their chord tones, signed */
+            float dev = 0;
+            for (int j = 0; j < EN_N; j++) dev += clampf(cv[j].pitch - cv[j].target, -6, 6);
+            julia_dev = dev / EN_N;
+        }
     }
     if (world == 2 || world == 7) {
         clearrow(ink(5, 8, 10));
@@ -810,6 +1042,14 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 8:
             case 9: a = quadratic(x, y, t, e, c, world == 8); break;
             case 10: a = ifspixel(x, y, c); break;
+            case 12: a = burningship(x, y, t, e, c); break;
+            case 13: a = newton(x, y, t, e, c); break;
+            case 14: a = phoenix(x, y, t, e, c); break;
+            case 15: a = lyapunov(x, y, t, e, c); break;
+            case 16: a = tricorn(x, y, t, e, c); break;
+            case 17: a = kaleido(x, y, t, e, c); break;
+            case 18: a = cliffordpixel(x, y, c); break;
+            case 19: a = chordjulia(x, y, t, e, c); break;
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
             row[x] = pack(a);

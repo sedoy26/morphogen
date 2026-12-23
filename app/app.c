@@ -184,6 +184,7 @@ void app_panic(void)                       /* silence now (before an update rewr
 /* The session in flash: the eight scenes and the player's settings. Loaded whole or not at all: the length, magic,
  * version and checksum must match, and every value goes through the engine's own clamps (morph_scene_set). Not
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
+#define NWORLDS 20                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
 #define SES_VERSION 1u
 typedef struct {
@@ -216,7 +217,7 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {0, 3, 7, 1, 5, 6, 2, 8}, 0, 0, 0, 0, 0};
+} st = {0, 0, {17, 13, 12, 15, 14, 18, 16, 19}, 0, 0, 0, 0, 0};
 
 static int session_load(void)
 {
@@ -228,7 +229,7 @@ static int session_load(void)
         for (int f = 0; f < 32; f++) morph_scene_set(s, f, ses.global[s][f]);
         for (int f = 0; f < 4 * L_N; f++) morph_scene_set(s, 32 + f, ses.layer[s][f]);
         for (int f = 0; f < 128; f++) morph_scene_set(s, 32 + 4 * L_N + f, ses.pattern[s][f]);
-        st.world[s] = (uint8_t)(ses.world[s] % 12u);
+        st.world[s] = (uint8_t)(ses.world[s] % NWORLDS);
     }
     morph_set(G_CHAN, ses.chan & 15);
     morph_set(G_CMD, ses.cmd & 1);
@@ -297,6 +298,8 @@ void app_init(void)
 
 /* -------------------------------------------------------------------------------- the UI --- */
 static const char *const MACHINES[8] = {"ACID", "DUB", "FRACTAL", "DRIFT", "GLITCH", "RESON", "POLY", "TEXTURE"};
+static const char *const TIMBRES[8] = {"CHOIR", "GLASS", "ORGAN", "BOWED", "VAPOR", "SHIMMER", "REED", "ABYSS"};
+static const char *const TUNINGS[4] = {"JUST", "QUARTER", "SIXTH", "HARMONIC"};
 static const char *const GENS[10] = {"EUCLID", "TURING", "WALK", "ARP", "CHORD", "DRONE",
                                      "CELL", "MARKOV", "COUNTER", "CONVERGE"};
 static const char *const MODES[4] = {"FOLLOW", "GEN", "RESPOND", "OFF"};
@@ -306,15 +309,18 @@ static const char *const FORMS[5] = {"MANUAL", "DEEP", "ASCENT", "CINEMA", "WALK
 static const char *const NOTES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const SHAPES[4] = {"SINE", "SQUARE", "TRI", "RANDOM"};
 static const char *const TARGETS[4] = {"INDEX", "PITCH", "AMP", "PAN"};
-static const char *const WORLDS[12] = {"TUNNEL", "TERRAIN", "STRUCTURE", "PLOTTER", "MATTER", "SIGNAL",
-                                       "PLASMA", "RECURSION", "JULIA", "MANDELBROT", "IFS", "BRANCH"};
+
+static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE", "PLOTTER", "MATTER",
+                                            "SIGNAL",     "PLASMA",   "RECURSION", "JULIA",   "MANDELBROT",
+                                            "IFS",        "BRANCH",   "BURNING SHIP", "NEWTON", "PHOENIX",
+                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA"};
 static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
 static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
 static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
                                       {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
 
 enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
-       F_COHERE };
+       F_COHERE, F_TIMBRE, F_TUNE };
 typedef struct {
     const char *label;
     uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter */
@@ -324,7 +330,7 @@ typedef struct {
     const char *name;
     control_t c[4];
 } page_t;
-enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_N };
+enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -344,10 +350,14 @@ static const page_t PAGES[P_N] = {
              {"SHAPE", 1, L_LFO_SHAPE, 1, F_SHAPE}, {"TARGET", 1, L_LFO_TARGET, 1, F_TARGET}}},
     {"MIXER", {{"LEVEL", 1, L_LEVEL, 2, F_NUM}, {"PAN", 1, L_PAN, 2, F_NUM},
                {"MODE", 1, L_MODE, 1, F_MODE}, {"RANGE", 1, L_RANGE, 1, F_NUM}}},
-    {"CONVERGE", {{"COHERENCE", 0, G_COHERENCE, 2, F_COHERE}, {"SPREAD", 1, L_LFO_DEPTH, 2, F_NUM},
-                  {"GLITCH", 1, L_MUTATION, 2, F_NUM}, {"GLIDE", 1, L_DETUNE, 2, F_NUM}}},
-    {"ENSEMBLE", {{"BARS", 1, L_LENGTH, 1, F_NUM}, {"VOICES", 1, L_HITS, 1, F_NUM},
-                  {"HOLD", 1, L_GATE, 2, F_NUM}, {"SPECTRUM", 1, L_INDEX, 2, F_NUM}}},
+    {"ENSEMBLE", {{"COHERENCE", 0, G_COHERENCE, 2, F_COHERE}, {"DRIFT", 1, L_LFO_DEPTH, 2, F_NUM},
+                  {"WANDER", 1, L_LFO_RATE, 2, F_NUM}, {"EXCURSION", 1, L_PROB, 2, F_NUM}}},
+    {"CYCLE", {{"BARS", 1, L_LENGTH, 1, F_NUM}, {"VOICES", 1, L_HITS, 1, F_NUM},
+               {"HOLD", 1, L_GATE, 2, F_NUM}, {"TUNING", 1, L_RANGE, 1, F_TUNE}}},
+    {"TIMBRE", {{"TIMBRE", 1, L_MACHINE, 1, F_TIMBRE}, {"BRIGHT", 1, L_INDEX, 2, F_NUM},
+                {"SPAN", 1, L_RATIO, 1, F_NUM}, {"UNISON", 1, L_FEEDBACK, 2, F_NUM}}},
+    {"BREATH", {{"SWELL", 1, L_ATTACK, 2, F_NUM}, {"FADE", 1, L_RELEASE, 2, F_NUM},
+                {"GLIDE", 1, L_DETUNE, 2, F_NUM}, {"GRAIN", 1, L_MUTATION, 2, F_NUM}}},
 };
 
 static struct {
@@ -374,9 +384,11 @@ static int focus_gen(void) { return snap_l[focus()][L_GEN]; }
 /* the page the 4 knobs act on: a convergence layer has its own two */
 static int page_now(void)
 {
-    if (focus_gen() == GEN_CONVERGE) {
+    if (focus_gen() == GEN_CONVERGE) {      /* the ensemble's own pages */
         if (ui.page == P_HOME) return P_CONVERGE;
         if (ui.page == P_SEQ) return P_SHAPE;
+        if (ui.page == P_EDIT) return P_ESOUND;
+        if (ui.page == P_ENV) return P_EENV;
     }
     return ui.page;
 }
@@ -420,6 +432,8 @@ static void value_text(const control_t *c, int v, char *b)
     case F_SYNC: s = v ? "INTERNAL" : "AUTO"; break;
     case F_ONOFF: s = v ? "ON" : "OFF"; break;
     case F_COHERE: if (v < 0) s = "AUTO"; break;
+    case F_TIMBRE: s = TIMBRES[(unsigned)v % 8u]; break;
+    case F_TUNE: s = TUNINGS[(unsigned)(v - 1) % 4u]; break;
     case F_CHAN: int_text(v + 1, b); return;
     }
     if (s) {
@@ -458,6 +472,7 @@ static void turn(const control_t *c, int32_t e)
     st.dirty = 1;
     /* what the engine will take, for the message (its clamps are the truth; the bar shows them next frame) */
     if (c->fmt == F_NUM || c->fmt == F_CHAN || c->fmt == F_COHERE) v = clamp(v, c->fmt == F_COHERE ? -1 : 0, 999);
+    if (c->fmt == F_TUNE) v = clamp(v, 1, 4);
     value_text(c, v, t);
     app_say(c->label, t);
 }
@@ -638,7 +653,7 @@ static void input(void)
     if ((e = plat_enc(EN_ALGO)) != 0) {
         if (btn >> B_HOME & 1u) {           /* HOME + ALGORITHM: the visual world */
             int s = snap_g[G_SCENE] & 7;
-            st.world[s] = (uint8_t)(((st.world[s] + e) % 12 + 12) % 12);
+            st.world[s] = (uint8_t)(((st.world[s] + e) % NWORLDS + NWORLDS) % NWORLDS);
             st.dirty = 1;
             app_say("WORLD", WORLDS[st.world[s]]);
         } else {
@@ -655,7 +670,7 @@ static void input(void)
 
 static void lights(void)
 {
-    static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO, B_GLO, B_FX, B_EDIT, B_ENV, B_LFO, B_SEL, B_HOME, B_SEQ};
+    static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO, B_GLO, B_FX, B_EDIT, B_ENV, B_LFO, B_SEL, B_HOME, B_SEQ, B_EDIT, B_ENV};
     static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
     uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
@@ -722,7 +737,7 @@ static void draw_footer(void)
     } else {
         text_cat(t, LAYER_NAME[f]);
         text_cat(t, " ");
-        text_cat(t, MACHINES[snap_l[f][L_MACHINE] % 8]);
+        text_cat(t, (snap_l[f][L_GEN] == GEN_CONVERGE ? TIMBRES : MACHINES)[snap_l[f][L_MACHINE] % 8]);
         text_cat(t, "/");
         text_cat(t, GENS[snap_l[f][L_GEN] % 10]);
         x = cv_text(x + 8, 2, &FONT_XS, t, (snap_g[G_MASK] >> f & 1) ? C_WHITE : C_DIM);
@@ -758,7 +773,7 @@ static uint32_t bars_hash(uint32_t now)
 static void draw_world(uint32_t budget_ms)
 {
     uint32_t t0 = plat_ms();
-    int world = st.world[snap_g[G_SCENE] & 7] % 12;
+    int world = st.world[snap_g[G_SCENE] & 7] % NWORLDS;
     do {
         int y0 = VIS_Y0 + ui.strip * 12;
         cv_begin(240, 12, C_BLACK);

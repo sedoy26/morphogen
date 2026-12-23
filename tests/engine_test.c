@@ -100,10 +100,33 @@ static void scene_test(int s)
     Meter m = {0};
     int chords[64], bars = 64, bf = bar_frames(120);
     clock_t t0 = clock();
+    /* the ensemble: how far its voices stray from their chord tones, how close they meet, and how many different
+     * harmonies (its six first voices' pitches to a quarter tone) it passes through */
+    float stray = 0, meet = 99, cohere_hi = 0, cohere_lo = 1;
+    uint32_t harmonies[512];
+    int nh = 0;
     for (int b = 0; b < bars; b++) {
-        run(bf / 2, &m); /* (the bar's chord is set on its first step) */
-        chords[b] = morph_get(G_CHORD) + 7 * morph_get(ROOT);
-        run(bf - bf / 2, &m);
+        for (int q = 0; q < 8; q++) {
+            run(bf / 8, &m);
+            if (q == 4) chords[b] = morph_get(G_CHORD) + 7 * morph_get(ROOT);
+            if (morph_get(37) < 0) continue;
+            float dev = 0;
+            uint32_t h = 2166136261u;
+            for (int j = 0; j < 6; j++) {
+                float d = abs(morph_get(38 + j) - morph_get(44 + j)) / 100.f;
+                if (d > dev) dev = d;
+                h = (h ^ (uint32_t)((morph_get(38 + j) + 12) / 25)) * 16777619u;
+            }
+            float c = morph_get(35) / 1000.f;
+            if (c > cohere_hi) cohere_hi = c;
+            if (c < cohere_lo) cohere_lo = c;
+            if (dev > stray) stray = dev;
+            if (c > .95f && dev < meet) meet = dev;
+            int fresh = 1;
+            for (int k = 0; k < nh; k++) fresh &= harmonies[k] != h;
+            if (fresh && nh < 512) harmonies[nh++] = h;
+        }
+        run(bf - 8 * (bf / 8), &m);
     }
     double secs = (double)(clock() - t0) / CLOCKS_PER_SEC, audio = (double)bars * bf / RATE;
     wav_close();
@@ -121,11 +144,18 @@ static void scene_test(int s)
             distinct++;
         }
     int same_halves = !memcmp(chords, chords + 32, 32 * sizeof *chords);
-    int conv = s == 7;
+    int conv = morph_get(37) >= 0;
     printf("scene %d %-14s rms %.3f peak %.3f dc %+.4f  layers %d notes %4d pcs %2d chords %d changes %3d  "
            "cpu %.2f%% of real time\n",
            s + 1, morph_preset_name(s), rms(&m), m.peak, m.dc / m.n, layers + conv, notes, melodic_pcs, distinct,
            morph_get(G_CHANGES), 100.0 * secs / audio);
+    printf("         ensemble: strays %.2f semitones, meets within %.2f, coherence %.2f..%.2f, %d harmonies on the way\n",
+           stray, meet, cohere_lo, cohere_hi, nh);
+    CHECK(conv, "scene %d: no ensemble", s);
+    CHECK(stray > .8f, "scene %d: the ensemble strays only %.2f semitones", s, stray);
+    CHECK(meet < .25f, "scene %d: the ensemble meets only within %.2f semitones", s, meet);
+    CHECK(cohere_hi > .95f && cohere_lo < .1f, "scene %d: coherence %.2f..%.2f", s, cohere_lo, cohere_hi);
+    CHECK(nh >= 60, "scene %d: only %d harmonies on the way", s, nh);
     CHECK(!m.bad, "scene %d: %d samples not finite or beyond full scale", s, m.bad);
     CHECK(morph_get(67) == 0, "scene %d: %d blocks reset for a bad state", s, morph_get(67));
     CHECK(m.peak <= .981, "scene %d: peak %.3f", s, m.peak);
@@ -300,7 +330,7 @@ static void fuzz_test(int rounds)
         if (rnd(400) == 0) morph_midi(0xfa + rnd(3), 0, 0);
         if (rnd(30) == 0) morph_set(G_TOGGLE, 1);
         run(64 + rnd(256), &m);
-        for (int w = 0; w < 12; w++) (void)morph_row(rnd(260) - 10, rnd(14) - 1, rnd(100000), rnd(120), rnd(120), rnd(40), rnd(8));
+        for (int w = 0; w < 12; w++) (void)morph_row(rnd(260) - 10, rnd(23) - 1, rnd(100000), rnd(120), rnd(120), rnd(40), rnd(8));
     }
     CHECK(!m.bad, "fuzz: %d bad samples", m.bad);
     CHECK(morph_get(67) == 0, "fuzz: %d blocks reset for a bad state", morph_get(67));
