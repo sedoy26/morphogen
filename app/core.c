@@ -140,6 +140,11 @@ static float vis_zoomv, vis_zoomto, vis_zoomhold = 99, vis_manualage = 99, vis_l
 static float vis_navp, vis_navup = 1, vis_navtrend; /* the tune's trend: -1 falling .. 1 rising, over notes */
 /* the notes' bend of the fractal's branches: four regions, a note its pitch's (n mod 4), up or down with its step */
 static float vis_bend[4];
+/* the dives' steering (deep.inc): how busy the music is (0 .. 1), how tense (-1 settled .. 1 apart), the last key
+ * played (its pitch class over the root, its age in seconds, a count of presses), the recent pitch classes' weights,
+ * the ensemble's sounding weight */
+static float vis_activity, vis_tension, vis_keyage = 99, vis_pcw[12], vis_ensw;
+static int vis_keydeg, vis_keys;
 static int vis_lead[5] = {-1, -1, -1, -1, -1}; /* the last note of each line: the layers, and the keys played */
 static void convergence_reset(void);
 static void harmony_reset(void);
@@ -309,6 +314,12 @@ static void note(int n, int l, int vel, int dur, int manual)
     if (l == 0) bass_before = lastnote[0];
     float hv = vel / 127.f;
     vis_notes++;
+    vis_pcw[n % 12] += hv;
+    if (manual) {
+        vis_keydeg = ((n - cfg[ROOT]) % 12 + 12) % 12;
+        vis_keyage = 0;
+        vis_keys++;
+    }
     if (hv > vis_hit) vis_hit = hv;
     if (manual || (vis_manualage > 4.f && l != 0 && lp[l][GEN] != 9)) {
         if (manual) vis_manualage = 0;
@@ -424,6 +435,10 @@ void morph_init(int rate)
     vis_navup = 1;
     vis_navtrend = 0;
     for (int k = 0; k < 4; k++) vis_bend[k] = 0;
+    vis_activity = vis_tension = vis_ensw = 0;
+    vis_keyage = 99;
+    vis_keydeg = vis_keys = 0;
+    for (int k = 0; k < 12; k++) vis_pcw[k] = 0;
     vis_manualage = 99;
     for (int i = 0; i < 5; i++) {
         vis_lead[i] = -1;
@@ -1490,6 +1505,28 @@ void morph_render(float *out, int frames)
         float m = .8f * d * (.35f + .65f * d - .12f * d * d) + .12f * clampf(vis_rate / 10, 0, 1) + .1f * vis_hit + .1f * vis_bloom;
         vis_motion += (m - vis_motion) * clampf(dt / (m > vis_motion ? .25f : 1.5f), 0, 1);
         vis_clock += dt * (.25f + 1.3f * vis_motion);
+        /* the dives' steering. Busy: the notes' rate and the music's motion, over ~1.5 s. Tense: the ensemble's voices
+         * apart from their chord (its coherence low) and the recent notes' dissonance (seconds, tritones over thirds,
+         * fourths, fifths); without the ensemble, the dissonance alone */
+        vis_ensw = w;
+        vis_keyage = minf(vis_keyage + dt, 99);
+        float pw = 0, pd = 0;
+        for (int a = 0; a < 12; a++) {
+            vis_pcw[a] *= 1 - clampf(dt / 2.f, 0, 1);
+            for (int b = a + 1; b < 12; b++) {
+                static const float D[7] = {0, 1, .6f, .1f, 0, 0, .8f}; /* by interval class */
+                int ic = b - a > 6 ? 12 - (b - a) : b - a;
+                float ww = vis_pcw[a] * vis_pcw[b];
+                pw += ww;
+                pd += ww * D[ic];
+            }
+        }
+        float harm = pw > 1e-4f ? clampf((pd / pw - .2f) * 3, -1, 1) : 0;
+        float ens = clampf((.5f - cv_cohere) * 2.4f, -1, 1);
+        float ten = w > .05f ? .7f * ens + .3f * harm : harm;
+        vis_tension += (ten - vis_tension) * clampf(dt / .5f, 0, 1);
+        float act = clampf(.65f * clampf(vis_rate / 16, 0, 1) + .35f * clampf(vis_motion, 0, 1), 0, 1);
+        vis_activity += (act - vis_activity) * clampf(dt / 1.5f, 0, 1);
         vis_samples += (uint32_t)frames;
         while (vis_samples >= (uint32_t)(sr / 50)) { /* 20 ms at a time: exact over any span */
             vis_samples -= (uint32_t)(sr / 50);

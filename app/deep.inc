@@ -89,6 +89,12 @@ static struct {
     float s, rot, cx, cy, cr, sr; /* the view: half-width, turn, centre (the current set's coordinates) */
     float R, A0, B0;              /* the level's turn (fixed along a dive), the centre in the turned frame */
     int gen;                      /* the level's number, for the picture's lines (a swap: all of them old) */
+    float travel;                 /* decades travelled in, all told (out: less) */
+    float dir;                    /* in (+) or out (-), eased */
+    float ox, oy, og;             /* a turn to another copy early in a dive: the centre's offset, gliding away */
+    int keyseen;                  /* the key presses seen (a new one may turn a young dive) */
+    int turned;                   /* this dive was turned already (once a dive) */
+    float gl;                     /* the glide's time left, seconds */
     float spin, flow, hx, hy;     /* the music's turn, the colours' flow, the way the notes point */
     int maxit;
     float lo, span, mulo, musum;  /* the colours' range: eased, and this frame's */
@@ -115,7 +121,9 @@ static struct {
     float pa[240], pb[180];        /* their claims on this frame's work */
     uint8_t na[240], nb[180];      /* how many screen lines show each stored line */
     int16_t sa[240], sb[180];      /* the shown stored lines, by coordinate */
-    uint16_t stamp[240], now;      /* (each stored line computed once in a pass) */
+    uint32_t stamp[240], now;      /* (each stored line computed once in a pass) */
+    int pk, pi;                    /* a line the budget cut short (1 a column, 2 a row; 0 none), resumed next */
+    float pv;                      /* (its coordinate: resumed only if it is still where it should be) */
     uint16_t line[240];
     int built;
 } dl;
@@ -129,23 +137,25 @@ static float dive_decades(int t) /* how deep a dive is: the copy's size, in deca
     const float *m = dive_copy(t);
     return -.30103f * fract_log2(rootf(m[2] * m[2] + m[3] * m[3]));
 }
-/* the next copy: the one the way the notes point (on the screen, as the view is turned now); no way, the next of
- * the table after the last (so silence, too, has its one journey) */
+/* the next copy, at a fork: the copies in order round the set as the screen shows them, one picked by the last key
+ * played (its pitch class over the root, the twelve spread over them), or with no key in 8 s by the chord; not the
+ * one just left (the next round instead) */
 static int dive_pick(int prev)
 {
-    float hl = rootf(deep.hx * deep.hx + deep.hy * deep.hy);
-    int n = dive_count();
-    if (hl < .15f) return (prev + 5) % n;
-    float wx = deep.hx / hl, wy = -deep.hy / hl, best = -9; /* screen y down: a rising tune points up */
-    int bi = 0;
+    int n = dive_count(), order[64], m = 0;
+    float ang[64];
     for (int i = 0; i < n; i++) {
-        const float *m = dive_copy(i);
-        float ax = m[0] - dive_home(), ay = m[1];
-        float X = ax * deep.cr + ay * deep.sr, Y = -ax * deep.sr + ay * deep.cr, l = rootf(X * X + Y * Y) + 1e-6f;
-        float v = (X * wx + Y * wy) / l - (i == prev) * .3f; /* (not the same again, if another is near as good) */
-        if (v > best) best = v, bi = i;
+        const float *c = dive_copy(i);
+        float ax = c[0] - dive_home(), ay = c[1];
+        float X = ax * deep.cr + ay * deep.sr, Y = -ax * deep.sr + ay * deep.cr, A = anglef(Y, X);
+        int k = m++;
+        while (k > 0 && ang[k - 1] > A) ang[k] = ang[k - 1], order[k] = order[k - 1], k--;
+        ang[k] = A;
+        order[k] = i;
     }
-    return bi;
+    int deg = vis_keyage < 8 ? vis_keydeg : bound(cfg[CHORD], 0, 6) * 12 / 7;
+    int i = deg * n / 12;
+    return order[i] == prev ? order[(i + 1) % n] : order[i];
 }
 /* the view, from the copy and how far: the half-width shrinks evenly (in decades) from the whole set's to the
  * copy's; the centre goes from the set's middle to the copy's middle, keeping the copy where it was on the screen and
@@ -163,6 +173,8 @@ static void dive_view(void)
     deep.rot = deep.R; /* (no turn along a dive: the picture's rows and columns stay rows and columns) */
     deep.cr = vc(deep.rot);
     deep.sr = vs(deep.rot);
+    deep.cx += deep.ox * deep.og; /* (a turn to another copy: from where the view was, gliding) */
+    deep.cy += deep.oy * deep.og;
     deep.A0 = deep.cx * deep.cr + deep.cy * deep.sr;
     deep.B0 = -deep.cx * deep.sr + deep.cy * deep.cr;
 }
@@ -177,7 +189,6 @@ static void deep_init(int world)
     deep.u = .45f;
     deep.sp = deep.lev = 0;
     deep.spin = deep.flow = 0;
-    deep.hx = deep.hy = 0;
     deep.lo = 0;
     deep.span = 30;
     deep.recolor = 1;
@@ -186,6 +197,9 @@ static void deep_init(int world)
     deep.fade = 0;
     deep.R = 0;
     deep.gen = 1;
+    deep.travel = deep.dir = deep.ox = deep.oy = deep.og = deep.gl = 0;
+    deep.turned = 0;
+    deep.keyseen = vis_keys;
     deep.init = 1;
     dl.built = 0;
     dive_view();
@@ -214,12 +228,43 @@ static void deep_frame(int world, float dt, float dz)
         deep_init(world);
         dt = dz = 0;
     }
-    /* the way the notes point: x their place on the keys, y the tune's rising or falling */
-    float a = minf(1, dt / .8f);
-    deep.hx += (vis_navp - deep.hx) * a;
-    deep.hy += (vis_navtrend - deep.hy) * a;
-    /* the zoom: the notes' decades, as progress along the dive (a deep dive takes longer) */
-    deep.u += dz * dive_pace(deep.u) / dive_decades(deep.t);
+    /* the music steers: tension sets the way (apart: in; settled: out; between: hovering), the music's business the
+     * speed; silence drifts slowly in. Decades a second */
+    float ten = vis_tension, act = vis_activity;
+    float want = ten > .15f ? (ten - .15f) / .85f : ten < -.15f ? (ten + .15f) / .85f : 0;
+    deep.dir += (want - deep.dir) * minf(1, dt / 2);
+    float rate = .04f * (1 - act) + (.03f + .7f * act * act) * deep.dir;
+    if (deep.u > .82f && vf(rate) < .15f) rate = deep.dir < 0 ? -.15f : .15f; /* (never hovering in a copy's dark body:
+                                                                                * on through it, or back out) */
+    (void)dz;
+    float step = rate * dt * dive_pace(deep.u);
+    deep.travel += step;
+    /* a key early in a dive in: on toward the copy it picks, from where the view is (the same size, the centre
+     * gliding over a second) */
+    if (vis_keys != deep.keyseen) {
+        deep.keyseen = vis_keys;
+        if (deep.u < .3f && deep.dir >= 0 && !deep.turned) {
+            int t2 = dive_pick(deep.t);
+            if (t2 != deep.t) {
+                float cx = deep.cx, cy = deep.cy;
+                deep.u = deep.u * dive_decades(deep.t) / dive_decades(t2);
+                deep.t = t2;
+                deep.og = 0;
+                dive_view();
+                deep.ox = cx - deep.cx;
+                deep.oy = cy - deep.cy;
+                deep.og = 1;
+                deep.gl = 2;
+                deep.turned = 1;
+            }
+        }
+    }
+    deep.gl = maxf(0, deep.gl - dt);
+    {
+        float g = deep.gl / 2; /* (eased: the glide starts and ends slowly) */
+        deep.og = g * g * (3 - 2 * g);
+    }
+    deep.u += step / dive_decades(deep.t);
     for (int i = 0; i < 4 && deep.u >= 1; i++) { /* the copy fills the view: it is the set; on into the next */
         float left = (deep.u - 1) * dive_decades(deep.t);
         if (deep.sp == DIVE_STK) {
@@ -231,6 +276,9 @@ static void deep_frame(int world, float dt, float dz)
         deep_swap_down(deep.t); /* (the copy is the set: its picture carries on, in the set's own coordinates) */
         deep.t = dive_pick(deep.t);
         deep.u = left / dive_decades(deep.t);
+        deep.keyseen = vis_keys;
+        deep.og = deep.gl = 0;
+        deep.turned = 0;
         deep.lev++;
         deep.recolor = 1;
     }
@@ -427,14 +475,18 @@ static int deep_col(int x)
         for (k = 0; k < 240 && dl.na[k]; k++) {
         }
     float a = dl.ia[x];
-    dl.now++;
+    if (!(dl.pk == 1 && dl.pi == x && dl.pv == a)) dl.now++; /* (else on from where it was cut short) */
     for (int y = 0; y < 180; y++) {
         int r = dl.cb[y];
         if (dl.stamp[r] == dl.now) continue;
+        if (deep.iters > deep_budget()) {
+            dl.pk = 1, dl.pi = x, dl.pv = a;
+            return 0;
+        }
         dl.stamp[r] = dl.now;
-        if (deep.iters > deep_budget()) return 0;
         dl.line[r] = deep_cell(a, dl.b[r]);
     }
+    dl.pk = 0;
     dl.now++;
     for (int y = 0; y < 180; y++) {
         int r = dl.cb[y];
@@ -456,14 +508,18 @@ static int deep_rowline(int y)
         for (k = 0; k < 180 && dl.nb[k]; k++) {
         }
     float b = dl.ib[y];
-    dl.now++;
+    if (!(dl.pk == 2 && dl.pi == y && dl.pv == b)) dl.now++;
     for (int x = 0; x < 240; x++) {
         int c = dl.ca[x];
         if (dl.stamp[c] == dl.now) continue;
+        if (deep.iters > deep_budget()) {
+            dl.pk = 2, dl.pi = y, dl.pv = b;
+            return 0;
+        }
         dl.stamp[c] = dl.now;
-        if (deep.iters > deep_budget()) return 0;
         dl.line[c] = deep_cell(dl.a[c], b);
     }
+    dl.pk = 0;
     dl.now++;
     for (int x = 0; x < 240; x++) {
         int c = dl.ca[x];
@@ -499,6 +555,7 @@ static void deep_cache_frame(void)
             for (int x = 0; x < 240; x += 4) deep_cache[y][x] = deep_cell(dl.a[x], dl.b[y]);
         for (int k = 0; k < 240; k++) dl.stamp[k] = 0;
         dl.now = 0;
+        dl.pk = 0;
         dl.built = 1;
         deep.iters = 0; /* (that picture's cost is its own: the budget is the frames') */
     }
@@ -511,6 +568,9 @@ static void deep_cache_frame(void)
     /* the stalest lines anew, as far as the budget goes */
     for (int x = 0; x < 240; x++) dl.pa[x] = deep_claim(dl.a[dl.ca[x]], dl.ia[x], dl.ga[dl.ca[x]], x);
     for (int y = 0; y < 180; y++) dl.pb[y] = deep_claim(dl.b[dl.cb[y]], dl.ib[y], dl.gb[dl.cb[y]], y);
+    if (dl.pk == 1 && dl.pa[dl.pi] > 0) dl.pa[dl.pi] = 1e9f; /* (the line cut short: first) */
+    else if (dl.pk == 2 && dl.pb[dl.pi] > 0) dl.pb[dl.pi] = 1e9f;
+    else dl.pk = 0;
     for (;;) {
         float best = 0;
         int bi = -1, row = 0;
@@ -568,16 +628,30 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
             dx += w * deep.bend[r][2];
             dy += w * deep.bend[r][3];
         }
-        int sx = bound(x + (int)flr(dx * 120 + .5f), 0, 239), sy = bound(yy + (int)flr(dy * 120 + .5f), 0, 179);
-        int kc = dl.ca[sx], kr = dl.cb[sy];
-        uint16_t q = deep_cache[kr][kc];
+        /* read between pixels (a bend glides, it does not step): the counts blended from the four around, or the
+         * nearest if any of them is inside */
+        float fx = x + dx * 120, fy = yy + dy * 120;
+        fx = clampf(fx, 0, 238.999f);
+        fy = clampf(fy, 0, 178.999f);
+        int sx = (int)fx, sy = (int)fy;
+        float ax = fx - sx, ay = fy - sy;
+        int c0 = dl.ca[sx], c1 = dl.ca[sx + 1], r0 = dl.cb[sy], r1 = dl.cb[sy + 1];
+        uint16_t q00 = deep_cache[r0][c0], q01 = deep_cache[r0][c1], q10 = deep_cache[r1][c0], q11 = deep_cache[r1][c1];
+        int kc = ax < .5f ? c0 : c1, kr = ay < .5f ? r0 : r1;
         deep.px++;
-        if (q == 0xFFFF) {
-            deep.inside++;
-            out[x] = inpx;
-            continue;
+        float mu;
+        if (q00 == 0xFFFF || q01 == 0xFFFF || q10 == 0xFFFF || q11 == 0xFFFF) {
+            uint16_t q = deep_cache[kr][kc];
+            if (q == 0xFFFF) {
+                deep.inside++;
+                out[x] = inpx;
+                continue;
+            }
+            mu = q * (1.f / 32) - 8;
+        } else {
+            float top = q00 + (q01 - (float)q00) * ax, bot = q10 + (q11 - (float)q10) * ax;
+            mu = (top + (bot - top) * ay) * (1.f / 32) - 8;
         }
-        float mu = q * (1.f / 32) - 8;
         int old = dl.ga[kc] != deep.gen && dl.gb[kr] != deep.gen;
         if (!old && (x & 3) == 0 && (yy & 3) == 0) {
             if (mu < deep.mulo) deep.mulo = mu;

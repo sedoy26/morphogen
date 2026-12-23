@@ -7,7 +7,9 @@
  *   - detailed: the share of the view near the set's edge (by the distance estimate, in doubles, here only), hardly
  *     a frame without it, and not mostly inside;
  *   - seamless: no frame jumps, a copy becoming the set included;
- *   - letting a key go changes nothing; in silence the zoom stops. */
+ *   - letting a key go changes nothing; in silence a slow drift in;
+ *   - the music steers: voices apart dive, together rise (back the same way), busy is faster; the keys pick the
+ *     copies at a fork, and early in a dive turn it to another. */
 #include "../app/core.c"
 int printf(const char *, ...);
 int snprintf(char *, unsigned long, const char *, ...);
@@ -199,47 +201,133 @@ static void repeat(int world)
     snprintf(what, sizeof what, "world %d: the same notes twice, the same pictures", world);
     check(what, same, (float)same);
 }
-/* a rising tune for a minute, then the same steps falling: back through the same copies, and on above the start */
-static void climb(int world)
+/* the music steers: voices apart (tension) dive in, voices together (settled) rise out, retracing the copies */
+static void play(int world, int fr0, int frames, int busy)
+{
+    static const int mel[] = {60, 62, 64, 67, 69, 72, 69, 67};
+    for (int fr = fr0; fr < fr0 + frames; fr++) {
+        if (busy && fr % 2 == 0) morph_local(mel[(fr / 2) % 8] + 12, 70), morph_local(mel[(fr / 2) % 8] + 12, 0);
+        blocks();
+        draw(world, fr & 1);
+    }
+}
+static void steer(int world)
 {
     char what[96];
     fresh(world, 0);
-    for (int fr = 0; fr < 5; fr++) blocks(), draw(world, fr & 1);
-    int t0 = deep.t, lev0 = deep.lev, note = 50, deepest = 0, back = 0;
+    morph_set(62, 0); /* (the transport on: the ensemble plays) */
+    morph_set(34, 2); /* the voices held apart */
+    play(world, 0, 5, 0);
+    float t0 = deep.travel;
+    int lev0 = deep.lev, t00 = deep.t, deepest = 0;
     static float c[1300];
-    for (int fr = 0; fr < 600; fr++) { /* up a third, down a second: rising */
-        if (fr % 8 == 0) note += (fr / 8) % 2 ? -2 : 3, morph_local(note, 100);
-        if (fr % 8 == 5) morph_local(note, 0);
+    for (int fr = 0; fr < 600; fr++) {
         blocks();
+        vis_chordkick = vis_kick = vis_hit = vis_bloom = vis_pal = 0; /* (the camera alone: not the music's flashes, nor its colour steps) */
         draw(world, fr & 1);
         c[fr] = fr ? change() : 0;
         if (deep.lev > deepest) deepest = deep.lev;
     }
-    snprintf(what, sizeof what, "world %d: a minute's climb, copies become sets (how many)", world);
-    check(what, deepest >= 3, (float)deepest);
+    snprintf(what, sizeof what, "world %d: a minute of voices apart: decades in", world);
+    check(what, deep.travel - t0 >= 3, deep.travel - t0);
+    snprintf(what, sizeof what, "world %d: ... copies become sets (how many)", world);
+    check(what, deepest - lev0 >= 2, (float)(deepest - lev0));
     snprintf(what, sizeof what, "world %d: ... seamless (worst change / local median)", world);
     float j = jumps(c, 600);
     check(what, j < 3, j);
-    for (int fr = 0; fr < 1300 && !back; fr++) { /* the same steps the other way */
-        if (fr % 8 == 0) note -= (fr / 8) % 2 ? -2 : 3, morph_local(note, 100);
-        if (fr % 8 == 5) morph_local(note, 0);
+    morph_set(34, 1); /* together: back out the way it came */
+    float t1 = deep.travel;
+    int back = 0;
+    for (int fr = 0; fr < 1300 && !back; fr++) {
+        play(world, fr, 1, 0);
+        back = deep.lev == lev0 && deep.t == t00;
+    }
+    snprintf(what, sizeof what, "world %d: voices together: rising, back through the same copies", world);
+    check(what, back && deep.travel < t1, (float)back);
+    float t2 = deep.travel;
+    play(world, 0, 100, 0);
+    snprintf(what, sizeof what, "world %d: ... and on out, 10 s (decades)", world);
+    check(what, deep.travel - t2 <= -.5f, deep.travel - t2);
+    play(world, 0, 500, 0);
+    snprintf(what, sizeof what, "world %d: ... on above the first set (levels)", world);
+    check(what, deep.lev < lev0, (float)(deep.lev - lev0));
+    morph_set(34, 0);
+}
+/* busy playing travels faster than sparse, the tension the same */
+static void busy(int world)
+{
+    char what[96];
+    float d[2];
+    for (int b = 0; b < 2; b++) {
+        fresh(world, 0);
+        morph_set(62, 0);
+        morph_set(34, 2);
+        play(world, 0, 30, b);
+        float t0 = deep.travel;
+        play(world, 30, 100, b);
+        d[b] = deep.travel - t0;
+    }
+    snprintf(what, sizeof what, "world %d: dense notes travel further than none, 10 s (ratio)", world);
+    check(what, d[1] >= 1.3f * d[0] && d[0] > 0, d[1] / maxf(d[0], 1e-6f));
+    morph_set(34, 0);
+}
+/* the keys pick the branch at a fork: two keys, two copies; no key for 8 s, the chord's */
+static int fork_with(int world, int key)
+{
+    fresh(world, 0);
+    morph_set(62, 0);
+    morph_set(34, 2);
+    blocks();
+    draw(world, 0); /* (the dive starts: its level known) */
+    int t0 = deep.t, lev0 = deep.lev;
+    for (int fr = 0; fr < 3000 && deep.lev == lev0; fr++) {
+        if (key >= 0 && fr % 40 == 0) morph_local(key, 90), morph_local(key, 0);
         blocks();
         draw(world, fr & 1);
-        back = deep.lev == lev0 && deep.t == t0;
     }
-    snprintf(what, sizeof what, "world %d: falling, back through the same copies to the first", world);
-    check(what, back, (float)back);
-    fresh(world, 0); /* and from the start, falling: sets above it */
-    note = 96;
-    lev0 = 0;
-    for (int fr = 0; fr < 600; fr++) {
-        if (fr % 8 == 0) note -= (fr / 8) % 2 ? -2 : 3, morph_local(note, 100);
-        if (fr % 8 == 5) morph_local(note, 0);
+    (void)t0;
+    morph_set(34, 0);
+    return deep.lev > lev0 ? deep.t : -1;
+}
+static void forks(int world)
+{
+    char what[96];
+    int a = fork_with(world, 60), b = fork_with(world, 67), c = fork_with(world, 60), n = fork_with(world, -1);
+    snprintf(what, sizeof what, "world %d: at a fork, two keys take two copies (%d, %d)", world, a, b);
+    check(what, a >= 0 && b >= 0 && a != b, (float)(a != b));
+    snprintf(what, sizeof what, "world %d: the same key, the same copy", world);
+    check(what, a == c, (float)(a == c));
+    snprintf(what, sizeof what, "world %d: no key: the chord picks (a copy)", world);
+    check(what, n >= 0, (float)n);
+}
+/* a key early in a dive turns it to another copy, gliding (no frame jump); late, it does not */
+static void reaim(int world)
+{
+    char what[96];
+    fresh(world, 0);
+    morph_set(62, 0);
+    morph_set(34, 2);
+    for (int fr = 0; fr < 3000 && !(deep.u < .15f && deep.lev > 0); fr++) blocks(), draw(world, fr & 1);
+    int t = deep.t, k = 48, moved = 0;
+    static float c[60];
+    for (int tries = 0; tries < 12 && !moved; tries++, k += 1) {
+        morph_local(k, 90), morph_local(k, 0);
         blocks();
-        draw(world, fr & 1);
+        draw(world, 0);
+        moved = deep.t != t;
     }
-    snprintf(what, sizeof what, "world %d: a minute falling, sets above the first (how many)", world);
-    check(what, deep.lev <= lev0 - 2, (float)(lev0 - deep.lev));
+    for (int fr = 0; fr < 60; fr++) blocks(), draw(world, fr & 1), c[fr] = fr ? change() : 0;
+    snprintf(what, sizeof what, "world %d: a key at the dive's start: another copy", world);
+    check(what, moved, (float)moved);
+    snprintf(what, sizeof what, "world %d: ... gliding (worst change / local median)", world);
+    float j = jumps(c, 60);
+    check(what, j < 3, j);
+    for (int fr = 0; fr < 3000 && deep.u < .5f; fr++) blocks(), draw(world, fr & 1);
+    t = deep.t;
+    for (int kk = 48; kk < 60; kk++) morph_local(kk, 90), morph_local(kk, 0), blocks(), draw(world, 0);
+    snprintf(what, sizeof what, "world %d: a key halfway down: the same copy", world);
+    check(what, deep.t == t || deep.u < .3f, (float)(deep.t == t));
+    morph_set(34, 0);
 }
 static void letgo(int world)
 {
@@ -282,20 +370,11 @@ static void silence(int world)
 {
     char what[96];
     fresh(world, 0);
-    static const int mel[] = {60, 64, 67, 72, 76, 72, 67, 64};
-    for (int fr = 0; fr < 80; fr++) {
-        if (fr % 10 == 0) morph_local(mel[fr / 10], 100);
-        if (fr % 10 == 5) morph_local(mel[fr / 10], 0);
-        blocks();
-        draw(world, fr & 1);
-    }
-    for (int fr = 0; fr < 80; fr++) blocks(), draw(world, fr & 1);
-    float s = deep.s;
-    int lev = deep.lev;
-    for (int fr = 0; fr < 10; fr++) blocks(), draw(world, fr & 1);
-    float zoom = lev == deep.lev ? vf(fract_log2(deep.s / s)) : 9;
-    snprintf(what, sizeof what, "world %d: 8 s silent, a second: zoom (octaves)", world);
-    check(what, zoom < .05f, zoom);
+    for (int fr = 0; fr < 20; fr++) blocks(), draw(world, fr & 1);
+    float t0 = deep.travel;
+    for (int fr = 0; fr < 100; fr++) blocks(), draw(world, fr & 1);
+    snprintf(what, sizeof what, "world %d: 10 s of silence: a slow drift in (decades)", world);
+    check(what, deep.travel - t0 >= .3f && deep.travel - t0 <= 1, deep.travel - t0);
 }
 int main(void)
 {
@@ -303,7 +382,10 @@ int main(void)
     for (int i = 0; i < 2; i++) {
         for (int sc = 0; sc < 8; sc += 3) session(worlds[i], sc);
         repeat(worlds[i]);
-        climb(worlds[i]);
+        steer(worlds[i]);
+        busy(worlds[i]);
+        forks(worlds[i]);
+        reaim(worlds[i]);
         letgo(worlds[i]);
         sharpen(worlds[i]);
         silence(worlds[i]);
