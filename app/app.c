@@ -531,6 +531,7 @@ static void turn(const control_t *c, int32_t e)
     char t[16];
     if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
     if (c->fmt == F_MACH) v = clamp(v, 0, 7);  /* a synth's eight machines (the engine takes 15 for the ensemble) */
+    if (c->fmt == F_TIMBRE) v = clamp(v, 0, 15); /* (the name said must be the one that plays: no wrapping round) */
     if (c->fmt == F_COHERE && v < -1) v = -1;
     if (c->layer) post(C_LAYER, focus() * 32 + c->id, v);
     else post(C_SET, c->id, v);
@@ -539,6 +540,7 @@ static void turn(const control_t *c, int32_t e)
     if (c->fmt == F_NUM || c->fmt == F_CHAN || c->fmt == F_COHERE) v = clamp(v, c->fmt == F_COHERE ? -1 : 0, 999);
     if (c->fmt == F_TUNE) v = clamp(v, 1, 4);
     if (!c->layer && c->id == G_FXP + FX_FDBK) v = clamp(v, 0, 95);
+    if (!c->layer && c->id >= G_FXP + FX_HAAS && c->id < G_FXP + FX_N) v = clamp(v, 0, 100);
     if (c->fmt == F_OCT || c->fmt == F_DIV) v = clamp(v, 0, 4);
     value_text(c, v, t);
     app_say(c->label, t);

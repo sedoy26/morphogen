@@ -93,6 +93,8 @@ if command -v emcc > /dev/null; then
     $PY base/tools/build.py app --web > "$OUT/web-build.log" 2>&1 || fail "web build"
     $NODE tests/emu_test.mjs | tee "$OUT/emu.log" | tail -3
     grep -q "FAIL" "$OUT/emu.log" && fail emulator
+    $NODE tests/emu_sound_test.mjs > "$OUT/emu-sound.log" 2>&1; tail -1 "$OUT/emu-sound.log"
+    grep -q "FAIL" "$OUT/emu-sound.log" && { grep FAIL "$OUT/emu-sound.log"; fail "emulator: timbres and illusions"; }
 else
     echo "  (skipped: no emcc; ~/emsdk/emsdk_env.sh)"
 fi

@@ -34,6 +34,39 @@ Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
 
+## Timbres and illusions
+
+The ensemble has sixteen timbres (TIMBRE page). The first eight are the scenes': CHOIR, GLASS, ORGAN, BOWED, VAPOR,
+SHIMMER, REED, ABYSS. The other eight are each a synthesis method of its own, and each follows the ensemble: the
+voices scattering, or meeting on the chord, changes the sound, and BRIGHT colours it.
+
+| # | Timbre | What it is |
+|---|---|---|
+| 9 | GRAIN | granular: each voice a cloud of short grains of its own waveform, in phase (a tone) when the voices meet, scattered in time and pitch (SPREAD) apart; DENSITY sets how many |
+| 10 | STRING | Karplus-Strong: two strings a voice, plucked at every wander (harder apart), bowed under so the chord sustains; TENSION: how long they ring |
+| 11 | TUBE | a waveguide reed tube (odd partials, a clarinet's), breath noise apart; TENSION: how hard it is blown |
+| 12 | TABLE | wavetable: eight single-cycle shapes scanned, pure and hollow apart, a vowel and buzz together |
+| 13 | PARTIALS | additive: up to 16 sines a voice, each swelling on its own, stretched off the harmonic series apart (SPREAD) |
+| 14 | XENAKIS | dynamic stochastic synthesis (GENDY): the cycle drawn through 6–12 breakpoints that take a random step every cycle, nearly still together, restless apart (SPREAD) |
+| 15 | FOLD | a sine and a saw folded over and over (DENSITY, BRIGHT, wilder apart) |
+| 16 | FM6 | three operators, the top one fed back on itself (TENSION), the ratios the scene's |
+
+The ILLUSION pages (FX button: FX, HALL, ECHO, ILLUSION, ILLUSION 2) play tricks on the ear with the ensemble, each
+0 = off (every factory scene has them off and sounds as before). Use headphones for HAAS and DEUTSCH.
+
+- **HAAS**: alternate voices reach one ear first and the other up to 30 ms later: one wide sound, leaning.
+- **TARTINI**: the combination tones of neighbouring voices (f2 − f1, 2f1 − f2), synthesised about 12 dB under them,
+  so the low phantom notes slide and beat under the drift.
+- **DEUTSCH**: on every beat the voices change ears, neighbours by pitch on opposite sides: melodies heard across the
+  ears that neither ear plays (Deutsch's scale illusion).
+- **DOPPLER**: each voice flies around you as it wanders: its pitch bends with its speed (under a semitone), quieter
+  and duller far away.
+- **CONTINUITY**: while the voices scatter, short gaps (60–250 ms) cut into them, each filled with a noise burst about
+  6 dB louder in their register: you hear the tone go on through the noise.
+
+ILLUSION 2 also holds the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
+50 by default).
+
 Twenty-one visual worlds (HOME + ALGO). Every scene starts in one of the two dives: MANDELBROT (z² + c) and
 MULTIBROT (z³ + c), an endless zoom both ways, in plain floats.
 
@@ -79,9 +112,15 @@ base/.venv/bin/python base/tools/build.py app --web    # app/build/emu (emcc: ~/
 ```
 
 `tests/run.sh` runs: the engine under ASan/UBSan (every scene's progression metrics, sync, MIDI, governor,
-determinism, a 60-second torture per machine, fuzz); the camera tests (zoom, navigation, deep zooms) under ASan/UBSan; the FM-1 build with all its checks; every host scenario in
+determinism, a 60-second torture per machine, fuzz); the camera tests (zoom, navigation, deep zooms) under ASan/UBSan; the sound tests (`tests/sound_test.c`, ASan/UBSan:
+the eight scenes bit-identical to before the new timbres, each illusion measured (the Haas delay, the Tartini tone's
+level, the ears changing on the beat, the Doppler bend's sign and size, the gaps' rate and loudness), no click when
+an illusion or a timbre is switched while playing, each new timbre's level, range, determinism and response to
+scatter and BRIGHT; and an optimised build that checks each new timbre costs no more than the costliest of the first
+eight, the illusions at most half a timbre); the FM-1 build with all its checks; every host scenario in
 `tests/host/` with and without sanitizers (play, sync with an MPC's clock, save and reboot, governor and bypass,
-power cut in a save, damaged flash, three forged sessions); the browser emulator under node (all scenes sound and
+power cut in a save, damaged flash, a session saved by the older MORPHOGEN (version 2: it still loads), four
+forged sessions); the browser emulator under node (all scenes sound and
 draw, clock follow, save and reload).
 
 ## First flash checklist

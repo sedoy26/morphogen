@@ -1,7 +1,7 @@
 /* THE ENSEMBLE: up to eight drifting voices that come together on the chord and fall apart again.
  *
  * Each voice is three oscillators (a centre and two unison partners whose spread widens as the voices scatter)
- * through one of eight timbres. Its pitch is continuous (MIDI float): a HOME, the chord tone it was given by voice
+ * through one of sixteen timbres. Its pitch is continuous (MIDI float): a HOME, the chord tone it was given by voice
  * leading, plus, while the ensemble scatters, a WANDER: a microtonal offset on the tuning's grid, or an excursion to a
  * neighbouring scale tone, chosen afresh every one to three beats and glided to at the voice's own speed. The
  * voices move at different speeds, so between the chords they pass through harmonies of their own: clusters, quarter
@@ -13,7 +13,9 @@
  * speed. No heap, no samples, no libm: table sines, polyBLEP saws, Chamberlin state-variable filters.
  *
  * The ensemble layer's parameters (a layer whose GEN is 9 and MODE 1; the first such layer plays):
- *   MACHINE  timbre: 0 CHOIR 1 GLASS 2 ORGAN 3 BOWED 4 VAPOR 5 SHIMMER 6 REED 7 ABYSS
+ *   MACHINE  timbre: 0 CHOIR 1 GLASS 2 ORGAN 3 BOWED 4 VAPOR 5 SHIMMER 6 REED 7 ABYSS 8 GRAIN 9 STRING 10 TUBE
+ *            11 TABLE 12 PARTIALS 13 XENAKIS 14 FOLD 15 FM6 (the last eight also use the scene's DENSITY, TENSION,
+ *            SPREAD: fxp FX_T1..T3)
  *   LENGTH   bars per cycle          HITS     voices (2..8, the governor may hold fewer)
  *   GATE     how long they hold      LFO_RATE how fast they wander       LFO_DEPTH how far (up to ~4.5 semitones)
  *   PROB     % of wanders that are excursions to other scale tones (the rest are microtonal)
