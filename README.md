@@ -43,7 +43,13 @@ its pole. The sets are made from the music as they are drawn: JULIA's constant f
 chord tones, CHORD JULIA's sits at the chord's angle on the main cardioid's edge and leaves it as the voices scatter,
 NEWTON relaxes as they scatter; the periodic point is tracked as the set changes.
 
-How things move is how the music moves: the engine measures the ensemble's pitch drift (semitones a second), the
+What you hear, you see at once (measured by `tests/link_test.c`: the loudness and the zoom's pulse correlate at
+0.5-0.7 with no lag, gone by ~90 ms): the accents pump the zoom (the envelope against its own recent average), a bass
+note punches it, every other note flicks the view's angle by its pitch and steps the colour bands, the voices'
+microtonal bend twists the view (up one way, down the other, back as they return), a chord change turns it, the zoom
+surges on each beat, goes in as the voices converge and drifts back out as they scatter.
+
+Over that, how things move is how the music moves: the engine measures the ensemble's pitch drift (semitones a second), the
 note density and the hits, smoothed quickly when it rises and slowly when it settles. The zoom's speed (about 0.1 to
 0.7 decades a second), the turning (its direction from whether the voices stray up or down), the drift of the view,
 and how fast the sets change all follow it: a held, still chord gives a slow, smooth glide; fast drifting voices a

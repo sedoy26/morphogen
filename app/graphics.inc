@@ -668,6 +668,9 @@ static struct {
     float zeta, qx, qy, lx, ly, lmag, larg, l2, ox, oy, coff, speed, phi, sway, ca, cb, cchord, relax;
     float pw[8][2];
     int endless, p, target2, cycle_ok;
+    /* the instant links: scale (the pump, the punch) and angle (the voices' bend, the notes' nudges, chord turns) */
+    float mscale, mangle, nudge, turn, turnto, prevcohere, cohv;
+    int lastchord;
     float sum[225], prevrow[240], prevl;
     int count[225], target;
 } cam = {.world = -1, .target = -1};
@@ -862,6 +865,35 @@ static void cyc_search(float ca, float cb) /* the most spiral cycle point, near 
         }
     cam.cycle_ok = best > 0;
 }
+/* THE INSTANT LINKS: what the ear hears now, the eye sees now. The accents pump the zoom (the envelope against its
+ * own recent average), a bass note punches it, every other note nudges the view's angle by its pitch, the voices'
+ * microtonal bend twists the view (up one way, down the other, back as they return), a chord change turns it */
+static void cam_music(float dt)
+{
+    float pump = clampf(vis_pump, -.5f, 1.2f);
+    cam.mscale = 1 / ((1 + .30f * maxf(pump, 0) - .08f * maxf(-pump, 0)) * (1 + .45f * vis_kick));
+    if (cfg[CHORD] != cam.lastchord) {
+        if (cam.lastchord >= 0) cam.turnto += (cfg[CHORD] > cam.lastchord ? .9f : -.9f);
+        cam.lastchord = cfg[CHORD];
+    }
+    cam.turn += (cam.turnto - cam.turn) * minf(1, dt / .45f);
+#ifdef CAMDEBUG
+    fprintf(stderr, "LINK %.4f %.4f %.4f\n", 1 / cam.mscale, cam.mangle, cam.cohv);
+#endif
+    cam.nudge += (vis_nudge - cam.nudge) * minf(1, dt / .07f);
+    cam.mangle = .25f * clampf(vis_stray, -4, 4) + cam.nudge + cam.turn;
+    /* how fast the voices converge (+) or scatter (-) */
+    float v = dt > 0 ? (cv_cohere - cam.prevcohere) / dt : 0;
+    cam.prevcohere = cv_cohere;
+    cam.cohv += (clampf(v, -3, 3) - cam.cohv) * minf(1, dt / .2f);
+}
+static float cam_beat(void) /* a surge at each beat while playing: 1 on average */
+{
+    if (!cfg[RUN] || step < 0) return 1;
+    float b = 1 - ((step & 3) + cv_fraction) * .25f;
+    return .35f + 2.6f * b * b * b;
+}
+
 static void cam_endless(int world, float dt)
 {
     const CamHome *h = &cam_home[world];
@@ -927,21 +959,28 @@ static void cam_endless(int world, float dt)
     cam.lmag = maxf(rootf(cam.lx * cam.lx + cam.ly * cam.ly), 1.05f);
     cam.larg = anglef(cam.ly, cam.lx);
     cam.l2 = fract_log2(cam.lmag);
-    /* zoom: decades a second from how the music moves */
-    float rate = .02f + .32f * sp;
+    /* zoom: decades a second from how the music moves, surging on the beat; in as the voices converge, back out as
+     * they scatter */
+    cam_music(dt);
+    float rate = (.02f + .28f * sp) * cam_beat() + .35f * cam.cohv;
     cam.zeta += dt * rate * 3.3219f / cam.l2;
     for (int i = 0; i < 64 && cam.zeta >= 1; i++) {
         cam.zeta -= 1;
         cam.coff += cam.p; /* the same picture, its escape counts p higher */
     }
+    for (int i = 0; i < 64 && cam.zeta < 0; i++) {
+        cam.zeta += 1;
+        cam.coff -= cam.p;
+    }
+    if (cam.coff < 0) cam.coff += 2520;
     if (cam.coff > 2520) cam.coff -= 2520; /* a multiple of every palette's period (1 .. 9 iterations) */
     /* the view turns with the voices' strays (up: one way, down: the other) and drifts round the point */
     float st = clampf(vis_stray / 2, -1, 1);
-    cam.spin += dt * (.03f + .5f * sp) * (st >= 0 ? 1 : -1) * (.3f + .7f * vf(st));
+    cam.spin += dt * (.01f + .15f * sp) * (st >= 0 ? 1 : -1) * (.3f + .7f * vf(st));
     cam.phi += dt * (.05f + .7f * sp);
     cam.punch += (vis_bass - cam.punch) * .5f;
-    cam.s = h->hs * cam_exp2(-cam.zeta * cam.l2) * (1 - .1f * cam.punch);
-    cam.rot = cam.spin - cam.zeta * cam.larg;
+    cam.s = h->hs * cam_exp2(-cam.zeta * cam.l2) * cam.mscale;
+    cam.rot = cam.spin - cam.zeta * cam.larg + cam.mangle;
     cam.cr = vc(cam.rot);
     cam.sr = vs(cam.rot);
     float rho = .22f + .12f * vs(cam.phi * .37f);
@@ -1000,6 +1039,10 @@ static void cam_frame(int world)
         cam.ca = world == 8 ? -.79f : .2f;
         cam.cb = world == 8 ? .155f : .5f;
         cam.target2++;
+        cam.lastchord = -1;
+        cam.prevcohere = cv_cohere;
+        cam.cohv = cam.nudge = cam.turn = cam.turnto = 0;
+        cam.mscale = 1;
         cam.x = cam.tx = cam.gx = h->hx;
         cam.y = cam.ty = cam.gy = h->hy;
         cam.last = now;
@@ -1011,13 +1054,13 @@ static void cam_frame(int world)
     cam.last = now;
     cam.t = now;
     cam.iter = 0;
+    /* real time, for the instant links and the endless worlds (whose pace is the music's own) */
+    static uint32_t lastms;
+    uint32_t ms = vis_ms;
+    float rdt = (ms - lastms) * .001f;
+    lastms = ms;
+    if (!(rdt >= 0 && rdt < .5f)) rdt = .05f;
     if (h->mode == 4) {
-        /* the endless worlds run in real time, not on the music's clock: their pace is the music's own */
-        static uint32_t lastms;
-        uint32_t ms = vis_ms;
-        float rdt = (ms - lastms) * .001f;
-        lastms = ms;
-        if (!(rdt >= 0 && rdt < .5f)) rdt = .05f;
         cam_endless(world, rdt);
         for (int i = 0; i < 225; i++) cam.sum[i] = 0, cam.count[i] = 0;
         return;
@@ -1099,11 +1142,13 @@ static void cam_frame(int world)
     cam.iter = (int)(26 * d);
     if (h->rot > 0) cam.spin += (6.2831853f * music_chord() - cam.spin) * minf(1, dt * .8f); /* a chord turns the view */
     cam.rot = h->rot > 0 ? h->rot * now + .9f * cam.journey + cam.spin : 0;
+    cam.rot += cam.mangle;
     cam.cr = vc(cam.rot);
     cam.sr = vs(cam.rot);
     cam.punch += (vis_bass - cam.punch) * .5f;
     float zoom = cam_exp2(-3.3219f * d);
-    cam.s = h->hs * zoom * (1 - .12f * cam.punch);
+    cam_music(rdt);
+    cam.s = h->hs * zoom * cam.mscale;
     if (h->mode == 1 && cam.u < .55f && d > cam.refined + .45f) { /* deeper: find the edge again, closer */
         cam.refined = d;
         cam_seek(world, cam.tx, cam.ty, cam.s * .7f, 48, world == 13 ? 28 + cam.iter / 2 : 56 + cam.iter);
@@ -1577,7 +1622,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
             if (cam.depth > 0 || cam_home[world].decades > 0) cam_measure(x, y, a);
-            a = light(a, .88f + .18f * vis_level + .14f * vis_hit + .16f * vis_bloom);
+            a = light(a, .9f + .22f * clampf(vis_pump, 0, 1) + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
             row[x] = pack(a);
         }
     for (int x = 0; x < 240; x++) {

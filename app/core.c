@@ -118,6 +118,10 @@ static float vis_clock, vis_pal; /* the visual worlds' clock (seconds, paced by 
 static float vis_drift, vis_rate, vis_stray, vis_motion, vis_prevpitch[8];
 static int vis_notes;
 static uint32_t vis_ms, vis_samples; /* real time, from the samples rendered */
+/* the instant links, sound to picture: the loudness envelope against its own recent average (PUMP: the accents),
+ * a bass note's punch, the other notes' nudges (an angle from the pitch) and colour kicks, a chord change */
+static float vis_env, vis_envslow, vis_pump, vis_kick, vis_nudge, vis_chordkick;
+static int vis_lastchord;
 static void convergence_reset(void);
 static void harmony_reset(void);
 static int cv_override, cv_layer;
@@ -287,6 +291,12 @@ static void note(int n, int l, int vel, int dur, int manual)
     float hv = vel / 127.f;
     vis_notes++;
     if (hv > vis_hit) vis_hit = hv;
+    if (l == 0 || n < 45) {
+        if (hv > vis_kick) vis_kick = hv;
+    } else {
+        vis_pal += .03f * hv;                                   /* the colour bands step with each note */
+        vis_nudge += (((n % 12) - 5.5f) / 5.5f) * .10f * hv; /* and the view flicks a little, by the pitch */
+    }
     if ((l == 0 || n < 48) && hv > vis_bass) vis_bass = hv;
     lastnote[l] = n;
     stat_notes[l]++;
@@ -369,6 +379,8 @@ void morph_init(int rate)
     fx_defaults();
     vis_level = vis_hit = vis_bass = vis_bloom = vis_prevcohere = vis_clock = vis_pal = 0;
     vis_drift = vis_rate = vis_stray = vis_motion = 0;
+    vis_env = vis_envslow = vis_pump = vis_kick = vis_nudge = vis_chordkick = 0;
+    vis_lastchord = -1;
     vis_notes = 0;
     for (int j = 0; j < 8; j++) vis_prevpitch[j] = 0;
     convergence_reset();
@@ -1375,6 +1387,23 @@ void morph_render(float *out, int frames)
     }
     /* what the visual worlds hear */
     float lev = clampf(loud / (frames + 1) * 4.f, 0, 1);
+    {   /* the envelope: fast up, ~120 ms down; against a 3 s average, so it is the accents that pump */
+        float dt = frames / (float)sr, x = loud / (frames + 1);
+        vis_env += (x - vis_env) * clampf(dt / (x > vis_env ? .008f : .12f), 0, 1);
+        vis_envslow += (x - vis_envslow) * clampf(dt / 3.f, 0, 1);
+        vis_pump = vis_envslow > 1e-4f ? clampf(vis_env / vis_envslow - 1, -.6f, 1.5f) : 0;
+        vis_kick *= 1 - clampf(dt / .25f, 0, 1);
+        vis_chordkick *= 1 - clampf(dt / .6f, 0, 1);
+        if (cfg[CHORD] != vis_lastchord) {
+            if (vis_lastchord >= 0) {
+                vis_chordkick = 1;
+                vis_pal += .12f;
+            }
+            vis_lastchord = cfg[CHORD];
+        }
+        vis_nudge *= 1 - clampf(dt / 1.2f, 0, 1); /* each flick eases back */
+        vis_nudge = clampf(vis_nudge, -1.5f, 1.5f);
+    }
     vis_level += (lev - vis_level) * (lev > vis_level ? .35f : .08f);
     vis_hit *= 1 - clampf(frames / (sr * .22f), 0, 1);
     vis_bass *= 1 - clampf(frames / (sr * .30f), 0, 1);
@@ -1397,7 +1426,7 @@ void morph_render(float *out, int frames)
         /* fast to rise, slow to settle: a burst of drift moves things at once, calm comes back gently */
         vis_drift += (drift - vis_drift) * clampf(dt / (drift > vis_drift ? .35f : 1.8f), 0, 1);
         vis_rate += (rate - vis_rate) * clampf(dt / 1.2f, 0, 1);
-        vis_stray += ((w > .05f ? stray / w : 0) - vis_stray) * clampf(dt / .6f, 0, 1);
+        vis_stray += ((w > .05f ? stray / w : 0) - vis_stray) * clampf(dt / .15f, 0, 1);
         /* the voices' drift above all (its usual range, ~0.3 .. 1.5 semitones a second, spread by a power 1.5), then
          * the notes' density and hits; loudness not at all (it is much the same all the time) */
         float d = clampf(vis_drift / 1.1f, 0, 2.2f);
@@ -1411,7 +1440,7 @@ void morph_render(float *out, int frames)
         }
         if (vis_clock > 7200) vis_clock -= 7200;
         vis_pal += dt * (.006f + .06f * vis_bloom + .025f * vis_hit);
-        if (vis_pal > 1) vis_pal -= 1;
+        vis_pal -= (float)(int)vis_pal;
     }
     /* decaying states never reach the denormal range (slow on some FPUs): flushed once a block. A state that is not
      * a finite, sane number (NaN fails every comparison) would hold the sound silent or loud for good: it is reset,
