@@ -47,6 +47,14 @@ grep -q "sound: all ok" "$OUT/sound.log" || { cat "$OUT/sound.log"; fail sound; 
 cc -O2 -ffp-contract=off tests/sound_test.c -o "$OUT/sound_cost" -lm
 "$OUT/sound_cost" cost | tee "$OUT/sound-cost.log" | tail -1
 grep -q "cost: all ok" "$OUT/sound-cost.log" || { cat "$OUT/sound-cost.log"; fail "sound cost"; }
+echo "== the sound fabric: keys (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/fabric_test.c \
+   -o "$OUT/fabric_test" -lm
+"$OUT/fabric_test" | tee "$OUT/fabric.log" | tail -1
+grep -q "fabric: all ok" "$OUT/fabric.log" || { cat "$OUT/fabric.log"; fail fabric; }
+cc -O2 -ffp-contract=off tests/fabric_test.c -o "$OUT/fabric_cost" -lm
+"$OUT/fabric_cost" cost | tee "$OUT/fabric-cost.log" | tail -1
+grep -q "fabric: all ok" "$OUT/fabric-cost.log" || { cat "$OUT/fabric-cost.log"; fail "fabric cost"; }
 
 echo "== FM-1 build and its checks"
 $PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }

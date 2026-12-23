@@ -52,11 +52,33 @@ typedef struct {
     int quiet;                     /* faded right out (shed, or not yet in): cleared when it is let in */
     int deg, wait;
     uint32_t rng;
+    int kgate, knote, kstage;      /* a key voice (cv[EN_N ..]): held, its note, 1 attack 2 decay / sustain */
+    float kenv, kvel;              /* ... its ADSR's level, its velocity (0 .. 1) */
+    uint32_t korder;               /* ... when it was struck (the oldest taken first) */
 } CVoice;
-static CVoice cv[EN_N];
-/* STRING's (and TUBE's) delay lines: two a voice, long enough for MIDI 26 (lower notes sound an octave up) */
+/* the keys' voices: KEY_N beside the ensemble's, the same timbre code, their own envelope (the keys' ADSR) */
+#define KEY_N 4
+static CVoice cv[EN_N + KEY_N];
+/* STRING's (and TUBE's) delay lines: two a voice, long enough for MIDI 26 (lower notes sound an octave up); the key
+ * voices' shorter (MIDI 41: lower an octave up), RAM kept */
 #define STR_N 1216
+#define KSTR_N 512
 static int16_t cv_line[EN_N][2][STR_N];
+static int16_t cv_kline[KEY_N][2][KSTR_N];
+static int16_t *cv_ln(int j, int k) { return j < EN_N ? cv_line[j][k] : cv_kline[j - EN_N][k]; }
+static int cv_lnn(int j) { return j < EN_N ? STR_N : KSTR_N; }
+static int cv_key_timbre = -1; /* the timbre the key voices last played (the tests' look inside) */
+static int cv_arp;             /* ARP: held keys feed the pulse (they do not pull the voices together) */
+static uint32_t cv_korder;
+/* the last notes heard in the fabric (keys, the pulse's strikes), newest first: what the phrases answer */
+static int heard[4], heard_n;
+static void heard_push(int n)
+{
+    for (int i = 3; i > 0; i--) heard[i] = heard[i - 1];
+    heard[0] = n;
+    if (heard_n < 4) heard_n++;
+}
+static float cv_kbase, cv_ka, cv_kd = 1, cv_kr = 1, cv_ks; /* the keys' level and envelope steps (control rate) */
 static int cv_play = -1;     /* the timbre sounding (a change fades it out, the new one in: no click) */
 static float cv_tab[8][257]; /* TABLE's eight single-cycle shapes (built once, band-limited: 16 harmonics) */
 static int cv_tab_built;
@@ -92,6 +114,14 @@ static void convergence_reset(void)
     cv_fraction = cv_phase = cv_cohere = cv_gain = cv_noise = 0;
     cv_play = -1;
     cv_tfade = 1;
+    for (int k = 0; k < KEY_N; k++) {
+        cv[EN_N + k] = (CVoice){0};
+        cv[EN_N + k].rng = 0x51ed270bu * (uint32_t)(k + 1) + 0x2545f491u;
+        cv[EN_N + k].speed = 1;
+    }
+    cv_korder = 0;
+    cv_key_timbre = -1;
+    heard_n = 0;
     cv_timbre_reset();
     illusion_reset();
 }
@@ -375,7 +405,7 @@ static void illusion_bus(float *L, float *R)
 static void cv_voice_clear(CVoice *w, int j);
 static void cv_timbre_reset(void)
 {
-    for (int j = 0; j < EN_N; j++) cv_voice_clear(&cv[j], j);
+    for (int j = 0; j < EN_N + KEY_N; j++) cv_voice_clear(&cv[j], j);
     cv_tables();
 }
 static void cv_voice_clear(CVoice *w, int j)
@@ -387,7 +417,7 @@ static void cv_voice_clear(CVoice *w, int j)
         w->plucks = w->sw = 0;
         w->lo1 = w->bp1 = w->lo2 = w->bp2 = w->lp = 0;
         for (int k = 0; k < 2; k++)
-            for (int i = 0; i < STR_N; i++) cv_line[j][k][i] = 0;
+            for (int i = 0, n = cv_lnn(j); i < n; i++) cv_ln(j, k)[i] = 0;
         w->tpos = 0;
         for (int k = 0; k < 16; k++) { /* the partials' phases spread (not all at once: no spike) */
             float ph = k * .618034f + j * .1f;
@@ -493,7 +523,7 @@ static float cv_noise1(CVoice *w)
  * a period to ring t60 seconds, the loop filter's pole b (BRIGHT) */
 static void cv_string_tune(CVoice *w, int k, float inc, float b, float t60)
 {
-    float n = minf(1 / maxf(inc, 1e-5f) / w->fold, STR_N - 4);
+    float n = minf(1 / maxf(inc, 1e-5f) / w->fold, cv_lnn((int)(w - cv)) - 4);
     w->sd[k] = n - b;
     w->sg[k] = clampf(1 - 6.9f * n / (sr * t60), .5f, .99995f);
     w->sb = b;
@@ -504,10 +534,10 @@ static float cv_string(CVoice *w, int k, float e)
     float d = w->sd[k], b = w->sb;
     int di = (int)d;
     float fr = d - di;
-    int16_t *ln = cv_line[w - cv][k];
-    int a = w->sw - di, c;
-    if (a < 0) a += STR_N;
-    c = a - 1 < 0 ? a - 1 + STR_N : a - 1;
+    int16_t *ln = cv_ln((int)(w - cv), k);
+    int nl = cv_lnn((int)(w - cv)), a = w->sw - di, c;
+    if (a < 0) a += nl;
+    c = a - 1 < 0 ? a - 1 + nl : a - 1;
     float y = (ln[a] + (ln[c] - ln[a]) * fr) * (1.f / 8192);
     float o = w->sg[k] * ((1 - b) * y + b * w->sy[k]) + e;
     w->sy[k] = y;
@@ -516,14 +546,14 @@ static float cv_string(CVoice *w, int k, float e)
 }
 /* GRAIN: the voice's own waveform in short windowed grains, in phase while the voices are together (a tone), apart
  * a cloud of them, each a little off the pitch (SPREAD) and an octave up now and then. DENSITY: how many. */
-static float cv_grain(CVoice *w, float inc, float i1, float scatter, float bright)
+static float cv_grain(CVoice *w, float inc, float i1, float scatter, float bright, int slots)
 {
     float dens = fxp[FX_T1] * .01f, spread = fxp[FX_T3] * .01f;
     if (--w->gnext <= 0) {
         float len = (.030f + .050f * cv_cohere) * (1.2f - .6f * dens);
-        float over = 1.4f + 2.2f * dens + 1.2f * cv_cohere;
+        float over = minf(1.4f + 2.2f * dens + 1.2f * cv_cohere, slots - .4f); /* (a key: three grains at most) */
         w->gnext = sr * len / over * (1 + .8f * scatter * cv_random(w));
-        for (int k = 0; k < 5; k++)
+        for (int k = 0; k < slots; k++)
             if (w->gr[k].wp >= 1) {
                 float r = (.002f + .03f * spread) * scatter * cv_random(w);
                 float up = (cv_random(w) * .5f + .5f) < .15f * spread * scatter ? 2.f : 1.f;
@@ -546,6 +576,70 @@ static float cv_grain(CVoice *w, float inc, float i1, float scatter, float brigh
     return z * .55f;
 }
 
+/* ---------------------------------------------------------------------------------------------- the keys --- */
+/* whether the keys play in the fabric: an ensemble layer unmuted (else they keep the focused layer's old voice) */
+static int keys_fabric(void)
+{
+    for (int l = 0; l < 4; l++)
+        if ((cfg[MASK] & (1 << l)) && lp[l][GEN] == 9 && lp[l][MODE] == 1) return 1;
+    return 0;
+}
+/* a key's pitch: the note, in just intonation against the chord's root when the scene's tuning is JUST or HARMONIC
+ * (the ensemble's voices sit there as they meet), equal otherwise */
+static float key_pitch(int n)
+{
+    int l = cv_layer >= 0 ? cv_layer : 3, r = lp[l][RANGE];
+    static const float ji[12] = {0,      .1173f, .0391f, .1564f,  -.1369f, -.0196f,
+                                 -.0978f, .0196f, .1369f, -.1564f, -.0391f, -.1173f};
+    int iv = ((n - cfg[ROOT] - degree(cfg[CHORD])) % 12 + 12) % 12;
+    return (float)n + (r == 1 || r == 4 ? ji[iv] : 0);
+}
+static void keys_on(int n, int vel)
+{
+    int k = -1;
+    for (int i = 0; i < KEY_N; i++) /* a free voice, the quietest; else the oldest held */
+        if (!cv[EN_N + i].kgate && (k < 0 || cv[EN_N + i].kenv < cv[EN_N + k].kenv)) k = i;
+    if (k < 0)
+        for (int i = 0; i < KEY_N; i++)
+            if (k < 0 || cv[EN_N + i].korder < cv[EN_N + k].korder) k = i;
+    int j = EN_N + k;
+    CVoice *w = &cv[j];
+    if (w->kenv < .00001f) cv_voice_clear(w, j); /* (silent: its timbre's state starts clean) */
+    w->knote = n;
+    w->kgate = 1;
+    w->kstage = 1;
+    w->kvel = bound(vel, 1, 127) / 127.f;
+    w->korder = ++cv_korder;
+    heard_push(n);
+    w->target = w->pitch = key_pitch(n);
+    w->inc = cv_frequency(w->pitch) / sr;
+    w->pan = clampf((n - 66) / 40.f, -.6f, .6f);
+    w->amp = 1;
+    w->pluck = .5f + .5f * w->kvel; /* (STRING: a key plucks) */
+    w->plucks = (int)minf(1 / maxf(w->inc, 1e-5f), KSTR_N);
+    vis_note(n, cv_layer >= 0 ? cv_layer : 3, w->kvel, 1); /* (the pictures hear it as a key) */
+}
+static void keys_off(int n)
+{
+    for (int i = 0; i < KEY_N; i++)
+        if (cv[EN_N + i].kgate && cv[EN_N + i].knote == n) cv[EN_N + i].kgate = 0;
+}
+static void keys_all_off(void)
+{
+    for (int i = 0; i < KEY_N; i++) cv[EN_N + i].kgate = 0;
+}
+static int keys_held(void)
+{
+    for (int i = 0; i < KEY_N; i++)
+        if (cv[EN_N + i].kgate) return 1;
+    return 0;
+}
+static int keys_live(void)
+{
+    for (int i = 0; i < KEY_N; i++)
+        if (cv[EN_N + i].kgate || cv[EN_N + i].kenv > 0) return 1;
+    return 0;
+}
 static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
 {
     int active = -1;
@@ -566,9 +660,10 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     cv_gain += ((on ? 1.f : 0.f) - cv_gain) / (1 + sr * (on ? .25f : .6f));
     if (cv_gain < .00001f && !on) {
         cv_gain = 0;
-        return;
+        if (!keys_live()) return; /* (the keys sound with the ensemble silent: the transport stopped) */
     }
     if (cv_layer < 0) return;
+    int j0 = cv_gain > 0 ? 0 : EN_N; /* the ensemble's voices, or (silent) the keys' alone */
     int *p = lp[cv_layer];
     int voices = bound(p[HITS], 2, cv_cap);
     int timbre = bound(p[MACHINE], 0, 15);
@@ -592,6 +687,11 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float scatter = 1 - cv_cohere;
     float bright = clampf((p[INDEX] + cfg[COLOR]) * .005f + .3f * cv_cohere, 0, 1.2f);
     if ((cv_tick++ & 31) == 0) { /* control rate: every 32 samples */
+        cv_kbase = p[LEVEL] * .01f * (.30f + .10f * cfg[ACT] * .01f) / (1.2f + .35f * 4) * 1.6f;
+        cv_ka = 1.f / (sr * .001f * cv_exp2(13.f * fxp[FX_KA] * .01f));
+        cv_kd = cv_exp2(-6.644f / (sr * .01f * cv_exp2(9.64f * fxp[FX_KD] * .01f)));
+        cv_kr = cv_exp2(-6.644f / (sr * .001f * cv_exp2(13.f * fxp[FX_KR] * .01f)));
+        cv_ks = fxp[FX_KS] * .01f;
         int span = 18 + 6 * bound(p[RATIO], 1, 8), low = 38 - (timbre == 7 ? 12 : 0);
         int key = cfg[ROOT] * 4096 + cfg[CHORD] * 64 + cfg[SCALE] * 8 + voices + (cfg[COLOR] > 40) * 16 +
                   (cfg[COLOR] > 75) * 32 + span * 65536;
@@ -616,12 +716,14 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 coherent = 1;
         }
         /* a held key pulls the voices together onto the chord it plays */
-        if (!cap_end)
+        if (!cap_end) {
             for (int i = 0; i < 16; i++)
                 if (v[i].manual && v[i].gate) {
                     coherent = maxf(coherent, .95f);
                     break;
                 }
+            if (!cv_arp && keys_held()) coherent = maxf(coherent, .95f);
+        }
         cv_cohere += (coherent - cv_cohere) * clampf(32.f / (sr * .10f), 0, 1);
         scatter = 1 - cv_cohere;
         float t = (float)(step % (32 * 16)) + cv_fraction;
@@ -632,16 +734,17 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         float breathe = .5f + (p[ATTACK] + p[RELEASE]) * .01f;
         int ill = illusion_active();
         if (ill) illusion_tick(voices, scatter);
-        for (int j = 0; j < EN_N; j++) {
+        for (int j = j0; j < EN_N + KEY_N; j++) {
             CVoice *w = &cv[j];
-            if (j >= voices && w->env < .00001f) continue;
-            if (w->quiet && j < voices) { /* let in again: its timbre's state and its flight start clean */
+            int key = j >= EN_N;
+            if (key ? !w->kgate && w->kenv <= 0 : j >= voices && w->env < .00001f) continue;
+            if (!key && w->quiet && j < voices) { /* let in again: its timbre's state and its flight start clean */
                 float pt = w->pitch;
                 cv_voice_clear(w, j);
                 w->pitch = pt;
                 w->quiet = 0;
             }
-            if (--w->wait <= 0) {
+            if (!key && --w->wait <= 0) {
                 cv_wander(w, p, depth);
                 if (timbre == 9) { /* STRING: a wander is a pluck, harder while the voices scatter */
                     w->pluck = (.25f + .75f * scatter) * (.6f + .4f * (cv_random(w) * .5f + .5f));
@@ -649,19 +752,24 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 }
                 w->wait = (int)(beat * (.6f + 2.4f * (cv_random(w) * .5f + .5f)) / rate) + 1;
             }
-            w->wander += (w->wtarget - w->wander) * glide * w->speed * .6f;
             w->sway = sn(t * .02f * rate * (.67f + j * .13f) + j * .371f) * depth * .25f;
-            float home = w->target + (p[RANGE] == 1 || p[RANGE] == 4 ? cv_just(w->deg) * cv_cohere : 0);
-            float desired = home + scatter * (w->wander + w->sway);
-            w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
-            float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
+            float oct = 0;
+            if (key) { /* a key: its note, tuned, with a breath of the ensemble's drift (a few cents) */
+                w->pitch = w->target + .04f * scatter * w->sway;
+            } else {
+                w->wander += (w->wtarget - w->wander) * glide * w->speed * .6f;
+                float home = w->target + (p[RANGE] == 1 || p[RANGE] == 4 ? cv_just(w->deg) * cv_cohere : 0);
+                float desired = home + scatter * (w->wander + w->sway);
+                w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
+                oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
+            }
             w->inc = cv_frequency(w->pitch + oct + (timbre == 4 ? 12 : 0)) / sr;
-            if (ill) illusion_voice(w, j, scatter, depth);
+            if (ill && !key) illusion_voice(w, j, scatter, depth);
             if (timbre == 9 || timbre == 10) { /* the octave a low voice's line plays, from its home and its widest
                                                    * wander (with DOPPLER's bend), so it holds while the voice moves */
                 float lowest = 1 / (cv_frequency(w->target + oct - 6.5f) / sr) * (timbre == 10 ? .5f : 1);
                 float f = 1;
-                while (lowest / f > STR_N - 4) f *= 2;
+                while (lowest / f > cv_lnn(j) - 4) f *= 2;
                 w->fold = f;
             }
             if (timbre == 9) {
@@ -675,7 +783,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             if (timbre == 10) { /* TUBE: a bore of half the period (a reed tube's odd partials), its open end's loss */
                 float width = p[FEEDBACK] * .00055f * (.35f + .65f * scatter);
                 for (int k = 0; k < 2; k++) {
-                    float n = minf(.5f / maxf(w->inc * (k ? 1 + width : 1), 1e-5f) / w->fold, STR_N - 4);
+                    float n = minf(.5f / maxf(w->inc * (k ? 1 + width : 1), 1e-5f) / w->fold, cv_lnn(j) - 4);
                     w->sd[k] = n - .5f;
                 }
                 w->sb = clampf(.55f - .45f * bright, .08f, .55f);
@@ -722,8 +830,13 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             w->th = 1.f / (1 + w->tr * w->tg + w->tg * w->tg);
             /* breathing: apart, each voice swells on its own; together, they swell as one */
             float own = .5f + .5f * sn(t * .011f * breathe * (.8f + .31f * j) + j * .618f);
-            w->amp = (.55f + .45f * cv_cohere) * (1 - .55f * scatter * own);
-            w->panv = clampf(w->pan * (1 + .5f * scatter) + .18f * scatter * sn(t * .007f + j * .29f), -.9f, .9f);
+            if (key) {
+                w->amp = 1;
+                w->panv = w->pan;
+            } else {
+                w->amp = (.55f + .45f * cv_cohere) * (1 - .55f * scatter * own);
+                w->panv = clampf(w->pan * (1 + .5f * scatter) + .18f * scatter * sn(t * .007f + j * .29f), -.9f, .9f);
+            }
             /* timbre controls: formants for the choir (ah when together, a vowel of its own apart), partials */
             static const float F1[5] = {730, 570, 300, 530, 270}, F2[5] = {1090, 840, 870, 1840, 2290};
             float vw = clampf(scatter * (2.f + 2.f * sn(t * .009f * (.7f + .23f * j) + j * .5f)), 0, 3.999f);
@@ -735,7 +848,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             for (int h = 0; h < 3; h++)
                 w->part[h] = (.45f - .1f * h) * (1 + .6f * scatter * sn(t * .013f * (1 + h + j * .2f) + h + j));
             float chance = (.0006f + p[MUTATION] * .0001f) * scatter * scatter * 44100.f / sr;
-            if (cv_random(w) * .5f + .5f < chance) w->burst = .4f + .6f * absf(cv_random(w));
+            if (!key && cv_random(w) * .5f + .5f < chance) w->burst = .4f + .6f * absf(cv_random(w));
         }
     }
     float grit = p[MUTATION] * .01f;
@@ -751,14 +864,35 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float noise_sum = 0;
     int ill = illusion_active();
     il.vg = gainv;
-    for (int j = 0; j < EN_N; j++) {
+    /* the keys: as loud as a voice of the ensemble at its fullest, whether the ensemble sounds or not; their
+     * envelope's steps (attack linear, decay and release exponential: to -40 dB in their times) */
+    float kgain = cv_kbase * tg[timbre] * cv_tfade, ka = cv_ka, kd = cv_kd, kr = cv_kr, ks = cv_ks;
+    for (int j = j0; j < EN_N + KEY_N; j++) {
         CVoice *w = &cv[j];
-        float target = j < voices ? 1.f : 0.f;
-        w->env += (target - w->env) / (1 + sr * .12f);
-        if (w->env < .00001f) {
-            w->env = 0;
-            w->quiet = j >= voices; /* (shed: the next time it is let in, it starts clean) */
-            continue;
+        int key = j >= EN_N;
+        if (key) {
+            if (!w->kgate) {
+                w->kenv *= kr;
+                w->kstage = 0;
+            } else if (w->kstage == 1) {
+                w->kenv += ka;
+                if (w->kenv >= 1) w->kenv = 1, w->kstage = 2;
+            } else
+                w->kenv = ks + (w->kenv - ks) * kd;
+            if (w->kenv < .00001f && !w->kgate) {
+                w->kenv = 0;
+                continue;
+            }
+            w->env = w->kenv;
+            cv_key_timbre = timbre;
+        } else {
+            float target = j < voices ? 1.f : 0.f;
+            w->env += (target - w->env) / (1 + sr * .12f);
+            if (w->env < .00001f) {
+                w->env = 0;
+                w->quiet = j >= voices; /* (shed: the next time it is let in, it starts clean) */
+                continue;
+            }
         }
         float inc = w->inc, i1 = inc * (1 + width), i2 = inc * (1 - width * .93f);
         w->p = wrap(w->p + inc);
@@ -825,7 +959,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             break;
         }
         case 8: /* GRAIN */
-            z = cv_grain(w, inc, i1, scatter, bright);
+            z = cv_grain(w, inc, i1, scatter, bright, key ? 3 : 5);
             break;
         case 9: { /* STRING: two strings (the centre and a unison partner), plucked at each wander, bowed under */
             float e = .30f * (.3f + .7f * cv_cohere) * cv_noise1(w); /* the bow, stronger as they meet */
@@ -835,7 +969,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             }
             w->lp += w->se * (e - w->lp); /* the excitation, as bright as the string */
             z = .5f * (cv_string(w, 0, w->lp) + .7f * cv_string(w, 1, w->lp * .8f));
-            w->sw = w->sw + 1 < STR_N ? w->sw + 1 : 0;
+            w->sw = w->sw + 1 < cv_lnn(j) ? w->sw + 1 : 0;
             break;
         }
         case 10: { /* TUBE: two bores (the centre, a unison partner), each blown through a reed */
@@ -845,10 +979,10 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 float d = w->sd[k];
                 int di = (int)d;
                 float fr = d - di;
-                int16_t *ln = cv_line[j][k];
-                int a = w->sw - di, c;
-                if (a < 0) a += STR_N;
-                c = a - 1 < 0 ? a - 1 + STR_N : a - 1;
+                int16_t *ln = cv_ln(j, k);
+                int nl = cv_lnn(j), a = w->sw - di, c;
+                if (a < 0) a += nl;
+                c = a - 1 < 0 ? a - 1 + nl : a - 1;
                 float y = (ln[a] + (ln[c] - ln[a]) * fr) * (1.f / 8192);
                 float refl = -.95f * ((1 - w->sb) * y + w->sb * w->sy[k]);
                 w->sy[k] = y;
@@ -856,7 +990,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 ln[w->sw] = (int16_t)(clampf(breath + pd * reed, -3.99f, 3.99f) * 8192);
                 z2[k] = y;
             }
-            w->sw = w->sw + 1 < STR_N ? w->sw + 1 : 0;
+            w->sw = w->sw + 1 < cv_lnn(j) ? w->sw + 1 : 0;
             z = .6f * (z2[0] + .6f * z2[1]);
             float edge = z - w->lp; /* BRIGHT: what the bell radiates, the pressure's change (scaled to the pitch) */
             w->lp = z;
@@ -935,6 +1069,17 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             float lo = w->tg * bp + w->t2;
             w->t2 = w->tg * bp + lo;
             z = lo + .35f * p[RESO] * .01f * bp;
+        }
+        if (key) { /* the keys: straight out (not through the illusions), their own sends */
+            z *= w->env * w->kvel * kgain;
+            float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f, -.95f, .95f);
+            float l = z * (1 - pan), r = z * (1 + pan);
+            *L += l;
+            *R += r;
+            *sl += l * fxp[FX_SKE] * .01f;
+            *srout += r * fxp[FX_SKE] * .01f;
+            *rev += z * fxp[FX_SKH] * .01f;
+            continue;
         }
         z *= w->env * w->amp * gainv;
         float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f, -.95f, .95f);

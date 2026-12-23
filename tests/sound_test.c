@@ -85,9 +85,10 @@ static double engine_cost(int t, int illusions)
 }
 static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0); }
 /* taken at d95c028, before the new timbres and illusions */
-/* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted) */
-static const uint32_t GOLDEN[8] = {0xcb957df4u, 0x28984719u, 0xc7016126u, 0x86d992d4u,
-                                    0xab5a09fdu, 0x1e5a1209u, 0x0a42a64du, 0xc728db88u};
+/* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
+ * keys on their own voices, the rest bit for bit the same without them) */
+static const uint32_t GOLDEN[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0xcee8a3afu,
+                                    0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xf4ee0395u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */

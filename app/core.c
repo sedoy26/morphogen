@@ -293,31 +293,9 @@ static int degree(int d)
     return scales[cfg[SCALE]][r] + 12 * q;
 }
 #include "harmony.inc"
-static void note(int n, int l, int vel, int dur, int manual)
+/* what the pictures hear of a note: its pitch class and onset, and (a key, or a melody's line) the zoom's steering */
+static void vis_note(int n, int l, float hv, int manual)
 {
-    if (l < 0 || l > 3) return;
-    int k = 0;
-    float best = 100;
-    for (int i = 0; i < voice_cap; i++) {
-        float score = v[i].env + (v[i].manual && v[i].gate ? 3 : 0) + (v[i].gate ? 1 : 0) +
-                      (v[i].gate && lp[v[i].layer][MACHINE] == 3 ? 2 : 0);
-        if (score < best) {
-            best = score;
-            k = i;
-        }
-    }
-    n = bound(n, 0, 127);
-    v[k] = (Voice){
-        .inc = hz[n] / sr,
-        .vel = (vel / 127.f) * (.55f + .45f * vel / 127.f),
-        .pan = clampf((lp[l][PAN] - 50) * .015f + (lp[l][MACHINE] == 0 ? 0 : ((n % 7) - 3) * .10f), -.85f, .85f),
-        .accent = vel / 127.f,
-        .note = n,
-        .layer = l,
-        .gate = dur,
-        .manual = manual};
-    if (l == 0) bass_before = lastnote[0];
-    float hv = vel / 127.f;
     vis_notes++;
     vis_pcw[n % 12] += hv;
     vis_nnote++;
@@ -355,6 +333,32 @@ static void note(int n, int l, int vel, int dur, int manual)
         vis_nudge += (((n % 12) - 5.5f) / 5.5f) * .10f * hv; /* and the view flicks a little, by the pitch */
     }
     if ((l == 0 || n < 48) && hv > vis_bass) vis_bass = hv;
+}
+static void note(int n, int l, int vel, int dur, int manual)
+{
+    if (l < 0 || l > 3) return;
+    int k = 0;
+    float best = 100;
+    for (int i = 0; i < voice_cap; i++) {
+        float score = v[i].env + (v[i].manual && v[i].gate ? 3 : 0) + (v[i].gate ? 1 : 0) +
+                      (v[i].gate && lp[v[i].layer][MACHINE] == 3 ? 2 : 0);
+        if (score < best) {
+            best = score;
+            k = i;
+        }
+    }
+    n = bound(n, 0, 127);
+    v[k] = (Voice){
+        .inc = hz[n] / sr,
+        .vel = (vel / 127.f) * (.55f + .45f * vel / 127.f),
+        .pan = clampf((lp[l][PAN] - 50) * .015f + (lp[l][MACHINE] == 0 ? 0 : ((n % 7) - 3) * .10f), -.85f, .85f),
+        .accent = vel / 127.f,
+        .note = n,
+        .layer = l,
+        .gate = dur,
+        .manual = manual};
+    if (l == 0) bass_before = lastnote[0];
+    vis_note(n, l, vel / 127.f, manual);
     lastnote[l] = n;
     stat_notes[l]++;
     stat_pcs[l] |= 1 << (n % 12);
@@ -1001,8 +1005,21 @@ void morph_convergence_preset(void)
     int d[LPARAMS] = {0, 9, 1, 86, 50, 8, 8, 1, 35, 1, 50, 60, 45, 5, 45, 45, 15, 75, 25, 65, 0, 0, 35, 15, 0};
     for (int i = 0; i < LPARAMS; i++) lp[3][i] = d[i];
 }
+static int keys_fabric(void); /* (ensemble.inc: the keys in the sound fabric) */
+static void keys_on(int n, int vel);
+static void keys_off(int n);
+static void keys_all_off(void);
 void morph_local(int n, int vel)
 {
+    if (keys_fabric()) { /* the keys' own voices, in the ensemble's sound */
+        if (vel)
+            keys_on(n, vel);
+        else
+            keys_off(n);
+        for (int i = 0; i < 16; i++) /* (a key held from before the ensemble came in: let go) */
+            if (!vel && v[i].manual == 2 && v[i].note == n) v[i].gate = 0;
+        return;
+    }
     if (vel)
         note(n, cfg[FOCUS], vel, -1, 2);
     else
@@ -1118,7 +1135,10 @@ void morph_midi(int st, int a, int b)
         } else {
             for (int l = 0; l < 4; l++)
                 if ((cfg[MASK] & (1 << l)) && lp[l][MODE] == 0) note(a, l, b, -1, 1);
-            if (lp[cfg[FOCUS]][MODE] != 0) note(a, cfg[FOCUS], b, -1, 1);
+            if (keys_fabric()) /* (in the fabric, a note on the scene's channel is a key) */
+                keys_on(a, b);
+            else if (lp[cfg[FOCUS]][MODE] != 0)
+                note(a, cfg[FOCUS], b, -1, 1);
             for (int l = 0; l < 4; l++)
                 if (lp[l][MODE] == 2 && (cfg[MASK] & (1 << l)))
                     note(a + degree(seq[l][(cursor[l]++) & 31]), l, b, sr / 5, 0);
@@ -1128,6 +1148,7 @@ void morph_midi(int st, int a, int b)
         if (cfg[CMD] && (a == 84 || a == 85) && cv_override == a - 83) morph_set(34, 0);
         for (int i = 0; i < 16; i++)
             if (v[i].manual == 1 && v[i].note == a) v[i].gate = 0;
+        keys_off(a);
     } else if (kind == 0xb0) {
         if (a >= 20 && a <= 23) morph_set(a - 20, b * 100 / 127);
         if (a == 24) morph_set(50, b * 100 / 127);
@@ -1136,8 +1157,10 @@ void morph_midi(int st, int a, int b)
         if (a == 27) morph_layer_set(3, DETUNE, b * 100 / 127);
         if (a >= 28 && a <= 31) morph_layer_set(cv_layer >= 0 ? cv_layer : 3, CUTOFF + a - 28, b * 100 / 127);
         if (a >= 85 && a <= 90) morph_set(70 + a - 85, b * fx_hi(a - 85) / 127);
-        if (a == 123)
+        if (a == 123) {
             for (int i = 0; i < 16; i++) v[i].gate = 0;
+            keys_all_off();
+        }
     } else if (kind == 0xc0)
         morph_scene(a % 8, 0);
 }
