@@ -30,6 +30,7 @@ typedef struct {
     float lo1, bp1, lo2, bp2, lp;  /* filter states */
     float f1, f2, fmix, part[3];   /* control-rate: formant coefficients, organ partials */
     float burst;
+    float tg, tr, th, t1, t2;      /* the tone filter (TPT state variable): coefficients, states */
     int deg, wait;
     uint32_t rng;
 } CVoice;
@@ -216,6 +217,13 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             else if (cv_override == 1 || cfg[FREEZE] || (fxmask & (1 << 4)))
                 coherent = 1;
         }
+        /* a held key pulls the voices together onto the chord it plays */
+        if (!cap_end)
+            for (int i = 0; i < 16; i++)
+                if (v[i].manual && v[i].gate) {
+                    coherent = maxf(coherent, .95f);
+                    break;
+                }
         cv_cohere += (coherent - cv_cohere) * clampf(32.f / (sr * .10f), 0, 1);
         scatter = 1 - cv_cohere;
         float t = (float)(step % (32 * 16)) + cv_fraction;
@@ -236,7 +244,14 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             float home = w->target + (p[RANGE] == 1 || p[RANGE] == 4 ? cv_just(w->deg) * cv_cohere : 0);
             float desired = home + scatter * (w->wander + w->sway);
             w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
-            w->inc = cv_frequency(w->pitch + (timbre == 4 ? 12 : 0)) / sr;
+            float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
+            w->inc = cv_frequency(w->pitch + oct + (timbre == 4 ? 12 : 0)) / sr;
+            /* the tone filter: CUTOFF, opened by BLOOM as the voices meet, tracking the pitch half way */
+            float fnote = 30 + p[CUTOFF] * 1.02f + p[BLOOM] * .42f * (cv_cohere - .4f) + .5f * (w->pitch + oct - 60);
+            float fc = minf(cv_frequency(clampf(fnote, 20, 140)), sr * .45f) / sr;
+            w->tg = sn(fc * .5f) / maxf(sn(fc * .5f + .25f), .05f);   /* tan(pi fc / sr) */
+            w->tr = 2.f - 1.9f * p[RESO] * .01f;                      /* 2R: 2 flat .. .1 ringing */
+            w->th = 1.f / (1 + w->tr * w->tg + w->tg * w->tg);
             /* breathing: apart, each voice swells on its own; together, they swell as one */
             float own = .5f + .5f * sn(t * .011f * breathe * (.8f + .31f * j) + j * .618f);
             w->amp = (.55f + .45f * cv_cohere) * (1 - .55f * scatter * own);
@@ -261,6 +276,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float gainv = level / (1.2f + .35f * voices);
     static const float tg[8] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f};
     gainv *= tg[timbre];
+    float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
+    int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0;
     float noise_sum = 0;
     for (int j = 0; j < EN_N; j++) {
         CVoice *w = &cv[j];
@@ -341,8 +358,18 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             texture = w->burst * scatter * ((float)(h & 65535) / 32768.f - 1) * (.15f + .85f * grit);
             w->burst *= 1.f - 1.f / (sr * (.03f + .10f * grit));
         }
-        z = (z * (1 - .5f * w->burst * scatter) + texture * .5f) * w->env * w->amp * gainv;
-        float pan = clampf(w->panv + (p[PAN] - 50) * .009f, -.9f, .9f);
+        z = z * (1 - .5f * w->burst * scatter) + texture * .5f;
+        if (drive > .001f) z = soft(z * (1 + 6.f * drive)) / (1 + 1.6f * drive);
+        if (filter) {
+            float hp = (z - w->tr * w->t1 - w->tg * w->t1 - w->t2) * w->th;
+            float bp = w->tg * hp + w->t1;
+            w->t1 = w->tg * hp + bp;
+            float lo = w->tg * bp + w->t2;
+            w->t2 = w->tg * bp + lo;
+            z = lo + .35f * p[RESO] * .01f * bp;
+        }
+        z *= w->env * w->amp * gainv;
+        float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f, -.95f, .95f);
         float l = z * (1 - pan), r = z * (1 + pan);
         *L += l;
         *R += r;

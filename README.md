@@ -15,26 +15,33 @@ come together on the chord in just intonation, swell as one, then fall apart: ea
 tones, sixth tones, the harmonic series' 7th and 11th, excursions to neighbouring scale tones) at its own speed, so
 between the chords they pass through harmonies of their own, and meet again on the next chord, voice-led. Under it,
 the other three layers generate bass, lines and rhythms over the same harmony, and everything goes into THE HALL, an
-eight-line feedback delay network reverb (up to ~11 s).
+eight-line feedback delay network reverb (up to ~15 s). Every voice has its own tone filter (a state-variable
+low-pass with resonance that BLOOMs open as the voices meet, and tracks their pitch), drive, octave and stereo width.
+Holding a key pulls the voices together onto the chord it plays; letting go lets them drift again.
 
 | # | Scene | Key | Harmony | Ensemble | Tuning | Visual world |
 |---|---|---|---|---|---|---|
-| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | KALEIDO |
+| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | MANDELBROT |
 | 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | NEWTON |
 | 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | BURNING SHIP |
-| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | LYAPUNOV |
+| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | TRICORN |
 | 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | PHOENIX |
-| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | CLIFFORD |
-| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | TRICORN |
+| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | JULIA |
+| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | KALEIDO |
 | 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | CHORD JULIA |
 
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
 
-Twenty visual worlds (HOME + ALGO); the eight new fractals follow the music: BURNING SHIP and KALEIDO breathe with the
-ensemble, NEWTON's basins turn with the chord and grow tendrils as the voices scatter, LYAPUNOV's A/B sequence is the
-chord's, CLIFFORD's shape is the chord's, CHORD JULIA's constant is pushed by the voices' actual microtonal strays.
+Twenty visual worlds (HOME + ALGO). The fractals are journeys: each shows the whole set, dives about 3000x into its
+edge (the camera probes the set for where it escapes slowest, refining as it goes deeper; the burning ship and the
+tricorn go to known places found offline, since elsewhere deep down they are noise or smooth bands), holds there, and
+comes back out; about 40 s each, every dive somewhere else. They run on a clock paced by the music (faster as it
+swells, hits and blooms): bass hits punch the zoom, a chord change turns the view, the palette cycles faster when the
+ensemble meets, and between dives the sets themselves breathe with the music (NEWTON grows tendrils as the voices
+scatter, CHORD JULIA's constant is pushed by their microtonal strays, LYAPUNOV's sequence and CLIFFORD's shape are the
+chord's).
 
 ## Controls
 
@@ -50,21 +57,24 @@ chord's, CLIFFORD's shape is the chord's, CHORD JULIA's constant is pushed by th
 | SEL + SEQ | load the CONVERGENCE scene |
 | GLO | ROOT, SCALE, CHORD, FORM (MANUAL, DEEP, ASCENT, CINEMA, WALK) |
 | SEL + GLO | SETUP: TEMPO, SYNC (AUTO / INTERNAL), MIDI CHANNEL, COMMANDS; the header shows CPU %, voices, xruns |
-| FX | DELAY, REVERB, SWING, MUTATION |
+| FX | DELAY, REVERB, SWING, MUTATION; FX again: HALL (SIZE, DAMP, MIX, MOTION); again: ECHO (TIME 1/8–1/2, FEEDBACK, the layer's ECHO and HALL SEND), the scene's |
 | EDIT | MACHINE, INDEX, RATIO, FEEDBACK; on the ensemble: TIMBRE, BRIGHT, SPAN, UNISON |
 | ENV | ATTACK, RELEASE, GATE, DETUNE; on the ensemble: SWELL, FADE, GLIDE, GRAIN |
-| LFO | RATE, DEPTH, SHAPE, TARGET |
-| SEL (alone) | MIXER: LEVEL, PAN, MODE, RANGE |
+| LFO | RATE, DEPTH, SHAPE, TARGET; on the ensemble: TONE (CUTOFF, RESONANCE, BLOOM, DRIVE) |
+| SEL (alone) | MIXER: LEVEL, PAN, MODE, RANGE; on the ensemble: VOICES (LEVEL, OCTAVE, WIDTH, PAN) |
 | SEL + white keys 1–4 | layers A–D on / off |
 | REC / SEL + REC | capture 4 bars / 4 bars solo |
 | SAVE | save the session (while playing: saved at the stop, a flash write would stall the sound) |
 | SEL + SAVE | undo the last pattern change |
 | ARP | keys: scale notes → chords (white I–VII, then roots) → chromatic |
+| keys, on the ensemble | held: the voices come together on the chord |
 | black keys | momentary transformations: ratchet, half, double, reverse, freeze, mutate, mirror, gate, drift, dub, void |
 | OCT − / + | keyboard octave |
 
 MIDI in: notes on the MIDI channel (default **16**, so an MPC's pads on channels 1–15 pass by) play the focused
-layer; clock, Start, Stop, Continue; CC 20–23 for the HOME macros; program change for scenes; with COMMANDS on,
+layer; clock, Start, Stop, Continue; CC 20–23 for the HOME macros, 24 coherence, 25–27 drift, grain, glide, 28–31
+the ensemble's CUTOFF, RESONANCE, BLOOM, DRIVE, 85–90 HALL SIZE, DAMP, MIX, ECHO TIME, FEEDBACK, HALL MOTION (map them
+to the MPC's Q-Links); program change for scenes; with COMMANDS on,
 notes 84/85 hold resolve / dissolve.
 
 ## Safety: what keeps the FM-1 out of trouble

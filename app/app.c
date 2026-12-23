@@ -14,15 +14,17 @@ enum {
     G_ACT, G_EVO, G_COLOR, G_SPACE, G_BPM, G_ROOT, G_EXT, G_RUN, G_MASK, G_SEED, G_FOCUS, G_VOL, G_FREEZE, G_SCENE,
     G_CHAN, G_CMD, G_STEP, G_FX, G_CLOCK, G_SCALE = 24, G_CHORD = 25, G_ARM = 26, G_CAPTURE = 27, G_QUEUED = 28,
     G_SWING = 29, G_FORM = 32, G_FORM_RAW = 33, G_COHERE = 35, G_COHERENCE = 50, G_STATS = 51, G_CAP = 60,
-    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 68
+    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 76
 };
 enum {
     L_MACHINE, L_GEN, L_MODE, L_LEVEL, L_PAN, L_LENGTH, L_HITS, L_ROTATE, L_PROB, L_RANGE, L_ATTACK, L_RELEASE,
     L_INDEX, L_RATIO, L_FEEDBACK, L_DETUNE, L_DELAY, L_REVERB, L_LFO_RATE, L_LFO_DEPTH, L_LFO_SHAPE, L_LFO_TARGET,
-    L_GATE, L_MUTATION, L_LOCK, L_N
+    L_GATE, L_MUTATION, L_LOCK, L_CUTOFF, L_RESO, L_BLOOM, L_DRIVE, L_OCTAVE, L_WIDTH, L_N
 };
+enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_N = 8 };   /* morph_get/set 70 + i */
+#define G_FXP 70
 #define GEN_CONVERGE 9
-#define SCENE_FIELDS (32 + 4 * L_N + 128)
+#define SCENE_FIELDS (32 + 4 * L_N + 128 + FX_N)
 
 /* ------------------------------------------------------------------ commands, UI -> render --- */
 enum { C_SET, C_LAYER, C_LOCAL, C_FX, C_PANIC, C_SCENE, C_STORE, C_CAPTURE, C_UNDO, C_CONVERGE };
@@ -186,7 +188,7 @@ void app_panic(void)                       /* silence now (before an update rewr
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
 #define NWORLDS 20                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
-#define SES_VERSION 1u
+#define SES_VERSION 2u
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -196,6 +198,7 @@ typedef struct {
     uint16_t global[8][32];
     uint8_t layer[8][4 * L_N];
     uint8_t pattern[8][128];
+    uint8_t fx[8][FX_N];                    /* each scene's hall and delay */
     uint32_t sum;
 } session_t;
 static session_t ses;
@@ -217,7 +220,7 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {17, 13, 12, 15, 14, 18, 16, 19}, 0, 0, 0, 0, 0};
+} st = {0, 0, {9, 13, 12, 16, 14, 8, 17, 19}, 0, 0, 0, 0, 0};
 
 static int session_load(void)
 {
@@ -229,6 +232,7 @@ static int session_load(void)
         for (int f = 0; f < 32; f++) morph_scene_set(s, f, ses.global[s][f]);
         for (int f = 0; f < 4 * L_N; f++) morph_scene_set(s, 32 + f, ses.layer[s][f]);
         for (int f = 0; f < 128; f++) morph_scene_set(s, 32 + 4 * L_N + f, ses.pattern[s][f]);
+        for (int f = 0; f < FX_N; f++) morph_scene_set(s, 32 + 4 * L_N + 128 + f, ses.fx[s][f]);
         st.world[s] = (uint8_t)(ses.world[s] % NWORLDS);
     }
     morph_set(G_CHAN, ses.chan & 15);
@@ -247,6 +251,7 @@ static void session_build(void)            /* the engine's scenes into ses (the 
         for (int f = 0; f < 32; f++) ses.global[s][f] = (uint16_t)morph_scene_get(s, f);
         for (int f = 0; f < 4 * L_N; f++) ses.layer[s][f] = (uint8_t)morph_scene_get(s, 32 + f);
         for (int f = 0; f < 128; f++) ses.pattern[s][f] = (uint8_t)morph_scene_get(s, 32 + 4 * L_N + f);
+        for (int f = 0; f < FX_N; f++) ses.fx[s][f] = (uint8_t)morph_scene_get(s, 32 + 4 * L_N + 128 + f);
     }
     plat_unlock(f);
     ses.magic = SES_MAGIC;
@@ -320,7 +325,7 @@ static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9,
                                       {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
 
 enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
-       F_COHERE, F_TIMBRE, F_TUNE };
+       F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV };
 typedef struct {
     const char *label;
     uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter */
@@ -330,7 +335,8 @@ typedef struct {
     const char *name;
     control_t c[4];
 } page_t;
-enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV, P_N };
+enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV,
+       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -358,6 +364,14 @@ static const page_t PAGES[P_N] = {
                 {"SPAN", 1, L_RATIO, 1, F_NUM}, {"UNISON", 1, L_FEEDBACK, 2, F_NUM}}},
     {"BREATH", {{"SWELL", 1, L_ATTACK, 2, F_NUM}, {"FADE", 1, L_RELEASE, 2, F_NUM},
                 {"GLIDE", 1, L_DETUNE, 2, F_NUM}, {"GRAIN", 1, L_MUTATION, 2, F_NUM}}},
+    {"TONE", {{"CUTOFF", 1, L_CUTOFF, 2, F_NUM}, {"RESONANCE", 1, L_RESO, 2, F_NUM},
+              {"BLOOM", 1, L_BLOOM, 2, F_NUM}, {"DRIVE", 1, L_DRIVE, 2, F_NUM}}},
+    {"VOICES", {{"LEVEL", 1, L_LEVEL, 2, F_NUM}, {"OCTAVE", 1, L_OCTAVE, 1, F_OCT},
+                {"WIDTH", 1, L_WIDTH, 2, F_NUM}, {"PAN", 1, L_PAN, 2, F_NUM}}},
+    {"HALL", {{"SIZE", 0, G_FXP + FX_SIZE, 2, F_NUM}, {"DAMP", 0, G_FXP + FX_DAMP, 2, F_NUM},
+              {"MIX", 0, G_FXP + FX_MIX, 2, F_NUM}, {"MOTION", 0, G_FXP + FX_MOD, 2, F_NUM}}},
+    {"ECHO", {{"TIME", 0, G_FXP + FX_TIME, 1, F_DIV}, {"FEEDBACK", 0, G_FXP + FX_FDBK, 2, F_NUM},
+              {"ECHO SEND", 1, L_DELAY, 2, F_NUM}, {"HALL SEND", 1, L_REVERB, 2, F_NUM}}},
 };
 
 static struct {
@@ -389,6 +403,8 @@ static int page_now(void)
         if (ui.page == P_SEQ) return P_SHAPE;
         if (ui.page == P_EDIT) return P_ESOUND;
         if (ui.page == P_ENV) return P_EENV;
+        if (ui.page == P_LFO) return P_ETONE;
+        if (ui.page == P_MIX) return P_EMIX;
     }
     return ui.page;
 }
@@ -434,6 +450,16 @@ static void value_text(const control_t *c, int v, char *b)
     case F_COHERE: if (v < 0) s = "AUTO"; break;
     case F_TIMBRE: s = TIMBRES[(unsigned)v % 8u]; break;
     case F_TUNE: s = TUNINGS[(unsigned)(v - 1) % 4u]; break;
+    case F_OCT: {
+        static const char *const O[5] = {"-2", "-1", "0", "+1", "+2"};
+        s = O[(unsigned)clamp(v, 0, 4)];
+        break;
+    }
+    case F_DIV: {
+        static const char *const D[5] = {"1/8", "3/16", "1/4", "3/8", "1/2"};
+        s = D[(unsigned)clamp(v, 0, 4)];
+        break;
+    }
     case F_CHAN: int_text(v + 1, b); return;
     }
     if (s) {
@@ -473,6 +499,8 @@ static void turn(const control_t *c, int32_t e)
     /* what the engine will take, for the message (its clamps are the truth; the bar shows them next frame) */
     if (c->fmt == F_NUM || c->fmt == F_CHAN || c->fmt == F_COHERE) v = clamp(v, c->fmt == F_COHERE ? -1 : 0, 999);
     if (c->fmt == F_TUNE) v = clamp(v, 1, 4);
+    if (!c->layer && c->id == G_FXP + FX_FDBK) v = clamp(v, 0, 95);
+    if (c->fmt == F_OCT || c->fmt == F_DIV) v = clamp(v, 0, 4);
     value_text(c, v, t);
     app_say(c->label, t);
 }
@@ -589,7 +617,7 @@ static void button_down(uint32_t b, uint32_t btn)
         }
         break;
     case B_GLO: ui.page = sel ? P_SETUP : P_GLO; break;
-    case B_FX: ui.page = P_FX; break;
+    case B_FX: ui.page = ui.page == P_FX ? P_HALL : ui.page == P_HALL ? P_ECHO : P_FX; break; /* FX, HALL, ECHO */
     case B_EDIT: ui.page = P_EDIT; break;
     case B_ENV: ui.page = P_ENV; break;
     case B_LFO: ui.page = P_LFO; break;
@@ -670,7 +698,8 @@ static void input(void)
 
 static void lights(void)
 {
-    static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO, B_GLO, B_FX, B_EDIT, B_ENV, B_LFO, B_SEL, B_HOME, B_SEQ, B_EDIT, B_ENV};
+    static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO,  B_GLO,  B_FX,  B_EDIT, B_ENV, B_LFO, B_SEL,
+                                          B_HOME, B_SEQ, B_EDIT, B_ENV, B_LFO, B_SEL, B_FX,  B_FX};
     static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
     uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
@@ -849,6 +878,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "level")) *got = snap_l[focus()][L_LEVEL];
+    else if (!strcmp(what, "cutoff")) *got = snap_l[focus()][L_CUTOFF];
+    else if (!strcmp(what, "hallsize")) *got = snap_g[G_FXP + FX_SIZE];
+    else if (!strcmp(what, "echotime")) *got = snap_g[G_FXP + FX_TIME];
     else if (!strcmp(what, "dropped")) *got = (int)mg_dropped;
     else if (!strcmp(what, "overloads")) *got = (int)gov_overloads;
     else if (!strcmp(what, "bypass")) *got = gov_bypass;

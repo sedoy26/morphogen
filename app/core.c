@@ -68,11 +68,53 @@ enum {
     GATE,
     MUTATION,
     LOCK,
+    CUTOFF, /* the ensemble's tone (any layer may carry them; the ensemble uses them): filter, bloom, drive, */
+    RESO,   /* octave, stereo width */
+    BLOOM,
+    DRIVE,
+    OCTAVE,
+    WIDTH,
     LPARAMS
 };
+/* the scene's effects: the hall (size, damping, mix, modulation) and the delay (time, feedback); morph_get/set 70.. */
+enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FXP_N = 8 };
+static int fxp[FXP_N];
+static void layer_defaults(int *p)
+{
+    p[CUTOFF] = 100;
+    p[RESO] = 15;
+    p[BLOOM] = 40;
+    p[DRIVE] = 0;
+    p[OCTAVE] = 2;
+    p[WIDTH] = 60;
+}
+static void fx_defaults(void)
+{
+    fxp[HALL_SIZE] = 60;
+    fxp[HALL_DAMP] = 45;
+    fxp[HALL_MIX] = 55;
+    fxp[DLY_TIME] = 1;
+    fxp[DLY_FDBK] = 40;
+    fxp[HALL_MOD] = 50;
+}
+static int fx_hi(int i)
+{
+    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i < 6 ? 100 : 0;
+}
+/* what the visual worlds hear: loudness, note hits, bass hits, the ensemble meeting (decaying 0..1) */
+static float minf(float a, float b)
+{
+    return a < b ? a : b;
+}
+static float maxf(float a, float b)
+{
+    return a > b ? a : b;
+}
+static float vis_level, vis_hit, vis_bass, vis_bloom, vis_prevcohere;
+static float vis_clock, vis_pal; /* the visual worlds' clock (seconds, paced by the music) and palette drift */
 static void convergence_reset(void);
 static void harmony_reset(void);
-static int cv_override;
+static int cv_override, cv_layer;
 static int convergence_get(int id);
 static int cfg[32], lp[4][LPARAMS], seq[4][32], backup[4][32], cursor[4], lastnote[4], chordnotes[4], fxmask,
     clockage, clockseen, ticks, step, phase, sr, ratcount, cap_end, cap_mask, cap_freeze, cap_bars, cap_solo,
@@ -137,7 +179,7 @@ static Voice v[16];
 static uint16_t row[240];
 typedef struct {
     int global[32];
-    uint8_t layer[4][LPARAMS], pattern[4][32];
+    uint8_t layer[4][LPARAMS], pattern[4][32], fx[FXP_N];
     int valid;
 } Scene;
 static Scene scenes[8] MORPH_POOL;
@@ -236,6 +278,9 @@ static void note(int n, int l, int vel, int dur, int manual)
         .gate = dur,
         .manual = manual};
     if (l == 0) bass_before = lastnote[0];
+    float hv = vel / 127.f;
+    if (hv > vis_hit) vis_hit = hv;
+    if ((l == 0 || n < 48) && hv > vis_bass) vis_bass = hv;
     lastnote[l] = n;
     stat_notes[l]++;
     stat_pcs[l] |= 1 << (n % 12);
@@ -253,6 +298,7 @@ static void scene_store(int s)
         for (int j = 0; j < LPARAMS; j++) p->layer[l][j] = lp[l][j];
         for (int j = 0; j < 32; j++) p->pattern[l][j] = seq[l][j];
     }
+    for (int i = 0; i < FXP_N; i++) p->fx[i] = (uint8_t)fxp[i];
     p->global[STEP] = composition;
     p->global[FX] = manual_harmony;
     p->valid = 1;
@@ -269,6 +315,7 @@ static void scene_load(int s)
         rng[l] = (uint32_t)(cfg[SEED] + 1) * (l + 12345u);
         cursor[l] = 0;
     }
+    for (int i = 0; i < FXP_N; i++) fxp[i] = bound(p->fx[i], 0, fx_hi(i));
     cfg[SCENE] = s;
     composition = bound(p->global[STEP], 0, COMP_N - 1);
     manual_harmony = !!p->global[FX];
@@ -312,6 +359,8 @@ void morph_init(int rate)
     manual_harmony = 0;
     bass_before = 0;
     fxclear();
+    fx_defaults();
+    vis_level = vis_hit = vis_bass = vis_bloom = vis_prevcohere = vis_clock = vis_pal = 0;
     convergence_reset();
     for (int i = 0; i < 16; i++) v[i] = (Voice){0};
     for (int l = 0; l < 4; l++) {
@@ -370,6 +419,7 @@ void morph_init(int rate)
                           12,
                           0};
         for (int j = 0; j < LPARAMS; j++) lp[l][j] = d[j];
+        layer_defaults(lp[l]);
         lastnote[l] = 0;
         chordnotes[l] = 0;
     }
@@ -401,6 +451,7 @@ void morph_layer_set(int l, int p, int val)
     case LFO_SHAPE: hi = 3; break;
     case LFO_TARGET: hi = 3; break;
     case LOCK: hi = 1; break;
+    case OCTAVE: hi = 4; break;
     }
     lp[l][p] = bound(val, lo, hi);
     if (p == MODE || p == MACHINE)
@@ -462,6 +513,10 @@ void morph_set(int id, int val)
     case 61: cv_cap = bound(val, 2, 8); return;
     case 62: transport_toggle(); return;
     case 63: sync_internal = !!val; return;
+    }
+    if (id >= 70 && id < 70 + FXP_N) {
+        fxp[id - 70] = bound(val, 0, fx_hi(id - 70));
+        return;
     }
     if (id < 0 || id >= 32) return;
     int hi = 100, lo = 0;
@@ -573,7 +628,11 @@ int morph_get(int id)
     case 64: return key_moved;
     case 66: return cv_cap;
     case 67: return stat_sick;
-    default: return id >= 0 && id < 32 ? cfg[id] : 0;
+    case 68: return (int)(vis_level * 1000);
+    case 69: return (int)(vis_hit * 1000);
+    default:
+        if (id >= 70 && id < 70 + FXP_N) return fxp[id - 70];
+        return id >= 0 && id < 32 ? cfg[id] : 0;
     }
 }
 static int hit(int s, int n, int k)
@@ -980,6 +1039,8 @@ void morph_midi(int st, int a, int b)
         if (a == 25) morph_layer_set(3, LFO_DEPTH, b * 100 / 127);
         if (a == 26) morph_layer_set(3, MUTATION, b * 100 / 127);
         if (a == 27) morph_layer_set(3, DETUNE, b * 100 / 127);
+        if (a >= 28 && a <= 31) morph_layer_set(cv_layer >= 0 ? cv_layer : 3, CUTOFF + a - 28, b * 100 / 127);
+        if (a >= 85 && a <= 90) morph_set(70 + a - 85, b * fx_hi(a - 85) / 127);
         if (a == 123)
             for (int i = 0; i < 16; i++) v[i].gate = 0;
     } else if (kind == 0xc0)
@@ -1036,7 +1097,8 @@ static float hall_exp2(float x) /* 2^x for x in [-1, 0] */
 static void hall_tick(float in, float space, int freeze)
 {
     static const int base[8] = {887, 1109, 1301, 1493, 1699, 1913, 2129, 2357}; /* at 22.05 kHz */
-    float rt = freeze ? 1000.f : 1.6f + 9.5f * space * space;
+    float size = fxp[HALL_SIZE] * .01f;
+    float rt = freeze ? 1000.f : .8f + 14.f * size * size * (.6f + .4f * space);
     if (rt != hallrt) {
         hallrt = rt;
         float fs = sr * .5f;
@@ -1062,15 +1124,17 @@ static void hall_tick(float in, float space, int freeze)
     float y[8];
     for (int k = 0; k < 8; k++) {
         float len = (float)halllen[k];
-        if (k == 0) len += 5.f * sn(hallmod);
-        if (k == 5) len += 4.f * sn(hallmod * 1.37f + .3f);
+        float mod = fxp[HALL_MOD] * .12f;
+        if (k == 0) len += mod * sn(hallmod);
+        if (k == 5) len += .8f * mod * sn(hallmod * 1.37f + .3f);
+        if (k == 3) len += .6f * mod * sn(hallmod * .71f + .6f);
         int n = (int)len;
         float f = len - n;
         int i0 = hallpos - n;
         if (i0 < 0) i0 += HALL_LEN;
         int i1 = i0 - 1 < 0 ? HALL_LEN - 1 : i0 - 1;
         float x = hall[k][i0] + (hall[k][i1] - hall[k][i0]) * f;
-        hallz[k] += (.30f + .0045f * cfg[COLOR]) * (x - hallz[k]);
+        hallz[k] += (.12f + .0075f * (100 - fxp[HALL_DAMP])) * (x - hallz[k]);
         y[k] = hallz[k];
     }
     /* Hadamard 8 (fast Walsh-Hadamard), energy preserving */
@@ -1099,6 +1163,7 @@ void morph_render(float *out, int frames)
         attack[l] = 1.f / (1 + sr * (.001f + p[ATTACK] * p[ATTACK] * .000003f));
         rel[l] = 1.f / (1 + sr * (.006f + p[RELEASE] * p[RELEASE] * .000005f));
     }
+    float loud = 0;
     for (int i = 0; i < frames; i++) {
         if (clockage < sr) clockage++; /* (in every mode: PLAY asks whether a clock is running) */
         if (cfg[EXT] && clockage == sr / 2 && clockseen) {
@@ -1242,7 +1307,7 @@ void morph_render(float *out, int frames)
         convergence_render(&L, &R, &sendL, &sendR, &rev);
         /* Clock-synced stereo delay with independent 3/16 and 1/4 taps, cross feedback,
          * low-pass damping and two Schroeder-style allpass stages. */
-        float space = cfg[SPACE] * .01f, feedback = .26f + space * .42f;
+        float space = cfg[SPACE] * .01f, feedback = fxp[DLY_FDBK] * .0088f;
         if (fxmask & (1 << 9)) {
             space = .95f;
             feedback = .76f;
@@ -1253,7 +1318,9 @@ void morph_render(float *out, int frames)
         if (++fxphase == 4) {
             fxphase = 0;
             float quarter = sr * 15.f / cfg[BPM];
-            float targetL = clampf(quarter * .75f, 40, 8190), targetR = clampf(quarter, 40, 8190);
+            static const float div[5] = {.5f, .75f, 1.f, 1.5f, 2.f};
+            float dt = div[bound(fxp[DLY_TIME], 0, 4)];
+            float targetL = clampf(quarter * .75f * dt, 40, 8190), targetR = clampf(quarter * dt, 40, 8190);
             if (delayTapL < 1) {
                 delayTapL = targetL;
                 delayTapR = targetR;
@@ -1281,7 +1348,7 @@ void morph_render(float *out, int frames)
         float blend = fxphase * .25f;
         duck += (1 - duck) * .0004f;
         volume += (cfg[VOL] * .01f - volume) * .003f;
-        float hb = hallphase * .5f, hallmix = .30f + .70f * space;
+        float hb = hallphase * .5f, hallmix = fxp[HALL_MIX] * .0125f * (.45f + .55f * space);
         L = (L * duck + (prevWetL + (wetL - prevWetL) * blend) * space + (hallPL + (hallL - hallPL) * hb) * hallmix) *
             volume;
         R = (R * duck + (prevWetR + (wetR - prevWetR) * blend) * space + (hallPR + (hallR - hallPR) * hb) * hallmix) *
@@ -1294,6 +1361,22 @@ void morph_render(float *out, int frames)
         dcR = hr;
         out[2 * i] = clampf(soft(hl * 2.15f), -.98f, .98f);
         out[2 * i + 1] = clampf(soft(hr * 2.15f), -.98f, .98f);
+        loud += absf(out[2 * i]) + absf(out[2 * i + 1]);
+    }
+    /* what the visual worlds hear */
+    float lev = clampf(loud / (frames + 1) * 4.f, 0, 1);
+    vis_level += (lev - vis_level) * (lev > vis_level ? .35f : .08f);
+    vis_hit *= 1 - clampf(frames / (sr * .22f), 0, 1);
+    vis_bass *= 1 - clampf(frames / (sr * .30f), 0, 1);
+    vis_bloom *= 1 - clampf(frames / (sr * 1.6f), 0, 1);
+    if (cv_cohere > .85f && vis_prevcohere <= .85f) vis_bloom = 1;
+    vis_prevcohere = cv_cohere;
+    {   /* the visuals' clock runs faster as the music swells, hits and blooms */
+        float dt = frames / (float)sr;
+        vis_clock += dt * (.55f + .9f * vis_level + .45f * vis_hit + .6f * vis_bloom);
+        if (vis_clock > 7200) vis_clock -= 7200;
+        vis_pal += dt * (.006f + .06f * vis_bloom + .025f * vis_hit);
+        if (vis_pal > 1) vis_pal -= 1;
     }
     /* decaying states never reach the denormal range (slow on some FPUs): flushed once a block. A state that is not
      * a finite, sane number (NaN fails every comparison) would hold the sound silent or loud for good: it is reset,
@@ -1317,6 +1400,19 @@ void morph_render(float *out, int frames)
             sick = 1;
         }
         if (w->env == 0) w->filter = w->filter2 = w->filter3 = w->noise = w->fb = 0;
+    }
+    for (int k = 0; k < EN_N; k++) {
+        CVoice *w = &cv[k];
+        float m = absf(w->lo1) + absf(w->bp1) + absf(w->lo2) + absf(w->bp2) + absf(w->lp) + absf(w->t1) + absf(w->t2) +
+                  absf(w->pitch) + absf(w->wander);
+        if (!(m < 1e4f)) {
+            uint32_t keep = w->rng;
+            *w = (CVoice){0};
+            w->rng = keep | 1;
+            cv_key = -1;
+            sick = 1;
+        } else if (absf(w->t1) + absf(w->t2) < 1e-20f)
+            w->t1 = w->t2 = 0;
     }
     if (sick) {
         fxclear();
@@ -1344,18 +1440,24 @@ void morph_pattern_set(int l, int i, int d)
 }
 int morph_scene_get(int s, int field)
 {
-    if (s < 0 || s > 7 || field < 0 || field >= 32 + 4 * LPARAMS + 128) return 0;
+    if (s < 0 || s > 7 || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return 0;
     Scene *p = &scenes[s];
     if (field < 32) return p->global[field];
     field -= 32;
     if (field < 4 * LPARAMS) return p->layer[field / LPARAMS][field % LPARAMS];
     field -= 4 * LPARAMS;
-    return p->pattern[field / 32][field % 32];
+    if (field < 128) return p->pattern[field / 32][field % 32];
+    return p->fx[field - 128];
 }
 void morph_scene_set(int s, int field, int value)
 {
-    if (s < 0 || s > 7 || field < 0 || field >= 32 + 4 * LPARAMS + 128) return;
+    if (s < 0 || s > 7 || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return;
     Scene *p = &scenes[s];
+    if (field >= 32 + 4 * LPARAMS + 128) {
+        int i = field - (32 + 4 * LPARAMS + 128);
+        p->fx[i] = (uint8_t)bound(value, 0, fx_hi(i));
+        return;
+    }
     if (field < 32) {
         int hi = 100, lo = 0;
         switch (field) {
@@ -1400,6 +1502,7 @@ void morph_scene_set(int s, int field, int value)
         case LFO_SHAPE:
         case LFO_TARGET: hi = 3; break;
         case LOCK: hi = 1; break;
+        case OCTAVE: hi = 4; break;
         }
         p->layer[field / LPARAMS][i] = bound(value, lo, hi);
     } else {

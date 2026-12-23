@@ -1,0 +1,62 @@
+# The ensemble's tone and the scene's hall and echo: their pages, their limits, kept in the saved session.
+wait 600
+expect scene 0
+expect focus 3
+tap PLAY
+wait 400
+# LFO on the ensemble: TONE (cutoff, resonance, bloom, drive)
+tap LFO
+wait 60
+expect page 13
+turn K1 -10
+wait 100
+expect cutoff 52
+turn K1 -100
+wait 100
+expect cutoff 0
+turn K1 26
+wait 100
+expect cutoff 52
+# SEL alone on the ensemble: VOICES (level, octave, width, pan)
+tap SEL
+wait 60
+expect page 14
+turn K2 9
+wait 100
+# FX, then FX again: HALL; and again: ECHO
+tap FX
+wait 60
+expect page 4
+tap FX
+wait 60
+expect page 15
+turn K1 5
+wait 100
+expect hallsize 82
+turn K1 50
+wait 100
+expect hallsize 100
+tap FX
+wait 60
+expect page 16
+turn K1 1
+wait 100
+expect echotime 3
+turn K1 9
+wait 100
+expect echotime 4
+turn K2 50
+wait 800
+shot tone-echo.png
+expect sick 0
+tap PLAY
+wait 200
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect cutoff 52
+expect hallsize 100
+expect echotime 4
+expect sick 0

@@ -70,10 +70,10 @@ wait 60
 expect page 12
 tap LFO
 wait 60
-expect page 7
+expect page 13
 tap SEL
 wait 60
-expect page 8
+expect page 14
 shot page-mixer.png
 tap HOME
 wait 60

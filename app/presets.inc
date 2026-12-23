@@ -17,6 +17,14 @@ typedef struct {
     uint16_t seed;
     uint8_t layer[4][LPARAMS];
 } Preset;
+/* each scene's ensemble tone (cutoff, resonance, bloom, drive, octave, width) and its hall and delay (size, damping,
+ * mix, delay time 0 1/8 .. 4 1/2, delay feedback, hall modulation) */
+static const uint8_t scene_tone[8][6] = {
+    {72, 22, 55, 10, 2, 70}, {80, 18, 35, 25, 2, 55}, {88, 35, 45, 0, 3, 75}, {65, 15, 70, 0, 2, 85},
+    {70, 30, 40, 30, 2, 50}, {60, 25, 60, 5, 2, 90},  {75, 40, 35, 20, 2, 65}, {55, 30, 80, 45, 1, 80}};
+static const uint8_t scene_fx[8][6] = {
+    {72, 45, 60, 2, 35, 50}, {55, 35, 45, 1, 45, 40}, {65, 25, 55, 3, 50, 70}, {90, 55, 70, 4, 30, 60},
+    {60, 40, 50, 1, 40, 45}, {85, 50, 65, 3, 45, 80}, {70, 60, 55, 2, 55, 55}, {95, 65, 75, 4, 35, 90}};
 
 /* the building blocks: acid bass, dub stabs, fractal line */
 #define P_BASS 0, 0, 1, 62, 50, 16, 5, 0, 100, 2, 8, 42, 45, 2, 36, 6, 4, 3, 9, 18, 0, 0, 45, 12, 0
@@ -100,8 +108,13 @@ static void presets_build(void)
         cfg[FREEZE] = 0;
         cfg[CHORD] = 0;
         cfg[NOTE_A] = 0;
-        for (int l = 0; l < 4; l++)
+        for (int l = 0; l < 4; l++) {
             for (int j = 0; j < LPARAMS; j++) lp[l][j] = p->layer[l][j];
+            layer_defaults(lp[l]);
+            if (lp[l][GEN] == 9)
+                for (int j = 0; j < 6; j++) lp[l][CUTOFF + j] = scene_tone[s][j];
+        }
+        for (int j = 0; j < 6; j++) fxp[j] = scene_fx[s][j];
         reseed();
         composition = p->comp;
         manual_harmony = 0;

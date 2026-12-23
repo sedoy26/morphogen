@@ -11,14 +11,6 @@ static float vf(float x)
 {
     return x < 0 ? -x : x;
 }
-static float minf(float a, float b)
-{
-    return a < b ? a : b;
-}
-static float maxf(float a, float b)
-{
-    return a > b ? a : b;
-}
 static float sat(float x)
 {
     return minf(1, maxf(0, x));
@@ -637,13 +629,318 @@ static float fract_log2(float x)
     float z = u.f - 1;
     return e + z * (1.3465558f - .3465558f * z);
 }
+/* THE CAMERA: every fractal world dives into its own detail and comes back out. A journey: from the whole set, ~3000x
+ * down into the busiest part of the picture (each frame measures the detail of a 15 x 15 grid of cells and steers
+ * towards the busiest one near the centre, so it never lands on a flat area), a hold, then back out to the whole.
+ * Bass hits punch the zoom; the journey runs on the music's clock. Float precision bounds the depth. */
+typedef struct {
+    float hx, hy, hs, decades, rot; /* home centre and half-width (world units), the deepest dive, rotation speed */
+    int mode; /* 0 straight in at the centre; 1 probe: dive to where the fractal itself escapes slowest (its edge); 2 steer by the picture's
+               * detail; 3 the known places of a list */
+} CamHome;
+static const CamHome cam_home[20] = {
+    [8] = {0, 0, 1.25f, 3.4f, .05f, 1},        [9] = {-.6f, 0, 1.5f, 3.6f, .04f, 1},
+    [12] = {-.5f, -.45f, 1.6f, 2.0f, 0, 3},    [13] = {0, 0, 1.6f, 2.2f, .03f, 1},
+    [14] = {0, 0, 1.25f, 3.0f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
+    [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, 1.6f, .02f, 2},
+    [18] = {0, 0, 2.7f, .6f, 0, 0},            [19] = {0, 0, 1.25f, 3.4f, .05f, 1}};
+/* the burning ship is noise almost everywhere deep down, the tricorn smooth bands: their known places are not (the
+ * ship's armada and mini ships along the antenna; the tricorn's spiked filaments), found offline in float32 */
+static const float ship_spots[5][2] = {
+    {-1.7616f, -.0285f}, {-1.748125f, -.000625f}, {-1.617292f, -.002708f}, {-1.749375f, -.002292f},
+    {-1.555625f, -.006458f}};
+static const float tricorn_spots[5][2] = {
+    {.745521f, 1.284479f}, {-1.079271f, .136562f}, {.650521f, 1.181562f}, {.674271f, -1.019271f},
+    {.694063f, -.876771f}};
+static struct {
+    int world, journey, iter;
+    float t, last, u, depth, x, y, s, rot, cr, sr, peakx, peaky, punch, tx, ty, gx, gy, refined, chord, spin;
+    float sum[225], prevrow[240], prevl;
+    int count[225], target;
+} cam = {.world = -1, .target = -1};
+static float cam_exp2(float x) /* 2^x, x in [-24, 0] */
+{
+    float f = 1;
+    for (int i = 0; i < 24 && x < -1; i++) {
+        f *= .5f;
+        x += 1;
+    }
+    return f * hall_exp2(clampf(x, -1, 0));
+}
+static float cam_ease(float x)
+{
+    x = clampf(x, 0, 1);
+    return .5f * x + .5f * x * x * (3 - 2 * x);
+}
+static float music_chord(void);
+static float music_cohere(void);
+static float julia_dev;
+static float cam_calm(void);
+/* the parameters the worlds' sets are drawn with now; shared by the worlds and by the camera's probe */
+static void julia_c(float t, float e, float c, float *a, float *b)
+{
+    float calm = cam_calm();
+    *a = -.79f + calm * (.012f * vs(t * .16f) + .018f * (c - .5f));
+    *b = .155f + calm * (.012f * vc(t * .13f) + .012f * (e - .5f));
+}
+static void chord_c(float t, float *a, float *b) /* on the main cardioid's edge, just inside: always connected */
+{
+    float k = music_cohere(), calm = cam_calm();
+    float ch = cam.chord + (music_chord() - cam.chord) * calm; /* the chord held on a dive */
+    float th = 6.2831853f * ch + (1.2f * julia_dev + .25f * vs(t * .05f)) * calm;
+    float r = .985f - .02f * (1 - k) * calm;
+    float cx = .5f * vc(th) - .25f * vc(2 * th), cy = .5f * vs(th) - .25f * vs(2 * th);
+    *a = r * cx;
+    *b = r * cy;
+}
+static void phoenix_p(float t, float *ca, float *p)
+{
+    float calm = cam_calm(), k = music_cohere();
+    *ca = .5667f + .02f * calm * vs(t * .09f);
+    *p = -.5f + .07f * calm * (1 - k) * vc(t * .13f);
+}
+static float newton_relax(float t)
+{
+    return 1 + .85f * (1 - music_cohere()) * (.6f + .4f * vs(t * .11f)) * cam_calm();
+}
+/* how long a point of the world takes to escape (to converge, for Newton): limit if it never does */
+static int cam_probe(int world, float X, float Y, float t, int limit)
+{
+    float zx = 0, zy = 0, a = X, b = Y, px = 0, py = 0, p = 0;
+    if (world == 8) {
+        zx = X;
+        zy = Y;
+        julia_c(t, .5f, .5f, &a, &b);
+    } else if (world == 19) {
+        zx = X;
+        zy = Y;
+        chord_c(t, &a, &b);
+    } else if (world == 14) {
+        zx = Y;
+        zy = X;
+        phoenix_p(t, &a, &p);
+        b = 0;
+    } else if (world == 13) {
+        float relax = newton_relax(t);
+        zx = X;
+        zy = Y;
+        for (int n = 0; n < limit; n++) {
+            float x2 = zx * zx - zy * zy, y2 = 2 * zx * zy, x3 = x2 * zx - y2 * zy, y3 = x2 * zy + y2 * zx;
+            float nx = x3 - 1, ny = y3, dx = 3 * x2, dy = 3 * y2, dd = dx * dx + dy * dy + 1e-9f;
+            if (nx * nx + ny * ny < 1e-5f) return n;
+            if (zx * zx + zy * zy > 1e8f) {
+                zx *= .6667f;
+                zy *= .6667f;
+                continue;
+            }
+            zx -= relax * (nx * dx + ny * dy) / dd;
+            zy -= relax * (ny * dx - nx * dy) / dd;
+        }
+        return limit;
+    }
+    for (int n = 0; n < limit; n++) {
+        float nx, ny;
+        if (world == 16) {
+            nx = zx * zx - zy * zy + a;
+            ny = -2 * zx * zy + b;
+        } else if (world == 14) {
+            nx = zx * zx - zy * zy + a + p * px;
+            ny = 2 * zx * zy + p * py;
+            px = zx;
+            py = zy;
+        } else {
+            nx = zx * zx - zy * zy + a;
+            ny = 2 * zx * zy + b;
+        }
+        zx = nx;
+        zy = ny;
+        if (zx * zx + zy * zy > 16) return n;
+    }
+    return limit;
+}
+static uint32_t cam_rand(uint32_t *h)
+{
+    *h ^= *h << 13;
+    *h ^= *h >> 17;
+    *h ^= *h << 5;
+    return *h;
+}
+/* a target near the set's edge: of n points in a square of half-width r around (x, y), the one that escapes last
+ * (and does escape) */
+static void cam_seek(int world, float x, float y, float r, int n, int limit)
+{
+    uint32_t h = (uint32_t)cam.journey * 2654435761u + (uint32_t)(cam.refined * 977) + 1u;
+    int best = -1;
+    for (int i = 0; i < n; i++) {
+        float X = x + r * ((cam_rand(&h) & 65535) / 32768.f - 1);
+        float Y = y + r * .75f * ((cam_rand(&h) & 65535) / 32768.f - 1);
+        int k = cam_probe(world, X, Y, cam.t, limit);
+        if (k < limit && k > best) {
+            best = k;
+            cam.gx = X;
+            cam.gy = Y;
+        }
+    }
+}
+static void cam_frame(int world)
+{
+    const CamHome *h = &cam_home[world];
+    float now = vis_clock;
+    if (world != cam.world) {
+        cam.world = world;
+        cam.u = 0;
+        cam.chord = music_chord();
+        cam.x = cam.tx = cam.gx = h->hx;
+        cam.y = cam.ty = cam.gy = h->hy;
+        cam.last = now;
+        cam.journey++;
+        cam.target = -1;
+    }
+    float dt = now - cam.last;
+    if (dt < 0 || dt > 2) dt = 0;
+    cam.last = now;
+    cam.t = now;
+    cam.iter = 0;
+    if (h->decades <= 0) {
+        cam.depth = 0;
+        cam.s = 1;
+        cam.cr = 1;
+        cam.sr = 0;
+        return;
+    }
+    /* the picture's busiest cell of the last frame (steering mode): fine structure, the mean contrast between
+     * neighbouring pixels, weighted to the centre, a little chance per journey, the last choice kept unless
+     * another is clearly busier */
+    float best = 0, bx = 0, by = 0, peak = 0, keep = 0;
+    int bi = -1;
+    for (int i = 0; i < 225; i++) {
+        if (cam.count[i] < 8) continue;
+        float detail = cam.sum[i] / cam.count[i];
+        float ox = (i % 15 - 7) / 7.5f, oy = (i / 15 - 7) / 7.5f * .75f;
+        uint32_t hsh = (uint32_t)(i * 2654435761u) ^ (uint32_t)(cam.journey * 40503u);
+        hsh ^= hsh >> 13;
+        float score = detail * (1.3f - .55f * rootf(ox * ox + oy * oy)) * (.7f + .6f * (hsh & 255) / 255.f);
+        peak = maxf(peak, detail);
+        if (i == cam.target) keep = score;
+        if (score > best) {
+            best = score;
+            bi = i;
+        }
+    }
+    if (cam.target >= 0 && keep > .75f * best) bi = cam.target;
+    if (bi >= 0) {
+        bx = (bi % 15 - 7) / 7.5f;
+        by = (bi / 15 - 7) / 7.5f * .75f;
+    }
+    cam.target = bi;
+    for (int i = 0; i < 225; i++) cam.sum[i] = 0, cam.count[i] = 0;
+
+    float prev = cam.u;
+    cam.u += dt / 42.f; /* a journey: 42 s of the music's clock */
+    if (h->mode == 2 && cam.u > .2f && cam.u < .68f && peak < .12f) cam.u = .68f; /* flat: nothing more here */
+    if (prev < .68f && cam.u >= .68f) {
+        cam.peakx = cam.x;
+        cam.peaky = cam.y;
+    }
+    if (cam.u >= 1) {
+        cam.u = 0;
+        cam.journey++;
+        cam.target = -1;
+    }
+    if (prev < .08f && cam.u >= .08f) { /* the dive starts: where to */
+        cam.refined = 0;
+        if (h->mode == 1) {
+            cam.gx = h->hx;
+            cam.gy = h->hy;
+            cam.chord = music_chord();
+            cam_seek(world, h->hx, h->hy, h->hs * .9f, 128, world == 13 ? 28 : 56);
+        } else if (h->mode == 3) {
+            const float(*spots)[2] = world == 16 ? tricorn_spots : ship_spots;
+            cam.gx = spots[cam.journey % 5][0];
+            cam.gy = spots[cam.journey % 5][1];
+        }
+        cam.tx = cam.gx;
+        cam.ty = cam.gy;
+    }
+    /* deep enough: float precision */
+    float floor = maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f;
+    float maxd = minf(h->decades, fract_log2(h->hs / floor) * .30103f);
+    float d; /* the whole set, the dive, the hold deep, the way back out, the whole set */
+    if (cam.u < .08f)
+        d = 0;
+    else if (cam.u < .55f)
+        d = maxd * cam_ease((cam.u - .08f) / .47f);
+    else if (cam.u < .68f)
+        d = maxd;
+    else
+        d = maxd * (1 - cam_ease((cam.u - .68f) / .27f));
+    cam.depth = d;
+    cam.iter = (int)(26 * d);
+    if (h->rot > 0) cam.spin += (6.2831853f * music_chord() - cam.spin) * minf(1, dt * .8f); /* a chord turns the view */
+    cam.rot = h->rot > 0 ? h->rot * now + .9f * cam.journey + cam.spin : 0;
+    cam.cr = vc(cam.rot);
+    cam.sr = vs(cam.rot);
+    cam.punch += (vis_bass - cam.punch) * .5f;
+    float zoom = cam_exp2(-3.3219f * d);
+    cam.s = h->hs * zoom * (1 - .12f * cam.punch);
+    if (h->mode == 1 && cam.u < .55f && d > cam.refined + .45f) { /* deeper: find the edge again, closer */
+        cam.refined = d;
+        cam_seek(world, cam.tx, cam.ty, cam.s * .7f, 48, world == 13 ? 28 + cam.iter / 2 : 56 + cam.iter);
+    }
+    if (h->mode == 1 || h->mode == 3) {
+        /* the target pinned where it was on the whole set's view, drifting to the centre as the view closes in */
+        float k = minf(1, dt * 1.5f);
+        cam.tx += (cam.gx - cam.tx) * k;
+        cam.ty += (cam.gy - cam.ty) * k;
+        float pull = zoom * rootf(zoom);
+        cam.x = cam.tx + (h->hx - cam.tx) * pull;
+        cam.y = cam.ty + (h->hy - cam.ty) * pull;
+    } else if (cam.u < .08f || h->mode == 0) {
+        cam.x = h->hx;
+        cam.y = h->hy;
+    } else if (cam.u < .68f) { /* steer towards the detail, in screen terms; gently while the whole set shows */
+        float k = minf(1, dt * 1.1f) * (.25f + .75f * sat(d));
+        cam.x += (bx * cam.cr - by * cam.sr) * cam.s * k;
+        cam.y += (bx * cam.sr + by * cam.cr) * cam.s * k;
+    } else {
+        float k = cam_ease((cam.u - .68f) / .27f);
+        cam.x = cam.peakx + (h->hx - cam.peakx) * k;
+        cam.y = cam.peaky + (h->hy - cam.peaky) * k;
+    }
+#ifdef CAMDEBUG
+    fprintf(stderr, "cam t %.2f u %.3f d %.2f s %.2e x %.6f y %.6f\n", now, cam.u, d, cam.s, cam.x, cam.y);
+#endif
+}
+static void cam_map(int x, int y, float *wx, float *wy)
+{
+    float X = (x + .5f - 120) / 120, Y = (y + .5f - 110) / 120;
+    *wx = cam.x + cam.s * (X * cam.cr - Y * cam.sr);
+    *wy = cam.y + cam.s * (X * cam.sr + Y * cam.cr);
+}
+static float cam_calm(void) /* 1 showing the whole set, 0 on a dive: the set itself moves with the music only then */
+{
+    if (cam.world < 0 || cam_home[cam.world].decades <= 0) return 1;
+    return 1 - cam_ease((cam.u - .03f) / .05f) * (1 - cam_ease((cam.u - .93f) / .05f));
+}
+static void cam_measure(int x, int y, Ink a)
+{
+    if (y < 20 || y >= 200) return;
+    int i = (y - 20) / 12 * 15 + x / 16;
+    float l = (a.r + 2 * a.g + a.b) * (1 / 1020.f) * 10;
+    if (x > 0) {
+        cam.sum[i] += vf(l - cam.prevl) + vf(l - cam.prevrow[x]);
+        cam.count[i]++;
+    }
+    cam.prevl = l;
+    cam.prevrow[x] = l;
+}
 static Ink fract_palette(float u, int julia)
 {
     static const Ink j[8] = {{8, 9, 24},      {28, 25, 76},    {47, 65, 136}, {37, 151, 167},
                              {154, 223, 203}, {253, 224, 153}, {202, 82, 53}, {8, 9, 24}};
     static const Ink m[8] = {{10, 7, 24},    {57, 20, 77},    {131, 36, 101}, {212, 78, 62},
                              {255, 160, 63}, {255, 232, 169}, {42, 107, 125}, {10, 7, 24}};
-    float q = fract(u) * 7;
+    float q = fract(u + vis_pal) * 7;
     int k = (int)q;
     float a = q - k;
     a = a * a * (3 - 2 * a);
@@ -654,21 +951,19 @@ static Ink quadratic(int x, int y, float t, float e, float c, int julia)
 {
     float X = (x + .5f - 120) / 120, Y = (y + .5f - 120) / 120;
     float a, b, zx, zy;
-    int limit = julia ? 56 : 112;
+    int limit = (julia ? 56 : 80) + cam.iter;
+    (void)X;
+    (void)Y;
     if (julia) {
-        float rot = .13f * vs(t * .19f), s = 1.08f + .12f * vc(t * .17f);
-        zx = s * (X * vc(rot) - Y * vs(rot));
-        zy = s * (X * vs(rot) + Y * vc(rot));
-        a = -.79f + .012f * vs(t * .16f) + .018f * (c - .5f);
-        b = .155f + .012f * vc(t * .13f) + .012f * (e - .5f);
+        cam_map(x, y, &zx, &zy);
+        julia_c(t, e, c, &a, &b);
     } else {
-        float s = .0015f + .0013f * (.5f + .5f * vs(t * .12f));
-        float rot = .22f * vs(t * .09f);
-        a = -.745428f + s * (X * vc(rot) - Y * vs(rot)) + .00016f * vs(t * .16f);
-        b = .113009f + s * (X * vs(rot) + Y * vc(rot)) + .00012f * vc(t * .14f);
+        cam_map(x, y, &a, &b);
         zx = 0;
         zy = 0;
-        if ((a + .999f) * (a + .999f) + b * b < .0625f) return ink(7, 8, 19);
+        if ((a + 1) * (a + 1) + b * b < .0625f) return ink(7, 8, 19);
+        float q = (a - .25f) * (a - .25f) + b * b;
+        if (q * (q + (a - .25f)) < .25f * b * b) return ink(7, 8, 19);
     }
     float m = zx * zx + zy * zy, trap = 10;
     int n = 0;
@@ -787,7 +1082,7 @@ static Ink fire(float u)
 {
     static const Ink f[8] = {{6, 4, 10},     {48, 10, 30},   {130, 22, 30},  {214, 70, 22},
                              {250, 160, 40}, {255, 236, 160}, {120, 200, 220}, {6, 4, 10}};
-    float q = fract(u) * 7;
+    float q = fract(u + vis_pal) * 7;
     int k = (int)q;
     float a = q - k;
     return mix(f[k & 7], f[(k + 1) & 7], a * a * (3 - 2 * a));
@@ -796,20 +1091,19 @@ static Ink aurora(float u)
 {
     static const Ink f[8] = {{4, 10, 20},   {10, 60, 80},  {30, 150, 130}, {170, 240, 170},
                              {250, 250, 220}, {200, 120, 240}, {60, 30, 120}, {4, 10, 20}};
-    float q = fract(u) * 7;
+    float q = fract(u + vis_pal) * 7;
     int k = (int)q;
     float a = q - k;
     return mix(f[k & 7], f[(k + 1) & 7], a * a * (3 - 2 * a));
 }
+
 /* BURNING SHIP: the armada under the ship, the zoom breathing with the ensemble */
 static Ink burningship(int x, int y, float t, float e, float c)
 {
-    float k = music_cohere();
-    float s = .045f * (1 + .35f * vs(t * .07f)) * (1.25f - .4f * k);
-    float X = (x + .5f - 120) / 120, Y = (y + .5f - 120) / 120;
-    float a = -1.7616f + s * X + .002f * vs(t * .05f), b = -.0285f + s * Y;
+    float a, b;
+    cam_map(x, y, &a, &b);
     float zx = 0, zy = 0, m = 0;
-    int n = 0, limit = 72;
+    int n = 0, limit = 64 + cam.iter;
     for (; n < limit && m < 16; n++) {
         float ax = vf(zx), ay = vf(zy);
         float nx = ax * ax - ay * ay + a;
@@ -825,40 +1119,42 @@ static Ink burningship(int x, int y, float t, float e, float c)
 static Ink newton(int x, int y, float t, float e, float c)
 {
     float k = music_cohere();
-    float th = 6.2831853f * (music_chord() + .01f * t);
-    float zoom = 1.6f - .5f * k;
-    float X = (x + .5f - 120) / 120 * zoom, Y = (y + .5f - 120) / 120 * zoom;
-    float zx = X * vc(th) - Y * vs(th), zy = X * vs(th) + Y * vc(th);
-    float relax = 1 + .85f * (1 - k) * (.6f + .4f * vs(t * .11f));
-    int n = 0;
-    for (; n < 28; n++) {
+    float zx, zy;
+    cam_map(x, y, &zx, &zy);
+    float relax = newton_relax(t);
+    int n = 0, limit = 28 + cam.iter / 2;
+    for (; n < limit; n++) {
         float x2 = zx * zx - zy * zy, y2 = 2 * zx * zy;  /* z^2 */
         float x3 = x2 * zx - y2 * zy, y3 = x2 * zy + y2 * zx;  /* z^3 */
         float nx = x3 - 1, ny = y3;
         float dx = 3 * x2, dy = 3 * y2, dd = dx * dx + dy * dy + 1e-9f;
         float qx = (nx * dx + ny * dy) / dd, qy = (ny * dx - nx * dy) / dd;
+        if (nx * nx + ny * ny < 1e-5f) break;
+        if (zx * zx + zy * zy > 1e8f) { /* far out (from near the pole): Newton's step is z * 2/3 there */
+            zx *= .6667f;
+            zy *= .6667f;
+            continue;
+        }
         zx -= relax * qx;
         zy -= relax * qy;
-        if (nx * nx + ny * ny < 1e-5f) break;
-        if (zx * zx + zy * zy > 1e6f) break;
     }
     float ang = anglef(zy, zx);              /* which root: the three thirds of the circle */
     int root = ang > 1.0472f ? 1 : ang < -1.0472f ? 2 : 0;
     static const Ink col[3][2] = {{{30, 40, 110}, {120, 210, 255}},
                                   {{90, 20, 60}, {255, 140, 120}},
                                   {{20, 70, 50}, {190, 255, 170}}};
-    float shade = sat(1 - n / 28.f);
+    float shade = sat(1 - n / (float)limit);
     Ink base = mix(col[root][0], col[root][1], shade * shade);
     return mix(base, ink(255, 240, 210), sat((.18f - shade) * 3) * .4f * (1 - k) + .05f * c * e);
 }
 /* PHOENIX: z' = z^2 + c + p z_prev, p breathing with the ensemble */
 static Ink phoenix(int x, int y, float t, float e, float c)
 {
-    float k = music_cohere();
-    float X = (x + .5f - 120) / 100, Y = (y + .5f - 120) / 100;
+    float X, Y, ca, p;
+    cam_map(x, y, &X, &Y);
+    phoenix_p(t, &ca, &p);
     float zx = Y, zy = X, px = 0, py = 0, m = 0;
-    float ca = .5667f + .02f * vs(t * .09f), p = -.5f + .07f * (1 - k) * vc(t * .13f);
-    int n = 0, limit = 64;
+    int n = 0, limit = 64 + cam.iter;
     for (; n < limit && m < 16; n++) {
         float nx = zx * zx - zy * zy + ca + p * px;
         float ny = 2 * zx * zy + p * py;
@@ -877,19 +1173,18 @@ static Ink lyapunov(int x, int y, float t, float e, float c)
 {
     static const uint8_t SEQ[7] = {0x2a, 0x0f, 0x36, 0x19, 0x0d, 0x33, 0x2d}; /* six-step patterns of A and B */
     int bits = SEQ[bound(cfg[CHORD], 0, 6)];
-    float k = music_cohere();
-    float span = 1.f - .25f * k;
-    float a = 3.0f + .95f * span * (x + .5f) / 240 + .03f * vs(t * .05f);
-    float b = 2.55f + span * (239.5f - y) / 240 + .03f * vc(t * .04f);
-    a = minf(a, 3.99f);
-    b = minf(b, 3.99f);
+    float a, b;
+    cam_map(x, 220 - y, &a, &b);
+    a = clampf(a, 2.f, 3.99f);
+    b = clampf(b, 2.f, 3.99f);
     float v = .5f, sum = 0;
-    for (int i = 0; i < 52; i++) {
+    int steps = 52 + cam.iter;
+    for (int i = 0; i < steps; i++) {
         float r = (bits >> (i % 6)) & 1 ? a : b;
         v = clampf(r * v * (1 - v), 1e-6f, 1 - 1e-6f);
         if (i >= 12) sum += fract_log2(vf(r * (1 - 2 * v)) + 1e-6f);
     }
-    float lam = sum / 40;
+    float lam = sum / (steps - 12);
     if (lam < 0) {
         float s = rootf(sat(-lam * .5f));
         Ink band = fire(.32f + .35f * s + .1f * c);       /* contours of equal stability */
@@ -900,12 +1195,10 @@ static Ink lyapunov(int x, int y, float t, float e, float c)
 /* TRICORN: the mandelbrot's mirror (z conjugated), turning slowly */
 static Ink tricorn(int x, int y, float t, float e, float c)
 {
-    float k = music_cohere();
-    float rot = t * .02f + 6.2831853f * music_chord() * .15f, s = 1.9f - .3f * k;
-    float X = (x + .5f - 120) / 120 * s, Y = (y + .5f - 120) / 120 * s;
-    float a = X * vc(rot) - Y * vs(rot) - .25f, b = X * vs(rot) + Y * vc(rot);
+    float a, b;
+    cam_map(x, y, &a, &b);
     float zx = 0, zy = 0, m = 0;
-    int n = 0, limit = 56;
+    int n = 0, limit = 56 + cam.iter;
     for (; n < limit && m < 16; n++) {
         float nx = zx * zx - zy * zy + a;
         zy = -2 * zx * zy + b;
@@ -920,12 +1213,12 @@ static Ink tricorn(int x, int y, float t, float e, float c)
 static Ink kaleido(int x, int y, float t, float e, float c)
 {
     float k = music_cohere();
-    float th = t * .012f, z = .5f + .06f * vs(t * .05f);
-    float X = (x + .5f - 120) / 120, Y = (y + .5f - 120) / 120;
-    float px = (X * vc(th) - Y * vs(th)) * z, py = (X * vs(th) + Y * vc(th)) * z;
-    float cx = .9f + .07f * vs(t * .07f) + .12f * (1 - k), cy = .6f + .06f * vc(t * .05f) - .2f * music_chord();
+    float px, py, calm = cam_calm();
+    cam_map(x, y, &px, &py);
+    float cx = .9f + calm * (.07f * vs(t * .07f) + .12f * (1 - k)), cy = .6f + calm * .06f * vc(t * .05f) - .2f * music_chord();
     float trap = 9, acc = 0;
-    for (int i = 0; i < 6; i++) {
+    int its = 6 + cam.iter / 12;
+    for (int i = 0; i < its; i++) {
         float d = px * px + py * py + 1e-4f;
         px = vf(px) / d - cx;
         py = vf(py) / d - cy;
@@ -933,7 +1226,7 @@ static Ink kaleido(int x, int y, float t, float e, float c)
         trap = minf(trap, r);
         acc += 1 / (1 + r * (1.5f + 1.5f * r)); /* ~exp(-1.5 r) */
     }
-    float v = sat(acc * .37f);
+    float v = sat(acc * 2.2f / its);
     float glow = sat(1 - rootf(trap) * 1.5f);
     Ink col = aurora(.15f + .55f * v + .25f * c + .2f * music_chord());
     return mix(light(col, .15f + .85f * v * v), ink(255, 240, 200), glow * glow * .5f);
@@ -952,7 +1245,8 @@ static int clifford_fill(const float *p, float t, float k, int count)
         x = nx;
         y = ny;
         if (i < 16) continue;
-        int px = (int)(120 + x * 44), py = (int)(120 + y * 44);
+        float X = (x - cam.x) / cam.s, Y = (y - cam.y) / cam.s;
+        int px = (int)(120 + 120 * X), py = (int)(110 + 120 * Y);
         fresh += ifsget(px, py) == 0;
         ifsput(px, py);
     }
@@ -963,7 +1257,7 @@ static void cliffordprep(float t, float e, float c)
     static const float P[4][4] = {{1.7f, 1.7f, .6f, 1.2f}, {1.5f, -1.8f, 1.6f, .9f},
                                   {-1.4f, 1.6f, 1.0f, .7f}, {1.6f, -.6f, -1.2f, 1.6f}};
     float k = music_cohere();
-    int count = 36000 + (int)(e * 20000);
+    int count = (int)((36000 + e * 20000) * (1 + 1.2f * cam.depth));
     if (clifford_fill(P[bound(cfg[CHORD], 0, 6) % 4], t, k, count) < 2500) clifford_fill(P[0], t, k, count);
 }
 static Ink cliffordpixel(int x, int y, float c)
@@ -972,20 +1266,18 @@ static Ink cliffordpixel(int x, int y, float c)
     int b = ifsget(x - 1, y) + ifsget(x + 1, y) + ifsget(x, y - 1) + ifsget(x, y + 1);
     float d = sat(a * .34f + b * .08f);
     Ink col = aurora(.40f + .30f * d + .2f * c + .25f * music_chord());
-    return mix(ink(3, 5, 12), light(col, 1.25f), sat(d * 1.3f));
+    return mix(ink(3, 5, 12), col, sat(d * 1.3f));
 }
 /* CHORD JULIA: the Julia set whose constant the voices push: as they stray from their chord tones it wanders, as they
  * meet it settles on the chord's own shape */
-static float julia_dev;
 static Ink chordjulia(int x, int y, float t, float e, float c)
 {
-    float k = music_cohere();
-    float th = 6.2831853f * music_chord() + 1.2f * julia_dev + .02f * vs(t * .05f);
-    float r = .7885f + .015f * (1 - k) * vs(t * .21f);
-    float a = r * vc(th), b = r * vs(th);
-    float X = (x + .5f - 120) / 100, Y = (y + .5f - 120) / 100;
-    float zx = X, zy = Y, m = zx * zx + zy * zy, trap = 9;
-    int n = 0, limit = 60;
+    float a, b;
+    chord_c(t, &a, &b);
+    float zx, zy;
+    cam_map(x, y, &zx, &zy);
+    float m = zx * zx + zy * zy, trap = 9;
+    int n = 0, limit = 60 + cam.iter;
     for (; n < limit && m < 16; n++) {
         float nx = zx * zx - zy * zy + a;
         zy = 2 * zx * zy + b;
@@ -1006,7 +1298,8 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     energy = bound(energy, 0, 100);
     color = bound(color, 0, 100);
     int ti = tick & 65535;
-    float t = ti * .0375f, e = energy * .01f, c = color * .01f;
+    if (cachew != world || cachet != ti) cam_frame(world); /* a new frame: the camera moves on */
+    float t = cam.t, e = energy * .01f, c = color * .01f;
     if (cachew != world || cachet != ti || cachee != energy || cachec != color) {
         cachew = world;
         cachet = ti;
@@ -1052,6 +1345,8 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 19: a = chordjulia(x, y, t, e, c); break;
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
+            if (cam.depth > 0 || cam_home[world].decades > 0) cam_measure(x, y, a);
+            a = light(a, .88f + .18f * vis_level + .14f * vis_hit + .16f * vis_bloom);
             row[x] = pack(a);
         }
     for (int x = 0; x < 240; x++) {

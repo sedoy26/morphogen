@@ -284,8 +284,9 @@ static void midi_test(void)
 static void scene_data_test(void)
 {
     morph_init(RATE);
-    int n = 32 + 4 * 25 + 128;
-    static int a[8][32 + 4 * 25 + 128];
+    enum { LP = 31, FIELDS = 32 + 4 * LP + 128 + 8 }; /* globals, 4 layers, patterns, the scene's hall and echo */
+    int n = FIELDS;
+    static int a[8][FIELDS];
     for (int s = 0; s < 8; s++)
         for (int f = 0; f < n; f++) a[s][f] = morph_scene_get(s, f);
     morph_init(RATE);
@@ -298,8 +299,16 @@ static void scene_data_test(void)
     morph_scene_set(2, 32 + 0, 99);  /* MACHINE out of range */
     morph_scene_set(2, 16, 99);      /* composition out of range */
     morph_scene_set(2, 32 + 5, -40); /* LENGTH */
-    CHECK(morph_scene_get(2, 32) == 7 && morph_scene_get(2, 16) == 4 && morph_scene_get(2, 37) == 1,
+    morph_scene_set(2, 32 + 29, 9);                 /* OCTAVE: 0 .. 4 */
+    morph_scene_set(2, 32 + 4 * LP + 128 + 3, 50);  /* echo TIME: 0 .. 4 */
+    morph_scene_set(2, 32 + 4 * LP + 128 + 4, 300); /* echo FEEDBACK: 0 .. 95 */
+    CHECK(morph_scene_get(2, 32) == 7 && morph_scene_get(2, 16) == 4 && morph_scene_get(2, 37) == 1 &&
+              morph_scene_get(2, 32 + 29) == 4 && morph_scene_get(2, 32 + 4 * LP + 128 + 3) == 4 &&
+              morph_scene_get(2, 32 + 4 * LP + 128 + 4) == 95,
           "scene data clamped");
+    CHECK(morph_scene_get(0, 32 + 4 * LP + 128 + 0) > 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 7) == 0 &&
+              morph_scene_get(0, 32 + 4 * LP + 128 + 8) == 0,
+          "scene hall data present, bounded");
     printf("scenes: data round trip and clamping\n");
 }
 
