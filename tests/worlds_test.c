@@ -1,0 +1,177 @@
+/* tests/worlds_test.c: the procedural worlds (21 ..), through morph_row as the screen draws them. It includes core.c
+ * itself. For each world:
+ *   - moving: while the music plays, no 2 s without the picture changing;
+ *   - it hears the music: playing changes it more than silence;
+ *   - never blank: every picture has light and shade;
+ *   - the same notes twice, the same pictures;
+ *   - cost (`worlds_test cost`, built -O2): a picture costs no more than the costliest world before them (the dives
+ *     apart). */
+#include "../app/core.c"
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+static int fails;
+static uint16_t fb[2][180][240];
+static int tick;
+static void check(const char *what, int ok, float v)
+{
+    printf("%-64s %10.4g  %s\n", what, v, ok ? "ok" : "FAIL");
+    fails += !ok;
+}
+static void blocks(void)
+{
+    for (int k = 0; k < 17; k++) morph_block(256); /* ~0.1 s */
+}
+static void draw(int world, int slot)
+{
+    tick++;
+    for (int y = 20; y < 200; y++) {
+        const uint16_t *r = morph_row(y, world, tick, 60, 50, -1, 0);
+        memcpy(fb[slot][y - 20], r, sizeof fb[0][0]);
+    }
+}
+static float change(void)
+{
+    float s = 0;
+    for (int y = 0; y < 180; y++)
+        for (int x = 0; x < 240; x++) {
+            int a = fb[0][y][x] >> 5 & 63, b = fb[1][y][x] >> 5 & 63;
+            s += a > b ? a - b : b - a;
+        }
+    return s / (180.f * 240);
+}
+static float spread(int slot) /* the brightness's standard deviation (0 .. 63) */
+{
+    double s = 0, q = 0;
+    for (int y = 0; y < 180; y++)
+        for (int x = 0; x < 240; x++) {
+            uint16_t v = fb[slot][y][x];
+            float g = .3f * 2 * (v >> 11) + .59f * (v >> 5 & 63) + .11f * 2 * (v & 31);
+            s += g;
+            q += g * g;
+        }
+    double m = s / (180 * 240);
+    return (float)__builtin_sqrt(q / (180 * 240) - m * m);
+}
+static uint32_t sum(int slot)
+{
+    uint32_t h = 2166136261u;
+    for (int y = 0; y < 180; y++)
+        for (int x = 0; x < 240; x++) h = (h ^ fb[slot][y][x]) * 16777619u;
+    return h;
+}
+static void fresh(int scene, int playing)
+{
+    morph_init(44100);
+    morph_scene(scene, 0);
+    if (morph_get(19)) morph_set(62, 0);
+    if (playing) morph_set(62, 0); /* (the transport on) */
+    cachew = -1; /* (the world entered anew) */
+    vis_samples = 0;
+    tick = 1000;
+}
+/* a player noodling, as tests/deep_test.c's */
+static void noodle(uint32_t *seed, int fr, int *k, int *next, int *off)
+{
+    if (fr == *next) {
+        *seed = *seed * 1103515245u + 12345u;
+        int r = (*seed >> 16) % 100, d = r < 40 ? 2 : r < 70 ? -2 : r < 80 ? 5 : r < 90 ? -5 : r < 95 ? 12 : -12;
+        *k += d;
+        if (*k < 48) *k += 12;
+        if (*k > 84) *k -= 12;
+        morph_local(*k, 100);
+        *off = fr + 3;
+        *next = fr + 4 + (int)((*seed >> 8) % 12);
+    }
+    if (fr == *off) morph_local(*k, 0);
+}
+/* a run: n frames of 0.1 s, the changes between pictures; the blankest picture's spread; the last picture's hash */
+static void run(int world, int scene, int playing, int n, float *c, float *flat, uint32_t *hash)
+{
+    fresh(scene, playing);
+    int k = 64, next = 3, off = -1;
+    uint32_t seed = 11 + world;
+    *flat = 99;
+    for (int fr = 0; fr < n; fr++) {
+        if (playing) noodle(&seed, fr, &k, &next, &off);
+        blocks();
+        draw(world, fr & 1);
+        c[fr] = fr ? change() : 0;
+        float sp = spread(fr & 1);
+        if (fr > 2 && sp < *flat) *flat = sp;
+    }
+    *hash = sum((n - 1) & 1);
+}
+static const char *const NAME[32] = {[21] = "PHYSARUM", [22] = "CYCLIC CA", [23] = "GYROID", [24] = "SUPERSHAPES",
+                                     [25] = "TRUCHET", [26] = "MOIRE", [27] = "FEEDBACK"};
+static void world_checks(int w)
+{
+    char what[96];
+    static float c[200], q[200];
+    float flat, flat2;
+    uint32_t h, h2;
+    run(w, w % 8, 1, 60, c, &flat, &h);
+    float still = 99, play = 0;
+    for (int f = 10; f + 20 <= 60; f++) {
+        float m = 0;
+        for (int i = f; i < f + 20; i++) m += c[i];
+        still = minf(still, m / 20);
+    }
+    for (int f = 10; f < 60; f++) play += c[f] / 50;
+    snprintf(what, sizeof what, "%s: moving while playing (the stillest 2 s, mean change)", NAME[w]);
+    check(what, still >= .5f, still);
+    snprintf(what, sizeof what, "%s: never blank (the flattest picture's spread)", NAME[w]);
+    check(what, flat > 3, flat);
+    run(w, w % 8, 0, 60, q, &flat2, &h2);
+    float quiet = 0;
+    for (int f = 10; f < 60; f++) quiet += q[f] / 50;
+    snprintf(what, sizeof what, "%s: playing moves it more than silence (ratio)", NAME[w]);
+    check(what, play >= 1.3f * quiet, play / maxf(quiet, 1e-3f));
+    snprintf(what, sizeof what, "%s: ... and in silence, never blank", NAME[w]);
+    check(what, flat2 > 3, flat2);
+    run(w, w % 8, 1, 60, c, &flat, &h2);
+    snprintf(what, sizeof what, "%s: the same notes twice, the same pictures", NAME[w]);
+    check(what, h == h2, (float)(h == h2));
+    snprintf(what, sizeof what, "%s: a world of its own (below WORLD_N, %d)", NAME[w], WORLD_N);
+    check(what, w < WORLD_N, (float)w);
+}
+static double picture_ms(int w)
+{
+    fresh(w % 8, 1);
+    for (int fr = 0; fr < 5; fr++) blocks(), draw(w, fr & 1);
+    double t = 0;
+    for (int fr = 0; fr < 30; fr++) {
+        blocks();
+        struct timespec a, b;
+        clock_gettime(CLOCK_MONOTONIC, &a);
+        draw(w, fr & 1);
+        clock_gettime(CLOCK_MONOTONIC, &b);
+        t += (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
+    }
+    return t / 30;
+}
+#ifndef WORLDS_LAST
+#define WORLDS_LAST 23
+#endif
+int main(int argc, char **argv)
+{
+    if (argc > 1 && !strcmp(argv[1], "cost")) {
+        double most = 0;
+        int mw = 0;
+        for (int w = 0; w <= 20; w++) {
+            if (w == 9 || w == 20) continue;
+            double m = picture_ms(w);
+            if (m > most) most = m, mw = w;
+        }
+        printf("the costliest world before: %d, %.2f ms a picture\n", mw, most);
+        for (int w = 21; w <= WORLDS_LAST; w++) {
+            double m = picture_ms(w);
+            char what[96];
+            snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[w], most * 1.05);
+            check(what, m <= most * 1.05, (float)m);
+        }
+    } else
+        for (int w = 21; w <= WORLDS_LAST; w++) world_checks(w);
+    printf(fails ? "worlds: %d FAILED\n" : "worlds: all ok\n", fails);
+    return fails != 0;
+}

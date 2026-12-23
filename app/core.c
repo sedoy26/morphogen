@@ -145,6 +145,8 @@ static float vis_bend[4];
  * the ensemble's sounding weight */
 static float vis_activity, vis_tension, vis_keyage = 99, vis_pcw[12], vis_ensw;
 static int vis_keydeg, vis_keys;
+static int vis_nnote, vis_lastn; /* the procedural worlds (worlds.inc): notes played, the last one's pitch */
+static float vis_lastv;          /* (and its velocity, 0 .. 1) */
 static int vis_lead[5] = {-1, -1, -1, -1, -1}; /* the last note of each line: the layers, and the keys played */
 static void convergence_reset(void);
 static void harmony_reset(void);
@@ -315,6 +317,9 @@ static void note(int n, int l, int vel, int dur, int manual)
     float hv = vel / 127.f;
     vis_notes++;
     vis_pcw[n % 12] += hv;
+    vis_nnote++;
+    vis_lastn = n;
+    vis_lastv = hv;
     if (manual) {
         vis_keydeg = ((n - cfg[ROOT]) % 12 + 12) % 12;
         vis_keyage = 0;
@@ -438,6 +443,8 @@ void morph_init(int rate)
     vis_activity = vis_tension = vis_ensw = 0;
     vis_keyage = 99;
     vis_keydeg = vis_keys = 0;
+    vis_nnote = vis_lastn = 0;
+    vis_lastv = 0;
     for (int k = 0; k < 12; k++) vis_pcw[k] = 0;
     vis_manualage = 99;
     for (int i = 0; i < 5; i++) {

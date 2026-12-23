@@ -31,6 +31,14 @@ echo "== the deep zooms (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/deep_test.c -o "$OUT/deep_test" -lm
 "$OUT/deep_test" | tee "$OUT/deep.log" | tail -1
 grep -q "deep: all ok" "$OUT/deep.log" || { cat "$OUT/deep.log"; fail deep; }
+
+echo "== the procedural worlds (ASan, UBSan; then their cost, -O2)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/worlds_test.c -o "$OUT/worlds_test" -lm
+"$OUT/worlds_test" | tee "$OUT/worlds.log" | tail -1
+grep -q "worlds: all ok" "$OUT/worlds.log" || { cat "$OUT/worlds.log"; fail worlds; }
+cc -O2 -ffp-contract=off tests/worlds_test.c -o "$OUT/worlds_cost" -lm
+"$OUT/worlds_cost" cost | tee "$OUT/worlds-cost.log" | tail -1
+grep -q "worlds: all ok" "$OUT/worlds-cost.log" || { cat "$OUT/worlds-cost.log"; fail "worlds cost"; }
 echo "== the ensemble's sound (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sound_test.c \
    -o "$OUT/sound_test" -lm

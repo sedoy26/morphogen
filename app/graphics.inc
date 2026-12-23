@@ -139,6 +139,18 @@ static union {
         uint8_t shown[14400], next[14400]; /* CLIFFORD: the picture's map, and the next one, built row by row */
     } clifford;
     uint16_t deepmu[180][240]; /* MANDELBROT, MULTIBROT: the picture's smooth counts (deep.inc) */
+    struct {
+        float ax[2400], ay[2400], ah[2400];
+        uint8_t trail[90][120];
+    } physarum; /* (worlds.inc) */
+    struct {
+        uint8_t s[90][120];
+        int n;
+        uint16_t ink[8];
+    } cyclic;
+    struct {
+        uint8_t v[90][120], h[90][120];
+    } gyroid;
 } scratch MORPH_POOL;
 #define segs scratch.segments
 #define quads scratch.polygons
@@ -1437,6 +1449,7 @@ static Ink fract_palette(float u, int julia)
     return mix(p[k], p[k + 1], a);
 }
 #include "deep.inc"
+#include "worlds.inc"
 /* the endless Julia sets, through the navigator: each count its level's constant; the colours from the count plus
  * the level, which a move leaves unchanged; inside, the orbit's closest pass (a trap) draws the shapes in the dark */
 static Ink navjulia(int x, int y, float t, float e, float c, int style)
@@ -1798,17 +1811,19 @@ static Ink cliffordpixel(int x, int y, float c)
 }
 /* CHORD JULIA: the Julia set whose constant the voices push: as they stray from their chord tones it wanders, as they
  * meet it settles on the chord's own shape */
+#define WORLD_N 24 /* the visual worlds (app.c's NWORLDS the same) */
 static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
     y = bound(y, 0, 239);
-    world = bound(world, 0, 20);
+    world = bound(world, 0, WORLD_N - 1);
     energy = bound(energy, 0, 100);
     color = bound(color, 0, 100);
     int ti = tick & 65535;
     if (cachew != world) { /* another world had the shared pool: what the dives and CLIFFORD kept there is gone */
         deep.init = 0;
         cl.tick = -1;
+        wl.world = -1;
     }
     if (cachew != world || cachet != ti) cam_frame(world); /* a new frame: the camera moves on */
     float t = cam.t, e = energy * .01f, c = color * .01f;
@@ -1825,6 +1840,9 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
         if (world == 10) ifsprep(t, e, c);
         if (world == 11) branchprep(t, e, c);
         if (world == 18) cliffordprep(t, e, c);
+        if (world == 21) physarum_prep(world, e, c);
+        if (world == 22) cyclic_prep(world, e, c);
+        if (world == 23) gyroid_prep(world, e, c);
         if (world == 19) { /* the voices' mean stray from their chord tones, signed */
             float dev = 0;
             for (int j = 0; j < EN_N; j++) dev += clampf(cv[j].pitch - cv[j].target, -6, 6);
@@ -1860,6 +1878,9 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
                 a = cliffordpixel(x, y, c);
                 break;
             case 19: a = navjulia(x, y, t, e, c, 2); break;
+            case 21: a = physarum_px(x, y, c); break;
+            case 22: a = cyclic_px(x, y, c); break;
+            case 23: a = gyroid_px(x, y, c); break;
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
             if (cam.depth > 0 || cam_home[world].decades > 0) cam_measure(x, y, a);
