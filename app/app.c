@@ -316,7 +316,7 @@ static const char *const SHAPES[4] = {"SINE", "SQUARE", "TRI", "RANDOM"};
 static const char *const TARGETS[4] = {"INDEX", "PITCH", "AMP", "PAN"};
 
 static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE", "PLOTTER", "MATTER",
-                                            "SIGNAL",     "PLASMA",   "RECURSION", "JULIA",   "MANDELBROT",
+                                            "SIGNAL",     "PLASMA",   "RECURSION", "JULIA",   "JULIA GARDEN",
                                             "IFS",        "BRANCH",   "BURNING SHIP", "NEWTON", "PHOENIX",
                                             "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA"};
 static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};

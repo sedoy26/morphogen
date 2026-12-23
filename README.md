@@ -21,38 +21,49 @@ Holding a key pulls the voices together onto the chord it plays; letting go lets
 
 | # | Scene | Key | Harmony | Ensemble | Tuning | Visual world |
 |---|---|---|---|---|---|---|
-| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | MANDELBROT |
+| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | JULIA GARDEN |
 | 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | NEWTON |
 | 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | JULIA |
 | 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | CHORD JULIA |
-| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | MANDELBROT |
+| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | JULIA GARDEN |
 | 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | CHORD JULIA |
 | 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | NEWTON |
-| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
+| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | JULIA GARDEN |
 
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
 
-Twenty visual worlds (HOME + ALGO). JULIA, CHORD JULIA, MANDELBROT and NEWTON zoom endlessly: a Julia set is
-self-similar at each of its repelling periodic points (zoomed by the cycle's multiplier and turned by its angle, it is
-the same picture again), so the camera zooms within one such band and wraps, seamlessly, for ever; pixels near the
-point jump through the linear region straight to where they escape, so the cost is the same at any depth. MANDELBROT
-does it at Misiurewicz points (checked offline in float32: the same escape counts, shifted by the period), NEWTON at
-its pole. The sets are made from the music as they are drawn: JULIA's constant follows the voices' strays from their
-chord tones, CHORD JULIA's sits at the chord's angle on the main cardioid's edge and leaves it as the voices scatter,
-NEWTON relaxes as they scatter; the periodic point is tracked as the set changes.
+Twenty visual worlds (HOME + ALGO). JULIA, JULIA GARDEN, CHORD JULIA and NEWTON are navigated, endlessly. A Julia
+set is completely invariant: its map takes it onto itself, conformally, so the view at a point of it is, to a pixel,
+the view at the point's image, wider by the map's derivative and turned by its angle, every escape count one lower.
+The camera zooms freely; when it gets too close for float precision it moves itself on by a map (too far out: back,
+through a preimage the music picks), the colours shifted by the counts. It never ends, and the point it looks at can
+go anywhere on the set.
 
-The notes steer the zoom's speed. The zoom keeps going at its speed; each note changes it by its step from the
-last note: up, faster in; down, slower, then out; the bigger the leap, the bigger the change (a 2nd 0.08 decades a
-second, a 5th 0.3, an octave 0.8). Holding or letting go of a key changes nothing. About 3 s without a note, the
-speed eases to a stop: with nothing played there is no zoom, only a slow drift of the view. The notes you play (keys, MIDI) lead; after 4 s without them, the generated lines do, each step measured within its
-own line (never the bass or the ensemble's drones), and a chord counts by its first note. Every scene opens on an
-endless world (MANDELBROT on a different point per scene); their loops are seamless both ways, checked frame by frame
-(geometry and colour: the colour periods divide the offset's 2520). The engine integrates the
-zoom at audio rate, so a slow frame never loses any of it (`tests/zoom_test.c` checks the rules). The endless worlds
-wrap both ways; the other fractals dive into their known detail as you climb and come back out, past the whole set
-into the dark, as you fall.
+The notes steer it. Their step sets the zoom's speed: each note changes it by its step from the last (up, faster in;
+down, slower, then out; a 2nd 0.08 decades a second, a 5th 0.3, an octave 0.8), and it keeps that speed between
+notes. Their place on the keys points the way the view travels: low keys left, high keys right, up the screen as the
+tune rises, down as it falls. The view is held on the set's edge (from outside by the distance estimate, inside and
+in Newton's basins by the nearest edge point found on growing rings) and drawn to where the picture is busiest: it
+travels along the edge, never off it, and zooms in only while it is on it; lost, it backs out until the edge is in
+view. About 3 s without a note, the zoom and the travel ease to a stop. Holding or letting go of a key changes
+nothing on the screen (notes flash at their onset only). The notes you play (keys, MIDI) lead; after 4 s without them,
+the generated lines do, each step measured within its own line, a chord by its first note.
+
+The branches move by themselves. At the step where the view, carried along its point's orbit, has grown to the whole
+set's size, each part of it is pushed by the region of the plane it passes through: four regions, each bent by two
+of the ensemble's voices (their stray from their chord tones) and by the notes played (each note its pitch's region,
+up or down with its step, relaxing over ~5 s). The branches that pass there bend with them, the others keep still.
+
+The sets: JULIA's constant follows the voices' strays and the chord; JULIA GARDEN is a different connected Julia set
+per scene, nudged by the chord; CHORD JULIA sits in the chord's bulb of the Mandelbrot set (found by Newton's method:
+I a 1/3 bulb, three spiral arms; ii 2/5, five; iii 1/4; ...), the voices moving it about inside; NEWTON relaxes as
+the voices scatter. The set moves more slowly the closer the view (a little of the set is a lot of the view).
+`tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the navigation in every endless world: hardly a
+frame of plain background, no frame jumping, the travel the way the notes point, a release changing nothing, the
+zoom and travel stopping in silence. The other fractals dive into their known detail as you climb and come back
+out, past the whole set into the dark, as you fall.
 
 ## Controls
 

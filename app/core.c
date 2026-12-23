@@ -126,7 +126,12 @@ static int vis_lastchord;
  * bigger the leap, the faster); held a moment, then dying away: with nothing played, no zoom. The notes played (keys,
  * MIDI) lead; after 4 s without, the generated lines (not the bass, not the ensemble) */
 static float vis_zoompos; /* decades zoomed so far, integrated at audio rate, wrapping at 100 */
-static float vis_zoomv, vis_zoomto, vis_zoomhold, vis_manualage = 99, vis_leadage[5];
+static float vis_zoomv, vis_zoomto, vis_zoomhold = 99, vis_manualage = 99, vis_leadage[5];
+/* the way the camera goes: the last note's place on the keys (-1 low .. 1 high), and whether the tune rose (1) or
+ * fell (-1) to it */
+static float vis_navp, vis_navup = 1;
+/* the notes' bend of the fractal's branches: four regions, a note its pitch's (n mod 4), up or down with its step */
+static float vis_bend[4];
 static int vis_lead[5] = {-1, -1, -1, -1, -1}; /* the last note of each line: the layers, and the keys played */
 static void convergence_reset(void);
 static void harmony_reset(void);
@@ -306,8 +311,11 @@ static void note(int n, int l, int vel, int dur, int manual)
                 float d = (float)(n - vis_lead[ln]), a = d < 0 ? -d : d;
                 float v = .035f * a * (1 + .08f * a); /* a 2nd +-.08 decades a second, a 5th +-.3, an octave +-.8 */
                 vis_zoomto = clampf(vis_zoomto + (d < 0 ? -v : v), -1.5f, 1.5f);
-                vis_zoomhold = 0;
+                if (d != 0) vis_navup = d < 0 ? -1 : 1;
             }
+            vis_zoomhold = 0;
+            vis_navp = clampf((n - 66) / 18.f, -1, 1); /* the keys' three octaves from 48: low left, high right */
+            vis_bend[n & 3] = clampf(vis_bend[n & 3] + .45f * vis_navup, -1, 1);
             vis_lead[ln] = n;
             vis_leadage[ln] = 0;
         }
@@ -402,7 +410,10 @@ void morph_init(int rate)
     vis_drift = vis_rate = vis_stray = vis_motion = 0;
     vis_kick = vis_nudge = vis_chordkick = 0;
     vis_lastchord = -1;
-    vis_zoomv = vis_zoomto = vis_zoomhold = vis_zoompos = 0;
+    vis_zoomv = vis_zoomto = vis_zoompos = vis_navp = 0;
+    vis_zoomhold = 99;
+    vis_navup = 1;
+    for (int k = 0; k < 4; k++) vis_bend[k] = 0;
     vis_manualage = 99;
     for (int i = 0; i < 5; i++) {
         vis_lead[i] = -1;
@@ -1430,6 +1441,7 @@ void morph_render(float *out, int frames)
         vis_manualage = minf(vis_manualage + dt, 99);
         for (int i = 0; i < 5; i++) vis_leadage[i] = minf(vis_leadage[i] + dt, 99);
         vis_zoomhold += dt;
+        for (int k = 0; k < 4; k++) vis_bend[k] *= 1 - clampf(dt / 5.f, 0, 1);
         /* the speed holds while notes come (keys held or let go: the same); ~3 s without one, it eases to a stop */
         if (vis_zoomhold > 3.f) vis_zoomto *= 1 - clampf(dt / 2.5f, 0, 1);
         vis_zoomto *= 1 - clampf(dt / 8.f, 0, 1); /* and leaks a little: the speed follows the recent melody */
