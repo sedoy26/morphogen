@@ -154,6 +154,32 @@ static double picture_ms(int w)
 #ifndef WORLDS_LAST
 #define WORLDS_LAST 27
 #endif
+/* PHYSARUM in its own scene (CELL GARDEN, as it plays by default) a minute on: still a network, not every agent
+ * herded into one lane (the light's share in its brightest 30-row band) */
+static void physarum_spread(void)
+{
+    morph_init(44100);
+    morph_scene(2, 0);
+    if (!morph_get(RUN)) morph_set(62, 0);
+    cachew = -1;
+    tick = 1000;
+    float worst = 0;
+    for (int t = 1; t <= 600; t++) {
+        blocks();
+        draw(21, 0);
+        if (t < 300 || t % 50) continue;
+        double row[180] = {0}, all = 0;
+        for (int y = 0; y < 180; y++)
+            for (int x = 0; x < 240; x++) row[y] += fb[0][y][x] >> 5 & 63;
+        for (int y = 0; y < 180; y++) all += row[y];
+        for (int y = 0; y + 30 <= 180; y++) {
+            double band = 0;
+            for (int k = 0; k < 30; k++) band += row[y + k];
+            if (band / (all + 1) > worst) worst = (float)(band / (all + 1));
+        }
+    }
+    check("PHYSARUM: after 30 .. 60 s still a network (light in its brightest sixth)", worst < .45f, worst);
+}
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "cost")) {
@@ -172,7 +198,10 @@ int main(int argc, char **argv)
             check(what, m <= most * 1.05, (float)m);
         }
     } else
+    {
         for (int w = 21; w <= WORLDS_LAST; w++) world_checks(w);
+        physarum_spread();
+    }
     printf(fails ? "worlds: %d FAILED\n" : "worlds: all ok\n", fails);
     return fails != 0;
 }

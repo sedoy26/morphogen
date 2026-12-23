@@ -100,11 +100,21 @@ static void physarum_prep(int world, float e, float c)
                 int sx = ((int)(x + so * vc(a)) % WG_W + WG_W) % WG_W, sy = ((int)(y + so * vs(a)) % WG_H + WG_H) % WG_H;
                 v[k] = phy.trail[sy][sx];
             }
-            if (v[1] >= v[0] && v[1] >= v[2]) {
+            /* (left alone they herd: every agent on one lane, the picture two parallel lines. So a crowded trail
+             * ahead turns them off it, each heading wobbles a little, and now and then one sets out afresh) */
+            if (v[1] > 200)
+                h += (wl_rand() & 1) ? ra : -ra;
+            else if (v[1] >= v[0] && v[1] >= v[2]) {
             } else if (v[1] < v[0] && v[1] < v[2])
                 h += (wl_rand() & 1) ? ra : -ra;
             else
                 h += v[0] > v[2] ? -ra : ra;
+            h += (wl_randf() - .5f) * .16f;
+            if ((wl_rand() & 1023) == 0) {
+                x = wl_randf() * WG_W;
+                y = wl_randf() * WG_H;
+                h = wl_randf() * 6.2831853f;
+            }
             x += ss * vc(h);
             y += ss * vs(h);
             if (x < 0) x += WG_W;
