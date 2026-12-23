@@ -3,6 +3,7 @@
  *   - the eight scenes sound exactly as before the new timbres and illusions (golden hashes of 10 s each);
  *   - what each timbre costs on this host (8 voices), the new ones against the costliest of the first eight. */
 #include "../app/core.c"
+#include <math.h>
 #include <stdio.h>
 #include <time.h>
 static int fails;
@@ -54,7 +55,8 @@ static double now_ns(void)
 }
 /* the ensemble's cost, ns a sample, 8 voices, in timbre t (scene 1, the median of 5 runs of 2 s, less the same
  * with the ensemble silent); t < 0: silent */
-static double engine_cost(int t)
+static void all_on(void);
+static double engine_cost(int t, int illusions)
 {
     double r[5];
     for (int k = 0; k < 5; k++) {
@@ -63,6 +65,7 @@ static double engine_cost(int t)
         lp[l][MACHINE] = t < 0 ? 0 : t;
         lp[l][HITS] = 8;
         if (t < 0) cfg[MASK] &= ~(1 << l);
+        if (illusions) all_on();
         for (int b = 0; b < 60; b++) morph_block(256);
         double a = now_ns();
         for (int b = 0; b < 2 * 44100 / 256; b++) morph_block(256);
@@ -77,7 +80,7 @@ static double engine_cost(int t)
             }
     return r[2];
 }
-static double timbre_cost(int t) { return engine_cost(t) - engine_cost(-1); }
+static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0); }
 /* taken at d95c028, before the new timbres and illusions */
 static const uint32_t GOLDEN[8] = {0xaf8e6a1bu, 0xda786d68u, 0x2f0483c2u, 0xacddfd6bu,
                                     0x7a98a11fu, 0xd7caf849u, 0xb435e266u, 0xc94a685eu};
@@ -116,10 +119,278 @@ static void controls_test(void)
           FXP_N);
 }
 
+/* ------------------------------------------------------------------------------------------- the illusions --- */
+enum { MAXS = 44100 * 21 };
+static float bufL[MAXS], bufR[MAXS];
+static int blk_beat[MAXS / 256], blk_gap[MAXS / 256];
+/* the ensemble alone (the other layers muted, no hall, no echo, no grain), held together or kept apart */
+static int alone(int voices, int timbre, int hold)
+{
+    start(0);
+    int l = ens_layer();
+    cfg[MASK] = 1 << l;
+    lp[l][HITS] = voices;
+    lp[l][MACHINE] = timbre;
+    lp[l][DELAY] = lp[l][REVERB] = lp[l][MUTATION] = 0;
+    lp[l][PAN] = 50;
+    fxp[HALL_MIX] = 0;
+    cv_override = hold ? 1 : 2;
+    return l;
+}
+static void render(int n)
+{
+    for (int i = 0; i + 256 <= n; i += 256) {
+        morph_block(256);
+        const float *a = morph_audio();
+        for (int k = 0; k < 256; k++) {
+            bufL[i + k] = a[2 * k];
+            bufR[i + k] = a[2 * k + 1];
+        }
+        blk_beat[i / 256] = step / 4;
+        blk_gap[i / 256] = il.gap > 0;
+    }
+}
+static double goertzel(const float *x, int n, double f) /* amplitude of f in x[0..n) (Hann window: no leakage) */
+{
+    double w = 2 * 3.14159265358979 * f / 44100, c = 2 * cos(w), s1 = 0, s2 = 0;
+    for (int i = 0; i < n; i++) {
+        double s0 = x[i] * (1 - cos(2 * 3.14159265358979 * i / n)) + c * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    return 2 * sqrt(s1 * s1 + s2 * s2 - c * s1 * s2) / n;
+}
+static float jump(int n);
+static double db(double a) { return 20 * log10(a + 1e-12); }
+static double rms_of(const float *x, int n)
+{
+    double e = 0;
+    for (int i = 0; i < n; i++) e += (double)x[i] * x[i];
+    return sqrt(e / (n > 0 ? n : 1));
+}
+
+static void haas_test(void) /* an impulse through the stage: the lagging side comes HAAS x 0.3 ms later */
+{
+    alone(2, 0, 1);
+    fxp[FX_HAAS] = 50;
+    illusion_reset();
+    for (int t = 0; t < 3000; t++) illusion_tick(2, 0);
+    int lagA = -1, lagB = -1;
+    float mA = 0, mB = 0;
+    for (int n = 0; n < 2000; n++) {
+        il.dL = il.xR = n == 0;            /* a voice leading on the left */
+        il.xL = il.dR = n == 0 ? .5f : 0; /* and one leading on the right, at half */
+        float L = 0, R = 0;
+        illusion_bus(&L, &R);
+        if (n > 0 && R > mA) mA = R, lagA = n;
+        if (n > 0 && L > mB) mB = L, lagB = n;
+    }
+    double want = 50 * .3e-3 * 44100;
+    check("HAAS 50: the left-led voice reaches the right ear 15 ms later", fabs(lagA - want) <= 44.1, lagA / 44.1);
+    check("and the right-led one the left ear", fabs(lagB - want) <= 44.1, lagB / 44.1);
+    fxp[FX_HAAS] = 0;
+    for (int t = 0; t < 3000; t++) illusion_tick(2, 0);
+    check("HAAS 0: the stage is off", !illusion_active(), il.haas);
+}
+static void pair(double *f1, double *f2)
+{
+    *f1 = cv[0].inc * 44100;
+    *f2 = cv[1].inc * 44100;
+    if (*f1 > *f2) {
+        double t = *f1;
+        *f1 = *f2;
+        *f2 = t;
+    }
+}
+static void tartini_test(void)
+{
+    double f1, f2, a0, a1;
+    alone(2, 2, 1);
+    lp[ens_layer()][RATIO] = 1;
+    render(44100 * 3);
+    pair(&f1, &f2);
+    a0 = goertzel(bufL + 44100 * 2, 44100, f2 - f1);
+    alone(2, 2, 1);
+    lp[ens_layer()][RATIO] = 1;
+    fxp[FX_TARTINI] = 100;
+    render(44100 * 3);
+    a1 = goertzel(bufL + 44100 * 2, 44100, f2 - f1);
+    double v1 = goertzel(bufL + 44100 * 2, 44100, f1);
+    printf("  (tartini: voices %.1f and %.1f Hz, the difference %.1f Hz: %.1f dB at 0, %.1f dB at 100)\n", f1, f2,
+           f2 - f1, db(a0), db(a1));
+    check("TARTINI 100: the difference tone sounds (dBFS)", db(a1) > -40, db(a1));
+    check("TARTINI 0: it does not (at least 30 dB less)", db(a1) - db(a0) > 30, db(a1) - db(a0));
+    check("TARTINI 100: under the voices, 8..20 dB (as heard, not as a new voice)",
+          db(v1) - db(a1) >= 8 && db(v1) - db(a1) <= 20, db(v1) - db(a1));
+}
+static void deutsch_test(void) /* each beat the two voices change ears */
+{
+    double f1, f2;
+    alone(2, 2, 1);
+    lp[ens_layer()][RATIO] = 1;
+    fxp[FX_DEUTSCH] = 100;
+    int n = 44100 * 6;
+    render(n);
+    pair(&f1, &f2);
+    int flips = 0, beats = 0, prev = 0;
+    for (int b = 44100 * 2 / 256; b < n / 256 - 1;) {
+        int e = b;
+        while (e < n / 256 - 1 && blk_beat[e] == blk_beat[b]) e++;
+        if (e >= n / 256 - 1) break;
+        int s0 = b * 256 + 1300, len = (e - b) * 256 - 1300; /* past the swap */
+        if (len > 2048) {
+            int side = goertzel(bufL + s0, len, f1) > goertzel(bufL + s0, len, f2) ? 1 : -1;
+            if (prev && side != prev) flips++;
+            if (prev) beats++;
+            prev = side;
+        }
+        b = e;
+    }
+    check("DEUTSCH 100: the voices change ears every beat (share of beats)", beats >= 4 && flips >= beats * 8 / 10,
+          beats ? (double)flips / beats : 0);
+    float swapped = jump(n);
+    alone(2, 2, 1);
+    lp[ens_layer()][RATIO] = 1;
+    render(n);
+    check("and change them without a click (largest step / held still)", swapped <= 1.5f * jump(n), swapped / jump(n));
+}
+static void doppler_test(void)
+{
+    alone(4, 2, 0);
+    fxp[FX_DOPPLER] = 100;
+    int closer = 0, closer_up = 0, away = 0, away_down = 0, wide = 1;
+    float most = 0, last[EN_N];
+    for (int j = 0; j < EN_N; j++) last[j] = 0;
+    for (int b = 0; b < 44100 * 8 / 256; b++) {
+        morph_block(256);
+        for (int j = 0; j < 4; j++) {
+            float v = (cv[j].dist - last[j]) * 44100 / 256.f; /* m/s */
+            last[j] = cv[j].dist;
+            if (b < 200) continue;
+            float bend = 12 * log2f(cv[j].dop);
+            if (fabsf(bend) > most) most = fabsf(bend);
+            wide &= fabsf(bend) < 1;
+            if (v < -.5f) closer++, closer_up += bend > 0;
+            if (v > .5f) away++, away_down += bend < 0;
+        }
+    }
+    check("DOPPLER: a voice coming closer sounds higher (share)", closer > 50 && closer_up > closer * 9 / 10,
+          closer ? (double)closer_up / closer : 0);
+    check("and one going away lower (share)", away > 50 && away_down > away * 9 / 10, away ? (double)away_down / away : 0);
+    check("bends under a semitone, and heard (largest, semitones)", wide && most > .1f, most);
+}
+static int gaps_in(int seconds)
+{
+    render(44100 * seconds);
+    return il.gaps;
+}
+static void continuity_test(void)
+{
+    alone(4, 2, 0);
+    fxp[FX_CONT] = 100;
+    int n = gaps_in(20);
+    check("CONTINUITY 100, scattered: gaps in 20 s", n >= 10 && n <= 30, n);
+    /* each gap: the noise louder than the tone before it, 4..8 dB */
+    double sum = 0;
+    int k = 0;
+    for (int b = 8; b < 44100 * 20 / 256; b++)
+        if (blk_gap[b] && !blk_gap[b - 1]) {
+            int e = b;
+            while (blk_gap[e]) e++;
+            if (e - b < 6) continue;
+            int pre = (b - 1) * 256 - 4410;
+            double before = rms_of(bufL + pre, 4410) + rms_of(bufR + pre, 4410);
+            double in = rms_of(bufL + (b + 1) * 256, (e - b - 2) * 256) + rms_of(bufR + (b + 1) * 256, (e - b - 2) * 256);
+            sum += db(in) - db(before);
+            k++;
+        }
+    check("the noise in a gap over the tone before it (dB, mean)", k > 5 && sum / k >= 4 && sum / k <= 8, k ? sum / k : 0);
+    for (int i = FX_HAAS; i <= FX_CONT; i++) fxp[i] = 100;
+    render(44100 * 2);
+    for (int i = FX_HAAS; i <= FX_CONT; i++) fxp[i] = 0;
+    render(44100 * 2);
+    check("all of them turned off: the stage stops (no cost, the plain path)", !illusion_active(), il.gm + il.hd);
+    alone(4, 2, 0);
+    check("CONTINUITY 0: no gaps", gaps_in(10) == 0, il.gaps);
+    alone(4, 2, 1);
+    fxp[FX_CONT] = 100;
+    check("CONTINUITY 100, held together: no gaps", gaps_in(10) == 0, il.gaps);
+}
+static void all_on(void)
+{
+    for (int i = FX_HAAS; i <= FX_CONT; i++) fxp[i] = 100;
+}
+/* the largest step between two samples (either side) over n */
+static float jump(int n)
+{
+    float m = 0;
+    for (int i = 1; i < n; i++) {
+        float a = fabsf(bufL[i] - bufL[i - 1]), b = fabsf(bufR[i] - bufR[i - 1]);
+        if (a > m) m = a;
+        if (b > m) m = b;
+    }
+    return m;
+}
+static void illusion_click_test(void) /* switched on and off while the voices play, per illusion */
+{
+    static const char *const name[5] = {"HAAS", "TARTINI", "DEUTSCH", "DOPPLER", "CONTINUITY"};
+    float steady = 0;
+    for (int i = -1; i < 5; i++) { /* -1: the same, nothing switched */
+        alone(4, 2, 0);
+        render(44100);
+        float most = 0;
+        for (int k = 0; k < 6; k++) {
+            if (i >= 0) fxp[FX_HAAS + i] = k & 1 ? 0 : 100;
+            render(44100 / 2 + 1024 * (k & 1));
+            float j = jump(44100 / 2);
+            if (j > most) most = j;
+        }
+        if (i < 0) {
+            steady = most;
+            continue;
+        }
+        char what[96];
+        snprintf(what, sizeof what, "%s on and off while playing: no click (largest step / steady)", name[i]);
+        check(what, most <= 1.5f * steady, most / steady);
+    }
+}
+static void illusions_all_test(void)
+{
+    for (int cap = 2; cap <= 8; cap += 6) {
+        start(3);
+        cfg[ACT] = 100;
+        lp[ens_layer()][LEVEL] = 100;
+        lp[ens_layer()][HITS] = 8;
+        all_on();
+        morph_set(61, cap);
+        int bad = 0, held = 0;
+        float peak = 0;
+        for (int b = 0; b < 44100 * 10 / 256; b++) {
+            morph_block(256);
+            const float *a = morph_audio();
+            for (int i = 0; i < 512; i++) {
+                if (!isfinite(a[i])) bad++;
+                if (fabsf(a[i]) > peak) peak = fabsf(a[i]);
+                held += fabsf(a[i]) >= .979f;
+            }
+        }
+        char what[96];
+        snprintf(what, sizeof what, "every illusion at 100, %d voices allowed: finite, at the limit (share)", cap);
+        check(what, !bad && peak <= .98f && held < 44100 * 10 * 2 / 1000, held / (44100. * 20));
+    }
+}
+
 int main(void)
 {
     char what[96];
     controls_test();
+    haas_test();
+    tartini_test();
+    deutsch_test();
+    doppler_test();
+    continuity_test();
+    illusion_click_test();
+    illusions_all_test();
     for (int s = 0; s < 8; s++) {
         uint32_t h = render_hash(s, 10);
         snprintf(what, sizeof what, "scene %d: the same sound as before (hash %08x)", s + 1, (unsigned)h);
@@ -130,6 +401,11 @@ int main(void)
         if (c > COST_MAX) COST_MAX = c;
         printf("  (timbre %d: %.1f ns a sample)\n", t, c);
     }
+    double mean = 0;
+    for (int t = 0; t < 8; t++) mean += timbre_cost(t) / 8;
+    double stage = engine_cost(0, 1) - engine_cost(0, 0);
+    snprintf(what, sizeof what, "the illusions at 100 cost (ns a sample; at most half a timbre, %.0f)", mean / 2);
+    check(what, stage <= mean / 2, stage);
     printf(fails ? "sound: %d FAILED\n" : "sound: all ok\n", fails);
     return fails != 0;
 }

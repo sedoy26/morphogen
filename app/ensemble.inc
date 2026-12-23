@@ -31,6 +31,8 @@ typedef struct {
     float f1, f2, fmix, part[3];   /* control-rate: formant coefficients, organ partials */
     float burst;
     float tg, tr, th, t1, t2;      /* the tone filter (TPT state variable): coefficients, states */
+    float side, ear, dist, dop, dg, dk, dz, orbit; /* illusions: DEUTSCH's rank and ear; DOPPLER's distance, pitch,
+                                                    * level, air */
     int deg, wait;
     uint32_t rng;
 } CVoice;
@@ -39,6 +41,7 @@ static int cv_layer = -1, cv_override, cv_step = -2, cv_key = -1, cv_assigned;
 static uint32_t cv_tick;
 static float cv_fraction, cv_phase, cv_cohere, cv_gain, cv_noise;
 static float cv_frequency(float n);
+static void illusion_reset(void);
 
 static void convergence_reset(void)
 {
@@ -60,6 +63,7 @@ static void convergence_reset(void)
     cv_key = -1;
     cv_assigned = 0;
     cv_fraction = cv_phase = cv_cohere = cv_gain = cv_noise = 0;
+    illusion_reset();
 }
 static float cv_smooth(float x)
 {
@@ -160,6 +164,180 @@ static void cv_wander(CVoice *w, const int *p, float depth)
         w->wtarget = a;
     }
 }
+/* ---------------------------------------------------------------------------------------------- ILLUSIONS --- *
+ * Five tricks of the ear on the ensemble (each a scene value 0..100, 0 = off, and at 0 exactly bypassed):
+ *   HAAS        alternate voices reach one ear first, the other up to 30 ms later: one wide sound, leaning
+ *   TARTINI     the combination tones of neighbouring voices (f2 - f1, 2 f1 - f2), synthesised, so the low phantom
+ *               notes sliding and beating under the drift are really there
+ *   DEUTSCH     on every beat the voices change ears, neighbours (by pitch) on opposite sides: lines heard across
+ *               the ears that neither ear plays (the scale illusion)
+ *   DOPPLER     each voice flies around the listener as it wanders: its pitch bends with its speed toward or away
+ *               (under a semitone), quieter and duller far away
+ *   CONTINUITY  while the voices scatter, short gaps cut into them, each filled with a louder noise burst in their
+ *               register: the ear hears the tone go on through the noise (phonemic restoration)
+ * The voices are summed on two sides (il.dL/dR the leading ears, il.xL/xR the lagging ones) and the bus does the
+ * rest. Costs: two delay lines (16 KB), 14 sines, two band-pass filters. */
+#define HAAS_N 2048
+static struct {
+    float haas, tart, deut, dop, cont; /* the controls, smoothed, 0..1 */
+    float dL, dR, xL, xR;              /* this sample's voices: leading ears, lagging ears */
+    float line[2][HAAS_N], hd;         /* the lagging ears' delays, the delay (samples, smoothed) */
+    int hw;
+    float tf[7][2], tl[7][2], tp[7][2], tft[7][2], tlt[7][2]; /* TARTINI: frequency, level, phase, targets */
+    uint32_t rng;                                             /* CONTINUITY */
+    int gap, gaps;
+    float gm, ens, nab, fc, nl[2], nb[2];
+    float vg; /* the voices' gain (convergence_render's gainv): TARTINI's tones at their level */
+} il;
+static void illusion_reset(void)
+{
+    uint8_t *b = (uint8_t *)&il; /* (in place: the delay lines are 16 KB, not for the stack) */
+    for (uint32_t i = 0; i < sizeof il; i++) b[i] = 0;
+    il.rng = 0x2545f491u;
+}
+static int illusion_active(void)
+{
+    return il.haas + il.tart + il.deut + il.dop + il.cont + il.hd + il.gm > 0 || fxp[FX_HAAS] || fxp[FX_TARTINI] ||
+           fxp[FX_DEUTSCH] || fxp[FX_DOPPLER] || fxp[FX_CONT];
+}
+static float il_ease(float x, float target) /* a control's glide (control rate, ~25 ms), landing on exactly 0 */
+{
+    x += (target - x) * .03f;
+    return target == 0 && x < .0005f ? 0 : x;
+}
+static uint32_t il_bits(void)
+{
+    uint32_t x = il.rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return il.rng = x ? x : 1;
+}
+/* control rate: the controls glide, TARTINI's tones follow the voices, CONTINUITY's gaps are scheduled */
+static void illusion_tick(int voices, float scatter)
+{
+    il.haas = il_ease(il.haas, fxp[FX_HAAS] * .01f);
+    il.tart = il_ease(il.tart, fxp[FX_TARTINI] * .01f);
+    il.deut = il_ease(il.deut, fxp[FX_DEUTSCH] * .01f);
+    il.dop = il_ease(il.dop, fxp[FX_DOPPLER] * .01f);
+    il.cont = il_ease(il.cont, fxp[FX_CONT] * .01f);
+    float want = minf(il.haas * .030f * sr, HAAS_N - 4);
+    il.hd += (want - il.hd) * .05f;
+    if (want == 0 && il.hd < .01f) il.hd = 0;
+    /* the voices sounding, by pitch (their frequencies, their levels) */
+    int ord[EN_N], n = 0;
+    for (int j = 0; j < EN_N; j++)
+        if (cv[j].env > .001f) {
+            int k = n++;
+            while (k > 0 && cv[ord[k - 1]].inc > cv[j].inc) {
+                ord[k] = ord[k - 1];
+                k--;
+            }
+            ord[k] = j;
+        }
+    for (int k = 0; k < n; k++) cv[ord[k]].side = (float)k; /* (rank, for DEUTSCH) */
+    for (int k = 0; k < 7; k++)
+        for (int t = 0; t < 2; t++) {
+            float f = 0, a = 0;
+            if (il.tart > 0 && k + 1 < n) {
+                const CVoice *u = &cv[ord[k]], *w = &cv[ord[k + 1]];
+                float f1 = u->inc * sr, f2 = w->inc * sr;
+                f = t == 0 ? f2 - f1 : 2 * f1 - f2;
+                a = (t == 0 ? .125f : .075f) * il.vg * minf(u->env * u->amp, w->env * w->amp);
+                if (f < 20 || f > 2000) a = 0;
+            }
+            if (a > 0) il.tft[k][t] = f;
+            il.tlt[k][t] = a * il.tart;
+        }
+    (void)voices;
+    /* CONTINUITY: the noise's register, and a gap now and then while the voices are apart */
+    float fs = 0, ws = 0;
+    for (int j = 0; j < EN_N; j++)
+        if (cv[j].env > .001f) {
+            fs += cv[j].inc * sr * cv[j].env;
+            ws += cv[j].env;
+        }
+    if (ws > 0) il.fc += (clampf(2 * fs / ws, 150, 5000) - il.fc) * .02f;
+    if (il.cont == 0) il.gap = 0;
+    if (il.gap > 0)
+        il.gap -= 32;
+    else if (il.cont > 0 && scatter > .5f && (float)(il_bits() & 65535) < il.cont * 65536.f * 32.f / sr) {
+        il.gap = (int)(sr * (.060f + .190f * (float)(il_bits() & 1023) / 1023.f));
+        il.gaps++;
+    }
+}
+/* a voice's own illusions, at control rate: its ear (DEUTSCH), its flight (DOPPLER) */
+static void illusion_voice(CVoice *w, int j, float scatter, float depth)
+{
+    if (il.deut > 0) {
+        int rank = (int)w->side, beat = step / 4;
+        w->ear += ((((rank + beat) & 1) ? .95f : -.95f) - w->ear) * .15f; /* the swap over ~6 ms */
+    }
+    if (il.dop > 0) {
+        w->orbit = wrap(w->orbit + (.10f + .25f * scatter) * (.6f + .2f * j) * 32.f / sr);
+        float range = 8.f * il.dop, wv = clampf(w->wander / maxf(depth, .25f), -1, 1);
+        float dist = 1.f + range * (.5f + .3f * sn(w->orbit) + .2f * wv);
+        float v = (dist - w->dist) * sr / 32.f; /* m/s, toward the listener < 0 */
+        if (w->dist == 0) v = 0;
+        w->dist = dist;
+        w->dop += (clampf(1.f - v / 343.f, .95f, 1.05f) - w->dop) * .2f;
+        w->dg = 1 - il.dop + il.dop * 2.f / (1 + dist);
+        w->dk = clampf(1 - il.dop + il.dop * 1.5f / dist, .04f, 1);
+        w->inc *= w->dop;
+    } else {
+        w->dop = 1;
+        w->dist = 0;
+    }
+}
+/* this sample's voices through the bus: the lagging ears delayed, the combination tones, the gaps */
+static void illusion_bus(float *L, float *R)
+{
+    il.line[0][il.hw] = il.xL;
+    il.line[1][il.hw] = il.xR;
+    float d = il.hd;
+    int di = (int)d;
+    float fr = d - di;
+    int a = (il.hw - di) & (HAAS_N - 1), b = (a - 1) & (HAAS_N - 1);
+    float lagL = il.line[0][a] + (il.line[0][b] - il.line[0][a]) * fr;
+    float lagR = il.line[1][a] + (il.line[1][b] - il.line[1][a]) * fr;
+    il.hw = (il.hw + 1) & (HAAS_N - 1);
+    float l = il.dL + lagL, r = il.dR + lagR;
+    il.dL = il.dR = il.xL = il.xR = 0;
+    if (il.tart > 0) {
+        float t = 0;
+        for (int k = 0; k < 7; k++)
+            for (int q = 0; q < 2; q++) {
+                il.tl[k][q] += (il.tlt[k][q] - il.tl[k][q]) * .0015f;
+                if (il.tl[k][q] < 1e-6f) continue;
+                il.tf[k][q] += (il.tft[k][q] - il.tf[k][q]) * .002f;
+                il.tp[k][q] = wrap(il.tp[k][q] + il.tf[k][q] / sr);
+                t += il.tl[k][q] * sn(il.tp[k][q]);
+            }
+        l += t;
+        r += t;
+    }
+    if (il.cont > 0 || il.gm > 0) {
+        float gin = il.gap > 0 ? 1.f : 0.f;
+        il.gm += (gin - il.gm) * (220.f / sr); /* ~4 ms edges */
+        if (gin == 0 && il.gm < 1e-4f) il.gm = 0;
+        if (il.gap <= 0) il.ens += (absf(l) + absf(r) - il.ens) * (10.f / sr);
+        float f = clampf(il.fc * 6.2831853f / sr, .01f, .9f), nab = 0, nz[2];
+        for (int c = 0; c < 2; c++) {
+            float x = (float)(il_bits() & 65535) / 32768.f - 1;
+            il.nl[c] += f * il.nb[c];
+            il.nb[c] += f * (x - il.nl[c] - .7f * il.nb[c]);
+            nz[c] = il.nb[c];
+            nab += absf(nz[c]);
+        }
+        il.nab += (nab - il.nab) * (20.f / sr);
+        float g = il.gm * 2.1f * il.ens / maxf(il.nab, 1e-5f);
+        l = l * (1 - il.gm) + nz[0] * g;
+        r = r * (1 - il.gm) + nz[1] * g;
+    }
+    *L = l;
+    *R = r;
+}
+
 static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
 {
     int active = -1;
@@ -232,6 +410,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         int beat = (int)(sr * 60.f / (cfg[BPM] * 32.f));
         float glide = clampf(32.f / (sr * (.05f + p[DETUNE] * .02f)), 0, 1);
         float breathe = .5f + (p[ATTACK] + p[RELEASE]) * .01f;
+        int ill = illusion_active();
+        if (ill) illusion_tick(voices, scatter);
         for (int j = 0; j < EN_N; j++) {
             CVoice *w = &cv[j];
             if (j >= voices && w->env < .00001f) continue;
@@ -246,6 +426,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
             float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
             w->inc = cv_frequency(w->pitch + oct + (timbre == 4 ? 12 : 0)) / sr;
+            if (ill) illusion_voice(w, j, scatter, depth);
             /* the tone filter: CUTOFF, opened by BLOOM as the voices meet, tracking the pitch half way */
             float fnote = 30 + p[CUTOFF] * 1.02f + p[BLOOM] * .42f * (cv_cohere - .4f) + .5f * (w->pitch + oct - 60);
             float fc = minf(cv_frequency(clampf(fnote, 20, 140)), sr * .45f) / sr;
@@ -280,6 +461,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
     int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0;
     float noise_sum = 0;
+    int ill = illusion_active();
+    il.vg = gainv;
     for (int j = 0; j < EN_N; j++) {
         CVoice *w = &cv[j];
         float target = j < voices ? 1.f : 0.f;
@@ -371,13 +554,38 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         }
         z *= w->env * w->amp * gainv;
         float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f, -.95f, .95f);
+        noise_sum += absf(texture);
+        if (ill) { /* through the illusions: DOPPLER's distance, DEUTSCH's ear, HAAS's sides, then the bus */
+            if (il.dop > 0) {
+                w->dz += (z - w->dz) * w->dk;
+                z = w->dz * w->dg;
+            }
+            pan += (w->ear - pan) * il.deut;
+            float l = z * (1 - pan), r = z * (1 + pan);
+            if (j & 1) {
+                il.xL += l;
+                il.dR += r;
+            } else {
+                il.dL += l;
+                il.xR += r;
+            }
+            continue;
+        }
         float l = z * (1 - pan), r = z * (1 + pan);
         *L += l;
         *R += r;
         *sl += l * p[DELAY] * .01f;
         *srout += r * p[DELAY] * .01f;
         *rev += z * p[REVERB] * .01f;
-        noise_sum += absf(texture);
+    }
+    if (ill) {
+        float l, r;
+        illusion_bus(&l, &r);
+        *L += l;
+        *R += r;
+        *sl += l * p[DELAY] * .01f;
+        *srout += r * p[DELAY] * .01f;
+        *rev += .5f * (l + r) * p[REVERB] * .01f;
     }
     cv_noise += (clampf(noise_sum, 0, 1) - cv_noise) * .001f;
 }
