@@ -1,12 +1,13 @@
-/* tests/deep_test.c: the deep zooms (MANDELBROT, world 9; MULTIBROT, world 20). It includes core.c itself, to read
- * the camera.
- *   - the pair-of-floats arithmetic is exact enough: sums and products to ~2^-44 (against doubles, here only);
- *   - played for 90 s (a player noodling: small steps, leaps, rests), the fractal is on the screen: hardly a frame
- *     without its edge (edge pixels by the distance estimate, not colour bands); no frame jumps; the camera finite;
- *     the cost within its budget;
- *   - it is a deep zoom: a long climb takes it past where float32 ends (1e-7) with the edge still in view;
- *   - the notes steer: the view travels the way they point, and steadily (not this way and that);
- *   - letting a key go changes nothing; in silence the zoom and the notes' travel stop. */
+/* tests/deep_test.c: the dives (MANDELBROT, world 9; MULTIBROT, world 20). It includes core.c itself, to read the
+ * camera.
+ *   - repeatable: the same notes, the same pictures, to the pixel;
+ *   - reversible: a climb and the same steps back down end where they started;
+ *   - endless both ways: rising, through copy after copy; falling, through set after set above;
+ *   - light: the iterations a frame, on average and at the worst frame (no spikes);
+ *   - detailed: the share of the view near the set's edge (by the distance estimate, in doubles, here only), hardly
+ *     a frame without it, and not mostly inside;
+ *   - seamless: no frame jumps, a copy becoming the set included;
+ *   - letting a key go changes nothing; in silence the zoom stops. */
 #include "../app/core.c"
 int printf(const char *, ...);
 int snprintf(char *, unsigned long, const char *, ...);
@@ -22,6 +23,7 @@ static void blocks(void)
 {
     for (int k = 0; k < 17; k++) morph_block(256); /* ~0.1 s */
 }
+static uint32_t frame_iters; /* the last frame's iterations, all told */
 static void draw(int world, int slot)
 {
     tick++;
@@ -29,6 +31,7 @@ static void draw(int world, int slot)
         const uint16_t *r = morph_row(y, world, tick, 60, 50, -1, 0);
         for (int x = 0; x < 240; x++) fb[slot][y - 20][x] = r[x];
     }
+    frame_iters = deep.iters; /* (the camera's frame zeroes it before the first row) */
 }
 static float change(void) /* the mean change of green between the two frames */
 {
@@ -40,75 +43,81 @@ static float change(void) /* the mean change of green between the two frames */
         }
     return s / (180.f * 240);
 }
+static uint32_t sum(int slot)
+{
+    uint32_t h = 2166136261u;
+    for (int y = 0; y < 180; y++)
+        for (int x = 0; x < 240; x++) h = (h ^ fb[slot][y][x]) * 16777619u;
+    return h;
+}
 static void fresh(int world, int scene)
 {
     morph_init(44100);
     morph_scene(scene, 0);
     if (morph_get(19)) morph_set(62, 0);
     cam.world = -1;
-    deep.world = -1;
+    deep.init = 0;
+    vis_samples = 0; /* (the 20 ms clock's remainder: each run the same frame times) */
     tick += 100;
     (void)world;
 }
-static void arithmetic(void)
+/* the share of the view within 2 pixels of the set's edge, and inside (a 48 x 36 grid, doubles, the distance
+ * estimate) */
+static void detail(float *edge, float *inside)
 {
-    double worst = 0;
-    uint32_t h = 1;
-    for (int i = 0; i < 2000; i++) {
-        float v[4];
-        for (int k = 0; k < 4; k++) {
-            h = h * 1664525u + 1013904223u;
-            v[k] = ((h >> 8) / 16777216.f - .5f) * 4;
+    int ne = 0, ni = 0, n = 0;
+    for (int j = 0; j < 36; j++)
+        for (int i = 0; i < 48; i++) {
+            double X = (i * 5 + 2.5 - 120) / 120, Y = (j * 5 + 2.5 - 90) / 120;
+            double cx = deep.cx + deep.s * (X * deep.cr - Y * deep.sr), cy = deep.cy + deep.s * (X * deep.sr + Y * deep.cr);
+            double zx = 0, zy = 0, dx = 0, dy = 0, r2 = 0;
+            int k = 0;
+            for (; k < 3000 && r2 < 1e8; k++) {
+                double nx, ny, ex, ey;
+                if (deep.power == 3) {
+                    double qx = zx * zx - zy * zy, qy = 2 * zx * zy;
+                    ex = 3 * (qx * dx - qy * dy) + 1;
+                    ey = 3 * (qx * dy + qy * dx);
+                    nx = qx * zx - qy * zy + cx;
+                    ny = qx * zy + qy * zx + cy;
+                } else {
+                    ex = 2 * (zx * dx - zy * dy) + 1;
+                    ey = 2 * (zx * dy + zy * dx);
+                    nx = zx * zx - zy * zy + cx;
+                    ny = 2 * zx * zy + cy;
+                }
+                dx = ex, dy = ey, zx = nx, zy = ny;
+                r2 = zx * zx + zy * zy;
+            }
+            n++;
+            if (r2 < 1e8) {
+                ni++;
+                continue;
+            }
+            double r = __builtin_sqrt(r2), de = r * __builtin_log(r) / __builtin_sqrt(dx * dx + dy * dy);
+            if (de < 2 * deep.s / 120) ne++;
         }
-        dsf a = ds_norm(v[0], v[1] * 1e-8f), b = ds_norm(v[2], v[3] * 1e-8f);
-        double A = (double)a.h + a.l, B = (double)b.h + b.l;
-        dsf p = ds_mul(a, b), s = ds_add(a, b);
-        double ep = ((double)p.h + p.l - A * B) / (A * B > 1e-3 || A * B < -1e-3 ? A * B : 1e-3);
-        double es = ((double)s.h + s.l - (A + B)) / 4;
-        if (ep < 0) ep = -ep;
-        if (es < 0) es = -es;
-        if (ep > worst) worst = ep;
-        if (es > worst) worst = es;
-    }
-    check("pairs of floats: the worst relative error of a sum or product", worst < 6e-14, (float)worst);
+    *edge = (float)ne / n;
+    *inside = (float)ni / n;
 }
-static void session(int world, int scene)
+/* a player noodling: small steps mostly, some leaps, rests; the same for the same seed */
+static void noodle(uint32_t *seed, int fr, int *k, int *next, int *off)
 {
-    char what[96];
-    fresh(world, scene);
-    static float c[900];
-    int plain = 0, bad = 0, n = 900;
-    float cost = 0, smin = 9;
-    uint32_t seed = 7 + scene;
-    int k = 64, next = 30, off = -1;
-    for (int fr = 0; fr < n; fr++) {
-        if (fr == next && fr < n - 100) {
-            seed = seed * 1103515245u + 12345u;
-            int r = (seed >> 16) % 100, d = r < 40 ? 2 : r < 70 ? -2 : r < 80 ? 5 : r < 90 ? -5 : r < 95 ? 12 : -12;
-            k += d;
-            if (k < 48) k += 12;
-            if (k > 84) k -= 12;
-            morph_local(k, 100);
-            off = fr + 3;
-            next = fr + 4 + (int)((seed >> 8) % 12);
-        }
-        if (fr == off) morph_local(k, 0);
-        blocks();
-        draw(world, fr & 1);
-        c[fr] = fr ? change() : 0;
-        if (fr > 2 && deep.edgefrac < .01f) plain++;
-        if (fr > 2) cost += deep.cost;
-        smin = minf(smin, deep.s);
-        bad += !(deep.s >= DEEP_SMIN && deep.s <= 1.6f && vf(deep.cx.h) + vf(deep.cy.h) < 4);
+    if (fr == *next) {
+        *seed = *seed * 1103515245u + 12345u;
+        int r = (*seed >> 16) % 100, d = r < 40 ? 2 : r < 70 ? -2 : r < 80 ? 5 : r < 90 ? -5 : r < 95 ? 12 : -12;
+        *k += d;
+        if (*k < 48) *k += 12;
+        if (*k > 84) *k -= 12;
+        morph_local(*k, 100);
+        *off = fr + 3;
+        *next = fr + 4 + (int)((*seed >> 8) % 12);
     }
-    snprintf(what, sizeof what, "world %d scene %d: frames without the set's edge (of %d)", world, scene + 1, n);
-    check(what, plain <= n / 50, (float)plain);
-    snprintf(what, sizeof what, "world %d scene %d: the camera finite, in its band (bad frames)", world, scene + 1);
-    check(what, bad == 0, (float)bad);
-    snprintf(what, sizeof what, "world %d scene %d: iterations a computed pixel, mean", world, scene + 1);
-    check(what, cost / (n - 3) < DEEP_BUDGET * 1.25f, cost / (n - 3));
+    if (fr == *off) morph_local(*k, 0);
+}
+static float jumps(const float *c, int n)
+{
     float worst = 0;
-    int wf = 0;
     for (int fr = 6; fr < n - 6; fr++) {
         float w[11];
         for (int i = 0; i < 11; i++) w[i] = c[fr - 5 + i];
@@ -119,91 +128,114 @@ static void session(int world, int scene)
                     w[i] = w[j];
                     w[j] = t;
                 }
-        if (w[5] > .5f && c[fr] > 5 && c[fr] / w[5] > worst) worst = c[fr] / w[5], wf = fr;
+        if (w[5] > .5f && c[fr] > 5 && c[fr] / w[5] > worst) worst = c[fr] / w[5];
     }
-    printf("  (worst at frame %d: %.2f)\n", wf, c[wf]);
-    snprintf(what, sizeof what, "world %d scene %d: no frame jumps (worst change / local median)", world, scene + 1);
-    check(what, worst < 3, worst);
+    return worst;
 }
-static float depth(void) /* decades below the first set, through the minibrots dived into */
+static void session(int world, int scene)
 {
-    float d = -fract_log2(deep.s) * .30103f;
-    for (int k = 0; k < deep.sp; k++)
-        d -= fract_log2(rootf(deep.stk[k].szx * deep.stk[k].szx + deep.stk[k].szy * deep.stk[k].szy)) * .30103f;
-    return d;
+    char what[96];
+    fresh(world, scene);
+    static float c[900];
+    int n = 900, k = 64, next = 30, off = -1, plain = 0, full = 0, bad = 0;
+    uint32_t seed = 7 + scene, worst = 0;
+    double iters = 0;
+    float esum = 0;
+    for (int fr = 0; fr < n; fr++) {
+        noodle(&seed, fr, &k, &next, &off);
+        blocks();
+        draw(world, fr & 1);
+        c[fr] = fr ? change() : 0;
+        iters += frame_iters;
+        if (frame_iters > worst) worst = frame_iters;
+        bad += !(deep.s > 0 && deep.s < 2 && deep.u >= 0 && deep.u < 1 && vf(deep.cx) + vf(deep.cy) < 4);
+        if (fr % 5 == 0) {
+            float e, in;
+            detail(&e, &in);
+            esum += e;
+            plain += e < .03f;
+            full += in > .7f;
+        }
+    }
+    snprintf(what, sizeof what, "world %d scene %d: near the edge, mean share of the view", world, scene + 1);
+    check(what, esum / (n / 5.f) > .12f, esum / (n / 5.f));
+    snprintf(what, sizeof what, "world %d scene %d: views nearly without edge (of %d)", world, scene + 1, n / 5);
+    check(what, plain <= n / 5 / 20, (float)plain);
+    snprintf(what, sizeof what, "world %d scene %d: views mostly inside (of %d)", world, scene + 1, n / 5);
+    check(what, full <= n / 5 / 20, (float)full);
+    snprintf(what, sizeof what, "world %d scene %d: the camera finite, in its band (bad frames)", world, scene + 1);
+    check(what, bad == 0, (float)bad);
+    snprintf(what, sizeof what, "world %d scene %d: iterations a frame, mean (thousands)", world, scene + 1);
+    check(what, iters / n < 900e3, (float)(iters / n / 1e3));
+    snprintf(what, sizeof what, "world %d scene %d: iterations, the worst frame (thousands)", world, scene + 1);
+    check(what, worst < 2800e3, worst / 1e3f);
+    snprintf(what, sizeof what, "world %d scene %d: no frame jumps (worst change / local median)", world, scene + 1);
+    float j = jumps(c, n);
+    check(what, j < 3, j);
 }
-/* climbing for 90 s: past float32's end (7 decades), into minibrots that become whole sets (endless), the edge in
- * view all along */
-static void dive(int world)
+/* the same notes twice: the same pictures */
+static void repeat(int world)
+{
+    char what[96];
+    static uint32_t h[300];
+    int same = 1;
+    for (int pass = 0; pass < 2; pass++) {
+        fresh(world, 2);
+        tick = 5000; /* (the picture's animation runs on the frame count) */
+        int k = 64, next = 10, off = -1;
+        uint32_t seed = 99;
+        for (int fr = 0; fr < 300; fr++) {
+            noodle(&seed, fr, &k, &next, &off);
+            blocks();
+            draw(world, fr & 1);
+            if (pass == 0) h[fr] = sum(fr & 1);
+            else same &= h[fr] == sum(fr & 1);
+        }
+    }
+    snprintf(what, sizeof what, "world %d: the same notes twice, the same pictures", world);
+    check(what, same, (float)same);
+}
+/* a rising tune for a minute, then the same steps falling: back through the same copies, and on above the start */
+static void climb(int world)
 {
     char what[96];
     fresh(world, 0);
-    int note = 50, lostframes = 0;
-    float deepest = 0;
-    for (int fr = 0; fr < 900; fr++) {
-        if (fr % 8 == 0) { /* up a third, down a second: rising, slowly */
-            note += (fr / 8) % 2 ? -2 : 3;
-            morph_local(note, 100);
-        }
+    for (int fr = 0; fr < 5; fr++) blocks(), draw(world, fr & 1);
+    int t0 = deep.t, lev0 = deep.lev, note = 50, deepest = 0, back = 0;
+    static float c[1300];
+    for (int fr = 0; fr < 600; fr++) { /* up a third, down a second: rising */
+        if (fr % 8 == 0) note += (fr / 8) % 2 ? -2 : 3, morph_local(note, 100);
         if (fr % 8 == 5) morph_local(note, 0);
         blocks();
         draw(world, fr & 1);
-        if (fr > 100 && deep.edgefrac < .01f) lostframes++;
-        deepest = maxf(deepest, depth());
+        c[fr] = fr ? change() : 0;
+        if (deep.lev > deepest) deepest = deep.lev;
     }
-    snprintf(what, sizeof what, "world %d: a long climb goes deep (decades, all told)", world);
-    check(what, deepest > 9, deepest);
-    snprintf(what, sizeof what, "world %d: ... through minibrots become whole sets (how many)", world);
-    check(what, deep.lev >= 1, (float)deep.lev);
-    snprintf(what, sizeof what, "world %d: the edge in view on the way (frames without, of 800)", world);
-    check(what, lostframes < 24, (float)lostframes);
-}
-/* one key played again and again (no step: no zoom) after another: the travel, in screen terms (x right, y down),
- * summed, and summed by size (how steady its way) */
-static void travel(int world, int note, int after, float *sx, float *sy, float *len)
-{
-    fresh(world, 0);
-    *sx = *sy = *len = 0;
-    float px = 0, py = 0;
-    for (int fr = 0; fr < 90; fr++) {
-        if (fr == 5) morph_local(after, 100);
-        if (fr == 7) morph_local(after, 0);
-        if (fr >= 10 && fr % 5 == 0) morph_local(note, 100);
-        if (fr >= 10 && fr % 5 == 3) morph_local(note, 0);
-        dsf cx = deep.cx, cy = deep.cy;
+    snprintf(what, sizeof what, "world %d: a minute's climb, copies become sets (how many)", world);
+    check(what, deepest >= 3, (float)deepest);
+    snprintf(what, sizeof what, "world %d: ... seamless (worst change / local median)", world);
+    float j = jumps(c, 600);
+    check(what, j < 3, j);
+    for (int fr = 0; fr < 1300 && !back; fr++) { /* the same steps the other way */
+        if (fr % 8 == 0) note -= (fr / 8) % 2 ? -2 : 3, morph_local(note, 100);
+        if (fr % 8 == 5) morph_local(note, 0);
         blocks();
         draw(world, fr & 1);
-        if (fr > 15) {
-            dsf dx = ds_add(deep.cx, (dsf){-cx.h, -cx.l}), dy = ds_add(deep.cy, (dsf){-cy.h, -cy.l});
-            float X, Y;
-            deep_unoffset(dx.h + dx.l, dy.h + dy.l, &X, &Y);
-            px += X;
-            py += Y;
-            if (fr % 10 == 0) { /* a second's travel at a time; a second of resting (under a tenth) is not travel */
-                float l = rootf(px * px + py * py);
-                if (l > .1f) *len += l, *sx += px, *sy += py;
-                px = py = 0;
-            }
-        }
+        back = deep.lev == lev0 && deep.t == t0;
     }
-}
-static void steer(int world)
-{
-    static const int cases[4][2] = {{50, 48}, {82, 80}, {66, 64}, {66, 68}};
-    static const char *name[4] = {"a low key, rising: left and up", "a high key, rising: right and up",
-                                  "the middle, rising: up", "the middle, falling: down"};
-    char what[96];
-    for (int i = 0; i < 4; i++) {
-        float x, y, len, p = clampf((cases[i][0] - 66) / 18.f, -1, 1), hy = rootf(maxf(0, 1 - p * p));
-        float wy = cases[i][0] > cases[i][1] ? -hy : hy; /* screen y is down */
-        travel(world, cases[i][0], cases[i][1], &x, &y, &len);
-        float total = rootf(x * x + y * y) + 1e-6f, share = (x * p + y * wy) / total;
-        snprintf(what, sizeof what, "world %d: %s (cosine of the way)", world, name[i]);
-        check(what, share > .35f && (total > .5f || len < 1), share);
-        /* steadily: on its way (net / path), or at rest where the set ends that way (little path): no jitter */
-        snprintf(what, sizeof what, "world %d: %s, steadily (net / path; path)", world, name[i]);
-        check(what, total / (len + 1e-6f) > .6f || len < 1, len < 1 ? len : total / (len + 1e-6f));
+    snprintf(what, sizeof what, "world %d: falling, back through the same copies to the first", world);
+    check(what, back, (float)back);
+    fresh(world, 0); /* and from the start, falling: sets above it */
+    note = 96;
+    lev0 = 0;
+    for (int fr = 0; fr < 600; fr++) {
+        if (fr % 8 == 0) note -= (fr / 8) % 2 ? -2 : 3, morph_local(note, 100);
+        if (fr % 8 == 5) morph_local(note, 0);
+        blocks();
+        draw(world, fr & 1);
     }
+    snprintf(what, sizeof what, "world %d: a minute falling, sets above the first (how many)", world);
+    check(what, deep.lev <= lev0 - 2, (float)(lev0 - deep.lev));
 }
 static void letgo(int world)
 {
@@ -237,21 +269,19 @@ static void silence(int world)
     }
     for (int fr = 0; fr < 80; fr++) blocks(), draw(world, fr & 1);
     float s = deep.s;
+    int lev = deep.lev;
     for (int fr = 0; fr < 10; fr++) blocks(), draw(world, fr & 1);
-    float zoom = vf(fract_log2(deep.s / s));
+    float zoom = lev == deep.lev ? vf(fract_log2(deep.s / s)) : 9;
     snprintf(what, sizeof what, "world %d: 8 s silent, a second: zoom (octaves)", world);
     check(what, zoom < .05f, zoom);
-    snprintf(what, sizeof what, "world %d: 8 s silent: the notes' lead", world);
-    check(what, deep.go < .05f, deep.go);
 }
 int main(void)
 {
-    arithmetic();
     static const int worlds[2] = {9, 20};
     for (int i = 0; i < 2; i++) {
         for (int sc = 0; sc < 8; sc += 3) session(worlds[i], sc);
-        dive(worlds[i]);
-        steer(worlds[i]);
+        repeat(worlds[i]);
+        climb(worlds[i]);
         letgo(worlds[i]);
         silence(worlds[i]);
     }
