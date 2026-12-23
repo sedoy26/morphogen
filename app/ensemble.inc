@@ -185,7 +185,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     if (cv_layer < 0) return;
     int *p = lp[cv_layer];
     int voices = bound(p[HITS], 2, cv_cap);
-    int timbre = bound(p[MACHINE], 0, 7);
+    int timbre = bound(p[MACHINE], 0, 15);
     if (step != cv_step) {
         cv_step = step;
         cv_fraction = 0;
@@ -274,7 +274,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float width = p[FEEDBACK] * .00055f * (.35f + .65f * scatter);
     float level = p[LEVEL] * .01f * cv_gain * (.30f + .10f * cfg[ACT] * .01f);
     float gainv = level / (1.2f + .35f * voices);
-    static const float tg[8] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f};
+    static const float tg[16] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f,
+                                 .5f, .5f, .5f, .5f, .5f, .5f, .5f, .5f};
     gainv *= tg[timbre];
     float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
     int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0;

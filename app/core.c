@@ -77,7 +77,10 @@ enum {
     LPARAMS
 };
 /* the scene's effects: the hall (size, damping, mix, modulation) and the delay (time, feedback); morph_get/set 70.. */
-enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FXP_N = 8 };
+/* a scene's effect values (morph_get/set 70 + i): the hall and the delay; the ensemble's illusions (ensemble.inc);
+ * three controls the newer timbres share (DENSITY, TENSION, SPREAD); two spare */
+enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER,
+       FX_CONT, FX_T1, FX_T2, FX_T3, FXP_N = 16 };
 static int fxp[FXP_N];
 static void layer_defaults(int *p)
 {
@@ -88,6 +91,10 @@ static void layer_defaults(int *p)
     p[OCTAVE] = 2;
     p[WIDTH] = 60;
 }
+static void fx_extras(void) /* the illusions off, the timbre controls centred: every factory scene, every old save */
+{
+    for (int i = FX_HAAS; i < FXP_N; i++) fxp[i] = i >= FX_T1 && i <= FX_T3 ? 50 : 0;
+}
 static void fx_defaults(void)
 {
     fxp[HALL_SIZE] = 60;
@@ -96,10 +103,11 @@ static void fx_defaults(void)
     fxp[DLY_TIME] = 1;
     fxp[DLY_FDBK] = 40;
     fxp[HALL_MOD] = 50;
+    fx_extras();
 }
 static int fx_hi(int i)
 {
-    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i < 6 ? 100 : 0;
+    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i <= FX_T3 ? 100 : 0;
 }
 /* what the visual worlds hear: loudness, note hits, bass hits, the ensemble meeting (decaying 0..1) */
 static float minf(float a, float b)
@@ -493,7 +501,7 @@ void morph_layer_set(int l, int p, int val)
     if (l < 0 || l > 3 || p < 0 || p >= LPARAMS) return;
     int hi = 100, lo = 0;
     switch (p) {
-    case MACHINE: hi = 7; break;
+    case MACHINE: hi = 15; break; /* the ensemble's 16 timbres; a synth layer plays machine min(m, 7) */
     case GEN: hi = 9; break;
     case MODE: hi = 3; break;
     case LENGTH:
@@ -894,7 +902,7 @@ static void advance(void)
             d = counter_degree(l, d, k);
         cursor[l] = d;
         if (fxmask & (1 << 6)) d = 6 - d;
-        int machine = p[MACHINE], dur = beat * (30 + p[GATE]) / 220, bar = (pos / 16) % 8;
+        int machine = p[MACHINE] > 7 ? 7 : p[MACHINE], dur = beat * (30 + p[GATE]) / 220, bar = (pos / 16) % 8;
         int vel = 68 + (int)(rv % 17) + (k % 4 == 0 ? 11 : 0);
         if (composition) { /* phrase arc: statement, answer, extension, return. */
             if (l == 2) {
@@ -1273,7 +1281,7 @@ void morph_render(float *out, int frames)
                 w->env *= .992f;
             }
             int *p = lp[w->layer];
-            int m = p[MACHINE];
+            int m = p[MACHINE] > 7 ? 7 : p[MACHINE];
             float target = w->gate != 0 ? w->vel : 0;
             w->env += (target - w->env) * (w->gate ? attack[w->layer] : rel[w->layer]);
             w->age++;
@@ -1595,7 +1603,7 @@ void morph_scene_set(int s, int field, int value)
         field -= 32;
         int i = field % LPARAMS, lo = 0, hi = 100;
         switch (i) {
-        case MACHINE: hi = 7; break;
+        case MACHINE: hi = 15; break;
         case GEN: hi = 9; break;
         case MODE: hi = 3; break;
         case LENGTH:

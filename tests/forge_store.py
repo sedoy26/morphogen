@@ -3,10 +3,11 @@
 platform hands it to the app: what another firmware's leftovers, an older MORPHOGEN or a bit error the CRC missed
 would look like. The app must refuse it or clamp every value, and start.
 
-    forge_store.py IN.img OUT.img short|garbage|hostile
+    forge_store.py IN.img OUT.img short|garbage|hostile|hostile2
 short:   another firmware's object at the same place (100 bytes)
 garbage: the right length, random bytes
-hostile: the right length, magic, version and checksum, every value at its extreme (0xFF / 0xFFFF)"""
+hostile: the right length, magic, version and checksum, every value at its extreme (0xFF / 0xFFFF)
+hostile2: the same as an old session (version 2, 8 effect values a scene), which MORPHOGEN still loads"""
 import random
 import struct
 import sys
@@ -15,8 +16,10 @@ import zlib
 SECTOR_A = 0xFC000          # app.h APP_STORE_MAP: OBJ_SESSION's two sectors
 ST_MAGIC = 0x30583058
 PAYLOAD_OFF = 256
-L_N = 25
-SIZE = 4 + 2 + 2 + 4 + 4 + 8 + 8 * 32 * 2 + 8 * 4 * L_N + 8 * 128 + 4   # session_t, app.c
+L_N = 31                    # app.c's layer values
+SIZE2 = 4 + 2 + 2 + 4 + 4 + 8 + 8 * 32 * 2 + 8 * 4 * L_N + 8 * 128 + 8 * 8 + 4    # session_v2_t, app.c
+SIZE = SIZE2 + 8 * 8                                                               # session_t: fx[8][16]
+assert (SIZE2, SIZE) == (2620, 2684)
 
 
 def fnv(b):
@@ -32,9 +35,10 @@ def payload(kind):
         return bytes(rnd.randrange(256) for _ in range(100))
     if kind == "garbage":
         return bytes(rnd.randrange(256) for _ in range(SIZE))
-    head = struct.pack("<IHH", 0x3146524D, 1, SIZE) + bytes([0xFF] * 8) + bytes([0xFF] * 8)
-    body = head + b"\xff" * (SIZE - len(head) - 4)
-    assert len(body) == SIZE - 4
+    version, size = (2, SIZE2) if kind == "hostile2" else (3, SIZE)
+    head = struct.pack("<IHH", 0x3146524D, version, size) + bytes([0xFF] * 8) + bytes([0xFF] * 8)
+    body = head + b"\xff" * (size - len(head) - 4)
+    assert len(body) == size - 4
     return body + struct.pack("<I", fnv(body))
 
 

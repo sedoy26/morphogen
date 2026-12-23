@@ -83,9 +83,43 @@ static const uint32_t GOLDEN[8] = {0xaf8e6a1bu, 0xda786d68u, 0x2f0483c2u, 0xacdd
                                     0x7a98a11fu, 0xd7caf849u, 0xb435e266u, 0xc94a685eu};
 static double COST_MAX;
 
+/* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */
+static void controls_test(void)
+{
+    start(1);
+    int ok = 1;
+    for (int i = 6; i < 14; i++) {
+        morph_set(70 + i, 50);
+        ok &= morph_get(70 + i) == 50;
+        morph_set(70 + i, 300);
+        ok &= morph_get(70 + i) == 100;
+    }
+    check("illusion and timbre controls take 0..100", ok, 0);
+    morph_set(70 + 14, 50);
+    morph_set(70 + 15, 50);
+    check("the spare values stay 0", morph_get(84) == 0 && morph_get(85) == 0, morph_get(84));
+    int l = ens_layer();
+    morph_layer_set(l, MACHINE, 15);
+    check("an ensemble layer takes timbres up to 15", lp[l][MACHINE] == 15, lp[l][MACHINE]);
+    morph_layer_set(l, MACHINE, 99);
+    check("and no more", lp[l][MACHINE] == 15, lp[l][MACHINE]);
+    morph_set(70 + 6, 80);
+    morph_set(70 + 11, 10);
+    morph_scene(2, 0);
+    morph_block(256);
+    check("a factory scene loads with the illusions off", morph_get(76) == 0 && morph_get(80) == 0, morph_get(76));
+    check("and the timbre controls at 50", morph_get(81) == 50 && morph_get(83) == 50, morph_get(81));
+    int f = 32 + 4 * LPARAMS + 128;
+    morph_scene_set(3, f + 9, 66);
+    check("a scene's DOPPLER is stored with it", morph_scene_get(3, f + 9) == 66, morph_scene_get(3, f + 9));
+    check("scene fields cover 16 effect values", morph_scene_get(3, f + 15) == 0 && f + 16 == 32 + 4 * LPARAMS + 128 + FXP_N,
+          FXP_N);
+}
+
 int main(void)
 {
     char what[96];
+    controls_test();
     for (int s = 0; s < 8; s++) {
         uint32_t h = render_hash(s, 10);
         snprintf(what, sizeof what, "scene %d: the same sound as before (hash %08x)", s + 1, (unsigned)h);

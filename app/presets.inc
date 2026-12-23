@@ -115,6 +115,7 @@ static void presets_build(void)
                 for (int j = 0; j < 6; j++) lp[l][CUTOFF + j] = scene_tone[s][j];
         }
         for (int j = 0; j < 6; j++) fxp[j] = scene_fx[s][j];
+        fx_extras();
         reseed();
         composition = p->comp;
         manual_harmony = 0;

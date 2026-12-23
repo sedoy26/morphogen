@@ -8,20 +8,22 @@
  * the render publishes after each block. The visual worlds (morph_row) read only plain ints of the engine: a torn
  * read draws a pixel wrong for one frame, nothing more. */
 #include "core.h"
+#include <stddef.h>
 
 /* the engine's control ids (core.c) */
 enum {
     G_ACT, G_EVO, G_COLOR, G_SPACE, G_BPM, G_ROOT, G_EXT, G_RUN, G_MASK, G_SEED, G_FOCUS, G_VOL, G_FREEZE, G_SCENE,
     G_CHAN, G_CMD, G_STEP, G_FX, G_CLOCK, G_SCALE = 24, G_CHORD = 25, G_ARM = 26, G_CAPTURE = 27, G_QUEUED = 28,
     G_SWING = 29, G_FORM = 32, G_FORM_RAW = 33, G_COHERE = 35, G_COHERENCE = 50, G_STATS = 51, G_CAP = 60,
-    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 76
+    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 86
 };
 enum {
     L_MACHINE, L_GEN, L_MODE, L_LEVEL, L_PAN, L_LENGTH, L_HITS, L_ROTATE, L_PROB, L_RANGE, L_ATTACK, L_RELEASE,
     L_INDEX, L_RATIO, L_FEEDBACK, L_DETUNE, L_DELAY, L_REVERB, L_LFO_RATE, L_LFO_DEPTH, L_LFO_SHAPE, L_LFO_TARGET,
     L_GATE, L_MUTATION, L_LOCK, L_CUTOFF, L_RESO, L_BLOOM, L_DRIVE, L_OCTAVE, L_WIDTH, L_N
 };
-enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_N = 8 };   /* morph_get/set 70 + i */
+enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER, FX_CONT,
+       FX_DENSITY, FX_TENSION, FX_SPREAD, FX_N = 16 };   /* morph_get/set 70 + i (core.c) */
 #define G_FXP 70
 #define GEN_CONVERGE 9
 #define SCENE_FIELDS (32 + 4 * L_N + 128 + FX_N)
@@ -188,7 +190,7 @@ void app_panic(void)                       /* silence now (before an update rewr
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
 #define NWORLDS 21                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
-#define SES_VERSION 2u
+#define SES_VERSION 3u                      /* 3: 16 effect values a scene (the illusions, the timbre controls) */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -198,17 +200,35 @@ typedef struct {
     uint16_t global[8][32];
     uint8_t layer[8][4 * L_N];
     uint8_t pattern[8][128];
-    uint8_t fx[8][FX_N];                    /* each scene's hall and delay */
+    uint8_t fx[8][FX_N];                    /* each scene's hall, delay, illusions and timbre controls */
     uint32_t sum;
 } session_t;
-static session_t ses;
+typedef struct {                            /* version 2 (MORPHOGEN before the illusions): 8 effect values a scene */
+    uint32_t magic;
+    uint16_t version, size;
+    uint8_t slot, chan, cmd, sync, kbd, octave, rsv[2], world[8];
+    uint16_t global[8][32];
+    uint8_t layer[8][4 * L_N];
+    uint8_t pattern[8][128];
+    uint8_t fx[8][8];
+    uint32_t sum;
+} session_v2_t;
+static union {
+    session_t s;
+    session_v2_t v2;
+} ses_buf;
+#define ses ses_buf.s
 
-static uint32_t ses_sum(const session_t *s)
+static uint32_t sum_of(const void *s, uint32_t n)
 {
     const uint8_t *p = (const uint8_t *)s;
     uint32_t h = 2166136261u;
-    for (uint32_t i = 0; i < (uint32_t)((const uint8_t *)&s->sum - p); i++) h = (h ^ p[i]) * 16777619u;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
     return h;
+}
+static uint32_t ses_sum(const session_t *s)
+{
+    return sum_of(s, (uint32_t)offsetof(session_t, sum));
 }
 
 static struct {
@@ -224,10 +244,21 @@ static struct {
 
 static int session_load(void)
 {
-    int n = plat_store_load(OBJ_SESSION, &ses, sizeof ses);
-    if (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION || ses.size != sizeof ses
-        || ses.sum != ses_sum(&ses))
+    int n = plat_store_load(OBJ_SESSION, &ses_buf, sizeof ses_buf);
+    const session_v2_t *o = &ses_buf.v2;
+    int old = n == (int)sizeof *o && o->magic == SES_MAGIC && o->version == 2 && o->size == sizeof *o
+              && o->sum == sum_of(o, (uint32_t)offsetof(session_v2_t, sum));
+    if (!old && (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION || ses.size != sizeof ses
+                 || ses.sum != ses_sum(&ses)))
         return 0;
+    if (old) { /* the old effect values moved into the new layout (from the end, as the arrays overlap) */
+        uint8_t fx[8][8];
+        for (int s = 0; s < 8; s++)
+            for (int f = 0; f < 8; f++) fx[s][f] = o->fx[s][f];
+        for (int s = 0; s < 8; s++)
+            for (int f = 0; f < FX_N; f++)
+                ses.fx[s][f] = f < 6 ? fx[s][f] : f >= FX_DENSITY && f <= FX_SPREAD ? 50 : 0;
+    }
     for (int s = 0; s < 8; s++) {
         for (int f = 0; f < 32; f++) morph_scene_set(s, f, ses.global[s][f]);
         for (int f = 0; f < 4 * L_N; f++) morph_scene_set(s, 32 + f, ses.layer[s][f]);
@@ -303,7 +334,9 @@ void app_init(void)
 
 /* -------------------------------------------------------------------------------- the UI --- */
 static const char *const MACHINES[8] = {"ACID", "DUB", "FRACTAL", "DRIFT", "GLITCH", "RESON", "POLY", "TEXTURE"};
-static const char *const TIMBRES[8] = {"CHOIR", "GLASS", "ORGAN", "BOWED", "VAPOR", "SHIMMER", "REED", "ABYSS"};
+static const char *const TIMBRES[16] = {"CHOIR",   "GLASS", "ORGAN", "BOWED",    "VAPOR",   "SHIMMER",
+                                        "REED",    "ABYSS", "GRAIN", "STRING",   "TUBE",    "TABLE",
+                                        "PARTIALS", "XENAKIS", "FOLD", "FM6"};
 static const char *const TUNINGS[4] = {"JUST", "QUARTER", "SIXTH", "HARMONIC"};
 static const char *const GENS[10] = {"EUCLID", "TURING", "WALK", "ARP", "CHORD", "DRONE",
                                      "CELL", "MARKOV", "COUNTER", "CONVERGE"};
@@ -337,7 +370,7 @@ typedef struct {
     control_t c[4];
 } page_t;
 enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV,
-       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_N };
+       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -373,6 +406,10 @@ static const page_t PAGES[P_N] = {
               {"MIX", 0, G_FXP + FX_MIX, 2, F_NUM}, {"MOTION", 0, G_FXP + FX_MOD, 2, F_NUM}}},
     {"ECHO", {{"TIME", 0, G_FXP + FX_TIME, 1, F_DIV}, {"FEEDBACK", 0, G_FXP + FX_FDBK, 2, F_NUM},
               {"ECHO SEND", 1, L_DELAY, 2, F_NUM}, {"HALL SEND", 1, L_REVERB, 2, F_NUM}}},
+    {"ILLUSION", {{"HAAS", 0, G_FXP + FX_HAAS, 2, F_NUM}, {"TARTINI", 0, G_FXP + FX_TARTINI, 2, F_NUM},
+                  {"DEUTSCH", 0, G_FXP + FX_DEUTSCH, 2, F_NUM}, {"DOPPLER", 0, G_FXP + FX_DOPPLER, 2, F_NUM}}},
+    {"ILLUSION 2", {{"CONTINUITY", 0, G_FXP + FX_CONT, 2, F_NUM}, {"DENSITY", 0, G_FXP + FX_DENSITY, 2, F_NUM},
+                    {"TENSION", 0, G_FXP + FX_TENSION, 2, F_NUM}, {"SPREAD", 0, G_FXP + FX_SPREAD, 2, F_NUM}}},
 };
 
 static struct {
@@ -449,7 +486,7 @@ static void value_text(const control_t *c, int v, char *b)
     case F_SYNC: s = v ? "INTERNAL" : "AUTO"; break;
     case F_ONOFF: s = v ? "ON" : "OFF"; break;
     case F_COHERE: if (v < 0) s = "AUTO"; break;
-    case F_TIMBRE: s = TIMBRES[(unsigned)v % 8u]; break;
+    case F_TIMBRE: s = TIMBRES[(unsigned)v % 16u]; break;
     case F_TUNE: s = TUNINGS[(unsigned)(v - 1) % 4u]; break;
     case F_OCT: {
         static const char *const O[5] = {"-2", "-1", "0", "+1", "+2"};
@@ -493,6 +530,7 @@ static void turn(const control_t *c, int32_t e)
     int v = control_value(c) + e * c->step;
     char t[16];
     if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
+    if (c->fmt == F_MACH) v = clamp(v, 0, 7);  /* a synth's eight machines (the engine takes 15 for the ensemble) */
     if (c->fmt == F_COHERE && v < -1) v = -1;
     if (c->layer) post(C_LAYER, focus() * 32 + c->id, v);
     else post(C_SET, c->id, v);
@@ -618,7 +656,13 @@ static void button_down(uint32_t b, uint32_t btn)
         }
         break;
     case B_GLO: ui.page = sel ? P_SETUP : P_GLO; break;
-    case B_FX: ui.page = ui.page == P_FX ? P_HALL : ui.page == P_HALL ? P_ECHO : P_FX; break; /* FX, HALL, ECHO */
+    case B_FX: /* FX, HALL, ECHO, ILLUSION, ILLUSION 2 */
+        ui.page = ui.page == P_FX         ? P_HALL
+                  : ui.page == P_HALL     ? P_ECHO
+                  : ui.page == P_ECHO     ? P_ILLUSION
+                  : ui.page == P_ILLUSION ? P_ILLUSION2
+                                          : P_FX;
+        break;
     case B_EDIT: ui.page = P_EDIT; break;
     case B_ENV: ui.page = P_ENV; break;
     case B_LFO: ui.page = P_LFO; break;
@@ -767,7 +811,8 @@ static void draw_footer(void)
     } else {
         text_cat(t, LAYER_NAME[f]);
         text_cat(t, " ");
-        text_cat(t, (snap_l[f][L_GEN] == GEN_CONVERGE ? TIMBRES : MACHINES)[snap_l[f][L_MACHINE] % 8]);
+        text_cat(t, snap_l[f][L_GEN] == GEN_CONVERGE ? TIMBRES[snap_l[f][L_MACHINE] % 16]
+                                                     : MACHINES[snap_l[f][L_MACHINE] % 8]);
         text_cat(t, "/");
         text_cat(t, GENS[snap_l[f][L_GEN] % 10]);
         x = cv_text(x + 8, 2, &FONT_XS, t, (snap_g[G_MASK] >> f & 1) ? C_WHITE : C_DIM);

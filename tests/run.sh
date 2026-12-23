@@ -56,10 +56,14 @@ for base in (0xFC000, 0xFD000):            # both of the session's sectors: bit 
         d[base + i] ^= 0x5A
 open(sys.argv[2], "wb").write(d)
 PYEOF
+    cp tests/host/v2.img "$HO/v2.img"
+    "$1" tests/host/v2load.txt "$HO" > "$HO/v2load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v2load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v2load.log" | head; fail "version-2 session"; }
+    echo "  ok   a version-2 session loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"
     echo "  ok   damaged flash: refused, factory scenes, saves again"
-    for k in short garbage hostile; do
+    for k in short garbage hostile hostile2; do
         $PY tests/forge_store.py "$HO/saved.img" "$HO/forged.img" $k
         "$1" tests/host/forged.txt "$HO" > "$HO/forged-$k.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/forged-$k.log" && fail "forged session: $k"
