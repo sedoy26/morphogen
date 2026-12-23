@@ -31,6 +31,11 @@ echo "== the deep zooms (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/deep_test.c -o "$OUT/deep_test" -lm
 "$OUT/deep_test" | tee "$OUT/deep.log" | tail -1
 grep -q "deep: all ok" "$OUT/deep.log" || { cat "$OUT/deep.log"; fail deep; }
+echo "== the ensemble's sound (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sound_test.c \
+   -o "$OUT/sound_test" -lm
+"$OUT/sound_test" | tee "$OUT/sound.log" | tail -1
+grep -q "sound: all ok" "$OUT/sound.log" || { cat "$OUT/sound.log"; fail sound; }
 
 echo "== FM-1 build and its checks"
 $PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }
