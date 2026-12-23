@@ -96,7 +96,7 @@ if command -v emcc > /dev/null; then
     $NODE tests/emu_sound_test.mjs > "$OUT/emu-sound.log" 2>&1; tail -1 "$OUT/emu-sound.log"
     grep -q "FAIL" "$OUT/emu-sound.log" && { grep FAIL "$OUT/emu-sound.log"; fail "emulator: timbres and illusions"; }
     $NODE tests/emu_vis_test.mjs > "$OUT/emu-vis.log" 2>&1; tail -1 "$OUT/emu-vis.log"
-    grep -q "FAIL" "$OUT/emu-vis.log" && { grep FAIL "$OUT/emu-vis.log"; fail "emulator: the picture holds up the sound"; }
+    if grep -q "FAIL" "$OUT/emu-vis.log"; then grep FAIL "$OUT/emu-vis.log"; fail "emulator: the picture holds up the sound"; fi
 else
     echo "  (skipped: no emcc; ~/emsdk/emsdk_env.sh)"
 fi

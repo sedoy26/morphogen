@@ -138,6 +138,7 @@ static union {
     struct {
         uint8_t shown[14400], next[14400]; /* CLIFFORD: the picture's map, and the next one, built row by row */
     } clifford;
+    uint16_t deepmu[180][240]; /* MANDELBROT, MULTIBROT: the picture's smooth counts (deep.inc) */
 } scratch MORPH_POOL;
 #define segs scratch.segments
 #define quads scratch.polygons
@@ -1805,6 +1806,10 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     energy = bound(energy, 0, 100);
     color = bound(color, 0, 100);
     int ti = tick & 65535;
+    if (cachew != world) { /* another world had the shared pool: what the dives and CLIFFORD kept there is gone */
+        deep.init = 0;
+        cl.tick = -1;
+    }
     if (cachew != world || cachet != ti) cam_frame(world); /* a new frame: the camera moves on */
     float t = cam.t, e = energy * .01f, c = color * .01f;
     if (cachew != world || cachet != ti) { /* (once a picture: the energy and colour are this picture's from its

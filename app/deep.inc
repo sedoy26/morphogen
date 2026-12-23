@@ -78,6 +78,8 @@ static const float dive_z3[][5] = {
 #define DIVE_N3 (int)(sizeof dive_z3 / sizeof dive_z3[0])
 #define DIVE_S0 1.5f    /* the whole set's view: its half-width */
 #define DIVE_STK 64     /* the copies dived through, remembered for the way back */
+#define DEEP_BUDGET9 130000  /* a frame's iterations at most (a quarter of what a whole picture cost on average)  */
+#define DEEP_BUDGET20 157000
 
 static struct {
     int world, power, scene, init;
@@ -85,6 +87,8 @@ static struct {
     unsigned char stk[DIVE_STK];  /* the copies above, for the way back up */
     float u;                      /* how far into the dive: 0 the whole set, 1 the copy filling the view */
     float s, rot, cx, cy, cr, sr; /* the view: half-width, turn, centre (the current set's coordinates) */
+    float R, A0, B0;              /* the level's turn (fixed along a dive), the centre in the turned frame */
+    int gen;                      /* the level's number, for the picture's lines (a swap: all of them old) */
     float spin, flow, hx, hy;     /* the music's turn, the colours' flow, the way the notes point */
     int maxit;
     float lo, span, mulo, musum;  /* the colours' range: eased, and this frame's */
@@ -98,6 +102,25 @@ static struct {
     int fdir, fmaxit;             /* fdir: +1 the level before was the set above (the copy in it), -1 the copy */
 } deep;
 
+/* the picture's lines. The counts are kept in 240 stored columns by 180 stored rows: stored column k holds them at
+ * one coordinate a[k] of the level's turned frame, stored row k at b[k], so a count is the set's at (a, b) of its
+ * column and row. Each column x of the screen shows a stored column (ca[x]), each row a stored row (cb[y]): moving
+ * the picture is choosing, for each, the stored line nearest where it should be (nothing copied); two may show the
+ * same one, then a free one takes the new counts when it is computed anew */
+static struct {
+    float a[240], b[180];          /* the stored lines' coordinates */
+    uint16_t ga[240], gb[180];     /* the level each was computed at */
+    int16_t ca[240], cb[180];      /* the screen's lines: which stored line each shows */
+    float ia[240], ib[180];        /* where the screen's lines should be, this frame */
+    float pa[240], pb[180];        /* their claims on this frame's work */
+    uint8_t na[240], nb[180];      /* how many screen lines show each stored line */
+    int16_t sa[240], sb[180];      /* the shown stored lines, by coordinate */
+    uint16_t stamp[240], now;      /* (each stored line computed once in a pass) */
+    uint16_t line[240];
+    int built;
+} dl;
+#define deep_cache scratch.deepmu
+static void deep_cache_frame(void);
 static const float *dive_copy(int t) { return deep.power == 3 ? dive_z3[t] : dive_z2[t]; }
 static int dive_count(void) { return deep.power == 3 ? DIVE_N3 : DIVE_N2; }
 static float dive_home(void) { return deep.power == 3 ? 0 : -.6f; }
@@ -137,10 +160,14 @@ static void dive_view(void)
     float k = g * (1 - deep.u);
     deep.cx = ex + (H - ex) * k;
     deep.cy = ey + (0 - ey) * k;
-    deep.rot = anglef(m[3], m[2]) * deep.u + deep.spin;
+    deep.rot = deep.R; /* (no turn along a dive: the picture's rows and columns stay rows and columns) */
     deep.cr = vc(deep.rot);
     deep.sr = vs(deep.rot);
+    deep.A0 = deep.cx * deep.cr + deep.cy * deep.sr;
+    deep.B0 = -deep.cx * deep.sr + deep.cy * deep.cr;
 }
+static void deep_swap_down(int t);
+static void deep_swap_up(int t);
 static void deep_init(int world)
 {
     deep.world = world;
@@ -157,7 +184,10 @@ static void deep_init(int world)
     deep.maxit = 128;
     for (int k = 0; k < 4; k++) deep.lv[k] = 0;
     deep.fade = 0;
+    deep.R = 0;
+    deep.gen = 1;
     deep.init = 1;
+    dl.built = 0;
     dive_view();
 }
 /* the speed along a dive: quick past the whole set's body and past the copy's (dark insides), slower in between,
@@ -198,8 +228,7 @@ static void deep_frame(int world, float dt, float dz)
         }
         deep.stk[deep.sp++] = (unsigned char)deep.t;
         dive_fade(deep.t, +1, 96 + (int)(36 * dive_copy(deep.t)[4]));
-        deep.cr = vc(deep.spin); /* (the way picked as the new set is seen: turned by the music only) */
-        deep.sr = vs(deep.spin);
+        deep_swap_down(deep.t); /* (the copy is the set: its picture carries on, in the set's own coordinates) */
         deep.t = dive_pick(deep.t);
         deep.u = left / dive_decades(deep.t);
         deep.lev++;
@@ -209,19 +238,16 @@ static void deep_frame(int world, float dt, float dz)
         float left = deep.u * dive_decades(deep.t);
         int prev = deep.t;
         if (deep.sp > 0) deep.t = deep.stk[--deep.sp];
-        else { /* above where it started: a set above, the way the notes point (or the table's) */
-            deep.cr = vc(deep.spin);
-            deep.sr = vs(deep.spin);
+        else /* above where it started: a set above, the way the notes point (or the table's) */
             deep.t = dive_pick(prev);
-        }
+        deep_swap_up(deep.t); /* (the set is a copy in the set above) */
         deep.u = 1 + left / dive_decades(deep.t);
         dive_fade(deep.t, -1, 96);
         deep.lev--;
         deep.recolor = 1;
     }
     deep.fade = maxf(0, deep.fade - dt / .6f);
-    /* the turn, slowly, with the voices' strays; the colours flow with the music's motion */
-    deep.spin += dt * .03f * clampf(vis_stray / 3, -1, 1);
+    /* the colours flow with the music's motion */
     deep.flow += dt * (.004f + .02f * vis_motion);
     dive_view();
 
@@ -267,6 +293,7 @@ static void deep_frame(int world, float dt, float dz)
     deep.musum = 0;
     deep.mun = 0;
     deep.iters = deep.px = deep.inside = 0;
+    deep_cache_frame();
 }
 
 /* the smooth escape count at a point of the screen (half-widths), or -1 inside */
@@ -322,81 +349,247 @@ static float dive_mu(float X, float Y, int old)
     if (n >= lim) return -1;
     return n + 1 - fract_log2(maxf(1.0001f, .5f * fract_log2(r2))) * (three ? .63092975f : 1);
 }
-static Ink deep_pixel(int x, int y, float c, float *mu_out)
+/* ------------------------------------------------------------------- the picture, kept from frame to frame --- */
+/* the smooth count at a point of the level's turned frame (a, b), coded: 0xFFFF inside, else (mu + 8) * 32 */
+static uint16_t deep_cell(float a, float b)
 {
-    static const unsigned char bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-    int old = deep.fade > (bayer[(y & 3) * 4 + ((x >> 1) & 3)] + .5f) / 16;
-    float mu = dive_mu((x + .5f - 120) / 120, (y + .5f - 110) / 120, old);
-    deep.px++;
-    if (mu < 0) {
-        deep.inside++;
-        *mu_out = -1;
-        Ink in = fract_palette(.62f + .15f * c + music_chord() * .5f, deep.scene & 1);
-        return light(in, .08f);
+    float cx = a * deep.cr - b * deep.sr, cy = a * deep.sr + b * deep.cr;
+    float zx = 0, zy = 0, r2 = 0, qx = 0, qy = 0, eps = deep.s * 1e-4f;
+    int n = 0, lim = deep.maxit, three = deep.power == 3, next = 8;
+    if (!three) { /* the main cardioid and the period-2 disc: inside, at once */
+        float ax = cx - .25f, q = ax * ax + cy * cy;
+        if (q * (q + ax) < .25f * cy * cy || (cx + 1) * (cx + 1) + cy * cy < .0625f) {
+            deep.iters++;
+            return 0xFFFF;
+        }
     }
-    *mu_out = old ? mu + 1000 : mu; /* (never stood in for by the other level's neighbours) */
-    if (!old) {
-        if (mu < deep.mulo) deep.mulo = mu;
-        deep.musum += mu;
-        deep.mun++;
+    for (; n < lim; n++) {
+        float tx;
+        if (three) {
+            float x2 = zx * zx, y2 = zy * zy;
+            tx = zx * (x2 - 3 * y2) + cx;
+            zy = zy * (3 * x2 - y2) + cy;
+        } else {
+            tx = zx * zx - zy * zy + cx;
+            zy = 2 * zx * zy + cy;
+        }
+        zx = tx;
+        r2 = zx * zx + zy * zy;
+        if (r2 > 65536) break;
+        if (vf(zx - qx) + vf(zy - qy) < eps) { /* back where it was: a cycle, inside */
+            n = lim;
+            break;
+        }
+        if (n == next) qx = zx, qy = zy, next *= 2;
     }
-    /* the colours: the counts over their range, banded on a log scale (the far field slow, the edge's bands close),
-     * flowing; the edge bright, the far field darker but never empty */
-    float u = old ? maxf(0, (mu - deep.olo) / deep.ospan) : maxf(0, (mu - deep.lo) / deep.span);
-    float v = fract_log2(1 + u) * 1.6f + .14f * c + deep.flow + .5f * (deep.scene & 2);
-    Ink col = fract_palette(v, deep.scene & 1);
-    float gain = .45f + .55f * sat(u * .8f);
-    return light(col, gain * (.88f + .12f * vc(u * 18.849556f)));
+    deep.iters += (uint32_t)(n < lim ? n + 1 : lim);
+    if (n >= lim) return 0xFFFF;
+    float mu = n + 1 - fract_log2(maxf(1.0001f, .5f * fract_log2(r2))) * (three ? .63092975f : 1);
+    return (uint16_t)clampf((mu + 8) * 32, 0, 65534);
 }
-
-/* A row of the picture. Every other pixel of every other row is computed; one between them is the mean of its two
- * neighbours when they are both outside and within half a count of each other (a smooth band), or both inside; else
- * computed too. The rows come in order (y, y + 1, ...) within a frame; a row asked out of turn is computed whole. */
-static float deep_mu[2][240];
-static uint16_t deep_px[2][240];
-static int deep_ky = -1, deep_kt = -1; /* the key row held in [1]: its y, its frame */
-static int deep_same(float a, float b) { return (a >= 0 && b >= 0 && vf(a - b) < .5f) || (a < 0 && b < 0); }
-static void deep_key(int y, float c, float f, float *mu, uint16_t *px) /* a row: the even pixels, the odd between */
+static float deep_icol(int x) { return deep.A0 + deep.s * ((x + .5f - 120) / 120); }
+static float deep_irow(int y) { return deep.B0 + deep.s * ((y + 20 + .5f - 110) / 120); }
+static uint32_t deep_budget(void) { return deep.power == 3 ? DEEP_BUDGET20 : DEEP_BUDGET9; }
+/* the shown stored lines, sorted by coordinate (they are nearly sorted already) */
+static int deep_sorted(const float *v, const uint8_t *n, int16_t *out, int len)
 {
-    for (int x = 0; x < 240; x += 2) px[x] = pack(light(deep_pixel(x, y, c, &mu[x]), f));
-    for (int x = 1; x < 240; x += 2)
-        if (x < 239 && deep_same(mu[x - 1], mu[x + 1])) {
-            mu[x] = mu[x - 1] < 0 ? -1 : .5f * (mu[x - 1] + mu[x + 1]);
-            px[x] = pack(mix(unpack(px[x - 1]), unpack(px[x + 1]), .5f));
-        } else
-            px[x] = pack(light(deep_pixel(x, y, c, &mu[x]), f));
+    int m = 0;
+    for (int k = 0; k < len; k++) {
+        if (!n[k]) continue;
+        int i = m++;
+        while (i > 0 && v[out[i - 1]] > v[k]) out[i] = out[i - 1], i--;
+        out[i] = (int16_t)k;
+    }
+    return m;
 }
+/* each screen line takes the shown stored line nearest where it should be (both in order: a walk finds them) */
+static void deep_nearest(const float *v, const int16_t *sorted, int m, const float *want, int16_t *pick, int len)
+{
+    int k = 0;
+    for (int i = 0; i < len; i++) {
+        while (k + 1 < m && vf(v[sorted[k + 1]] - want[i]) <= vf(v[sorted[k]] - want[i])) k++;
+        pick[i] = sorted[k];
+    }
+}
+static void deep_counts(void)
+{
+    for (int k = 0; k < 240; k++) dl.na[k] = 0;
+    for (int k = 0; k < 180; k++) dl.nb[k] = 0;
+    for (int x = 0; x < 240; x++) dl.na[dl.ca[x]]++;
+    for (int y = 0; y < 180; y++) dl.nb[dl.cb[y]]++;
+}
+/* screen column x computed anew where it should be, into its own stored column (a free one if it shares), at every
+ * shown stored row: all of it, or nothing if the frame's budget runs out on the way */
+static int deep_col(int x)
+{
+    int k = dl.ca[x];
+    if (dl.na[k] > 1)
+        for (k = 0; k < 240 && dl.na[k]; k++) {
+        }
+    float a = dl.ia[x];
+    dl.now++;
+    for (int y = 0; y < 180; y++) {
+        int r = dl.cb[y];
+        if (dl.stamp[r] == dl.now) continue;
+        dl.stamp[r] = dl.now;
+        if (deep.iters > deep_budget()) return 0;
+        dl.line[r] = deep_cell(a, dl.b[r]);
+    }
+    dl.now++;
+    for (int y = 0; y < 180; y++) {
+        int r = dl.cb[y];
+        if (dl.stamp[r] == dl.now) continue;
+        dl.stamp[r] = dl.now;
+        deep_cache[r][k] = dl.line[r];
+    }
+    dl.na[dl.ca[x]]--;
+    dl.na[k]++;
+    dl.ca[x] = (int16_t)k;
+    dl.a[k] = a;
+    dl.ga[k] = (uint16_t)deep.gen;
+    return 1;
+}
+static int deep_rowline(int y)
+{
+    int k = dl.cb[y];
+    if (dl.nb[k] > 1)
+        for (k = 0; k < 180 && dl.nb[k]; k++) {
+        }
+    float b = dl.ib[y];
+    dl.now++;
+    for (int x = 0; x < 240; x++) {
+        int c = dl.ca[x];
+        if (dl.stamp[c] == dl.now) continue;
+        dl.stamp[c] = dl.now;
+        if (deep.iters > deep_budget()) return 0;
+        dl.line[c] = deep_cell(dl.a[c], b);
+    }
+    dl.now++;
+    for (int x = 0; x < 240; x++) {
+        int c = dl.ca[x];
+        if (dl.stamp[c] == dl.now) continue;
+        dl.stamp[c] = dl.now;
+        deep_cache[k][c] = dl.line[c];
+    }
+    dl.nb[dl.cb[y]]--;
+    dl.nb[k]++;
+    dl.cb[y] = (int16_t)k;
+    dl.b[k] = b;
+    dl.gb[k] = (uint16_t)deep.gen;
+    return 1;
+}
+/* a screen line's claim on this frame's work: how far its stored line is from where it should be (in pixels), the
+ * old level's first; every 4th line before every 2nd before the rest (coarse to fine) */
+static float deep_claim(float have, float want, int gen, int i)
+{
+    float px = deep.s / 120, e = vf(have - want) / px;
+    if (gen != deep.gen) e = 1000;
+    else if (e < .01f) return 0;
+    return e * ((i & 3) == 0 ? 4 : (i & 1) == 0 ? 2 : 1);
+}
+static void deep_cache_frame(void)
+{
+    for (int x = 0; x < 240; x++) dl.ia[x] = deep_icol(x);
+    for (int y = 0; y < 180; y++) dl.ib[y] = deep_irow(y);
+    if (!dl.built) { /* the first picture: every 4th count of every 4th line, shown for its neighbours too (then
+                      * refined) */
+        for (int x = 0; x < 240; x++) dl.a[x] = dl.ia[x], dl.ga[x] = (uint16_t)deep.gen, dl.ca[x] = (int16_t)(x & ~3);
+        for (int y = 0; y < 180; y++) dl.b[y] = dl.ib[y], dl.gb[y] = (uint16_t)deep.gen, dl.cb[y] = (int16_t)(y & ~3);
+        for (int y = 0; y < 180; y += 4)
+            for (int x = 0; x < 240; x += 4) deep_cache[y][x] = deep_cell(dl.a[x], dl.b[y]);
+        for (int k = 0; k < 240; k++) dl.stamp[k] = 0;
+        dl.now = 0;
+        dl.built = 1;
+        deep.iters = 0; /* (that picture's cost is its own: the budget is the frames') */
+    }
+    /* the picture moved: each screen line to the stored line nearest where it should be now */
+    deep_counts();
+    int ma = deep_sorted(dl.a, dl.na, dl.sa, 240), mb = deep_sorted(dl.b, dl.nb, dl.sb, 180);
+    deep_nearest(dl.a, dl.sa, ma, dl.ia, dl.ca, 240);
+    deep_nearest(dl.b, dl.sb, mb, dl.ib, dl.cb, 180);
+    deep_counts();
+    /* the stalest lines anew, as far as the budget goes */
+    for (int x = 0; x < 240; x++) dl.pa[x] = deep_claim(dl.a[dl.ca[x]], dl.ia[x], dl.ga[dl.ca[x]], x);
+    for (int y = 0; y < 180; y++) dl.pb[y] = deep_claim(dl.b[dl.cb[y]], dl.ib[y], dl.gb[dl.cb[y]], y);
+    for (;;) {
+        float best = 0;
+        int bi = -1, row = 0;
+        for (int x = 0; x < 240; x++)
+            if (dl.pa[x] > best) best = dl.pa[x], bi = x, row = 0;
+        for (int y = 0; y < 180; y++)
+            if (dl.pb[y] > best) best = dl.pb[y], bi = y, row = 1;
+        if (bi < 0) break;
+        if (!(row ? deep_rowline(bi) : deep_col(bi))) break; /* (the budget spent) */
+        if (row) dl.pb[bi] = 0;
+        else dl.pa[bi] = 0;
+    }
+}
+static void deep_swap_down(int t) /* copy t fills the view and becomes the set: c' = (c - N) / S */
+{
+    const float *m = dive_copy(t);
+    float S = rootf(m[2] * m[2] + m[3] * m[3]);
+    float NA = m[0] * deep.cr + m[1] * deep.sr, NB = -m[0] * deep.sr + m[1] * deep.cr;
+    for (int x = 0; x < 240; x++) dl.a[x] = (dl.a[x] - NA) / S;
+    for (int y = 0; y < 180; y++) dl.b[y] = (dl.b[y] - NB) / S;
+    deep.R -= anglef(m[3], m[2]);
+    deep.cr = vc(deep.R);
+    deep.sr = vs(deep.R);
+    deep.gen++;
+}
+static void deep_swap_up(int t) /* the set becomes copy t in the set above: c = N + S c' */
+{
+    const float *m = dive_copy(t);
+    float S = rootf(m[2] * m[2] + m[3] * m[3]);
+    deep.R += anglef(m[3], m[2]);
+    deep.cr = vc(deep.R);
+    deep.sr = vs(deep.R);
+    float NA = m[0] * deep.cr + m[1] * deep.sr, NB = -m[0] * deep.sr + m[1] * deep.cr;
+    for (int x = 0; x < 240; x++) dl.a[x] = NA + S * dl.a[x];
+    for (int y = 0; y < 180; y++) dl.b[y] = NB + S * dl.b[y];
+    deep.gen++;
+}
+/* A row of the picture, from the kept counts: the branches' bends move where each pixel is read (a few pixels),
+ * the old level's lines (just after a swap) in that level's colours until they are computed anew */
 static void deep_row(int y, int tick, float c, float f, uint16_t *out)
 {
-    int key = ((y - 20) & 1) == 0;
-    if (key || y < 20 || y >= 199) {
-        if (deep_kt == tick && deep_ky == y) { /* held from the row before */
-            for (int x = 0; x < 240; x++) out[x] = deep_px[1][x], deep_mu[0][x] = deep_mu[1][x];
-        } else {
-            deep_key(y, c, f, deep_mu[0], out);
-        }
-        for (int x = 0; x < 240; x++) deep_px[0][x] = out[x];
-        deep_ky = y; /* [0] now holds row y */
-        deep_kt = tick;
+    (void)tick;
+    int yy = y - 20;
+    if (yy < 0 || yy >= 180 || !dl.built) {
+        for (int x = 0; x < 240; x++) out[x] = 0;
         return;
     }
-    /* an odd row: between the key row above (held in [0], if this frame's) and the next, computed now */
-    if (!(deep_kt == tick && deep_ky == y - 1)) {
-        deep_key(y, c, f, deep_mu[0], out);
-        for (int x = 0; x < 240; x++) deep_px[0][x] = out[x];
-        deep_ky = y;
-        deep_kt = tick;
-        return;
-    }
-    deep_key(y + 1, c, f, deep_mu[1], deep_px[1]);
+    Ink in = light(light(fract_palette(.62f + .15f * c + music_chord() * .5f, deep.scene & 1), .08f), f);
+    uint16_t inpx = pack(in);
+    float Y = (y + .5f - 110) / 120;
     for (int x = 0; x < 240; x++) {
-        float a = deep_mu[0][x], b = deep_mu[1][x];
-        if (deep_same(a, b)) {
-            out[x] = pack(mix(unpack(deep_px[0][x]), unpack(deep_px[1][x]), .5f));
-        } else {
-            float m;
-            out[x] = pack(light(deep_pixel(x, y, c, &m), f));
+        float X = (x + .5f - 120) / 120, dx = 0, dy = 0;
+        for (int r = 0; r < 4; r++) { /* the regions' bends: the branches passing there move */
+            float ax = X - deep.bend[r][0], ay = Y - deep.bend[r][1], w = 1 / (1 + 8 * (ax * ax + ay * ay));
+            dx += w * deep.bend[r][2];
+            dy += w * deep.bend[r][3];
         }
+        int sx = bound(x + (int)flr(dx * 120 + .5f), 0, 239), sy = bound(yy + (int)flr(dy * 120 + .5f), 0, 179);
+        int kc = dl.ca[sx], kr = dl.cb[sy];
+        uint16_t q = deep_cache[kr][kc];
+        deep.px++;
+        if (q == 0xFFFF) {
+            deep.inside++;
+            out[x] = inpx;
+            continue;
+        }
+        float mu = q * (1.f / 32) - 8;
+        int old = dl.ga[kc] != deep.gen && dl.gb[kr] != deep.gen;
+        if (!old && (x & 3) == 0 && (yy & 3) == 0) {
+            if (mu < deep.mulo) deep.mulo = mu;
+            deep.musum += mu;
+            deep.mun++;
+        }
+        /* the colours: the counts over their range, banded on a log scale (the far field slow, the edge's bands
+         * close), flowing; the edge bright, the far field darker but never empty */
+        float u = old ? maxf(0, (mu - deep.olo) / deep.ospan) : maxf(0, (mu - deep.lo) / deep.span);
+        float v = fract_log2(1 + u) * 1.6f + .14f * c + deep.flow + .5f * (deep.scene & 2);
+        Ink col = fract_palette(v, deep.scene & 1);
+        float gain = .45f + .55f * sat(u * .8f);
+        out[x] = pack(light(light(col, gain * (.88f + .12f * vc(u * 18.849556f))), f));
     }
-    deep_ky = y + 1; /* [1] holds the next key row */
 }

@@ -138,7 +138,7 @@ static void session(int world, int scene)
     fresh(world, scene);
     static float c[900];
     int n = 900, k = 64, next = 30, off = -1, plain = 0, full = 0, bad = 0;
-    uint32_t seed = 7 + scene, worst = 0;
+    uint32_t seed = 7 + scene, worst = 0, over = 0, budget = world == 9 ? DEEP_BUDGET9 : DEEP_BUDGET20;
     double iters = 0;
     float esum = 0;
     for (int fr = 0; fr < n; fr++) {
@@ -148,6 +148,7 @@ static void session(int world, int scene)
         c[fr] = fr ? change() : 0;
         iters += frame_iters;
         if (frame_iters > worst) worst = frame_iters;
+        over += fr > 1 && frame_iters > budget * 1.02f; /* (the first picture of a world: built coarse, at once) */
         bad += !(deep.s > 0 && deep.s < 2 && deep.u >= 0 && deep.u < 1 && vf(deep.cx) + vf(deep.cy) < 4);
         if (fr % 5 == 0) {
             float e, in;
@@ -169,6 +170,9 @@ static void session(int world, int scene)
     check(what, iters / n < 900e3, (float)(iters / n / 1e3));
     snprintf(what, sizeof what, "world %d scene %d: iterations, the worst frame (thousands)", world, scene + 1);
     check(what, worst < 2800e3, worst / 1e3f);
+    snprintf(what, sizeof what, "world %d scene %d: frames over the budget of %u (a level swap too)", world, scene + 1,
+             budget);
+    check(what, over == 0, (float)over);
     snprintf(what, sizeof what, "world %d scene %d: no frame jumps (worst change / local median)", world, scene + 1);
     float j = jumps(c, n);
     check(what, j < 3, j);
@@ -256,6 +260,24 @@ static void letgo(int world)
     snprintf(what, sizeof what, "world %d: the release frame changes no more than held ones", world);
     check(what, at <= 1.5f * held + .3f, at);
 }
+/* a view held still: within a second (50 pictures at the budget) the picture is the full render of that view */
+static void sharpen(int world)
+{
+    char what[96];
+    fresh(world, 1);
+    int k = 64, next = 30, off = -1;
+    uint32_t seed = 5;
+    for (int fr = 0; fr < 200; fr++) noodle(&seed, fr, &k, &next, &off), blocks(), draw(world, fr & 1);
+    for (int fr = 0; fr < 50; fr++) { /* the camera held: its frame with no time passed, then the rows */
+        deep_frame(world, 0, 0);
+        for (int y = 20; y < 200; y++) deep_row(y, tick, .5f, 1, fb[0][0]);
+    }
+    int same = 0;
+    for (int y = 0; y < 180; y++)
+        for (int x = 0; x < 240; x++) same += deep_cache[dl.cb[y]][dl.ca[x]] == deep_cell(deep_icol(x), deep_irow(y));
+    snprintf(what, sizeof what, "world %d: a held view, after 1 s the full render's (share of pixels)", world);
+    check(what, same >= .99f * 180 * 240, same / (180.f * 240));
+}
 static void silence(int world)
 {
     char what[96];
@@ -283,6 +305,7 @@ int main(void)
         repeat(worlds[i]);
         climb(worlds[i]);
         letgo(worlds[i]);
+        sharpen(worlds[i]);
         silence(worlds[i]);
     }
     printf(fails ? "deep: %d FAILED\n" : "deep: all ok\n", fails);
