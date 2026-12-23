@@ -23,25 +23,33 @@ Holding a key pulls the voices together onto the chord it plays; letting go lets
 |---|---|---|---|---|---|---|
 | 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | MANDELBROT |
 | 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | NEWTON |
-| 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | BURNING SHIP |
-| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | TRICORN |
-| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | PHOENIX |
-| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | JULIA |
-| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | KALEIDO |
-| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | CHORD JULIA |
+| 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | JULIA |
+| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | CHORD JULIA |
+| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | BURNING SHIP |
+| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | PHOENIX |
+| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | TRICORN |
+| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
 
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
 
-Twenty visual worlds (HOME + ALGO). The fractals are journeys: each shows the whole set, dives about 3000x into its
-edge (the camera probes the set for where it escapes slowest, refining as it goes deeper; the burning ship and the
-tricorn go to known places found offline, since elsewhere deep down they are noise or smooth bands), holds there, and
-comes back out; about 40 s each, every dive somewhere else. They run on a clock paced by the music (faster as it
-swells, hits and blooms): bass hits punch the zoom, a chord change turns the view, the palette cycles faster when the
-ensemble meets, and between dives the sets themselves breathe with the music (NEWTON grows tendrils as the voices
-scatter, CHORD JULIA's constant is pushed by their microtonal strays, LYAPUNOV's sequence and CLIFFORD's shape are the
-chord's).
+Twenty visual worlds (HOME + ALGO). JULIA, CHORD JULIA, MANDELBROT and NEWTON zoom endlessly: a Julia set is
+self-similar at each of its repelling periodic points (zoomed by the cycle's multiplier and turned by its angle, it is
+the same picture again), so the camera zooms within one such band and wraps, seamlessly, for ever; pixels near the
+point jump through the linear region straight to where they escape, so the cost is the same at any depth. MANDELBROT
+does it at Misiurewicz points (checked offline in float32: the same escape counts, shifted by the period), NEWTON at
+its pole. The sets are made from the music as they are drawn: JULIA's constant follows the voices' strays from their
+chord tones, CHORD JULIA's sits at the chord's angle on the main cardioid's edge and leaves it as the voices scatter,
+NEWTON relaxes as they scatter; the periodic point is tracked as the set changes.
+
+How things move is how the music moves: the engine measures the ensemble's pitch drift (semitones a second), the
+note density and the hits, smoothed quickly when it rises and slowly when it settles. The zoom's speed (about 0.1 to
+0.7 decades a second), the turning (its direction from whether the voices stray up or down), the drift of the view,
+and how fast the sets change all follow it: a held, still chord gives a slow, smooth glide; fast drifting voices a
+rush. Bass hits punch the zoom; the palette cycles faster when the ensemble meets. The other fractals (BURNING SHIP,
+TRICORN, PHOENIX, LYAPUNOV, KALEIDO, CLIFFORD) take journeys into their known detail and back, on the same musical
+clock.
 
 ## Controls
 

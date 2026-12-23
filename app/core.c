@@ -112,6 +112,12 @@ static float maxf(float a, float b)
 }
 static float vis_level, vis_hit, vis_bass, vis_bloom, vis_prevcohere;
 static float vis_clock, vis_pal; /* the visual worlds' clock (seconds, paced by the music) and palette drift */
+/* how the music moves, for the visuals: the ensemble's pitch drift (semitones a second, its sounding voices'
+ * mean), the note rate (a second), the voices' mean signed stray from their chord tones, and MOTION, all of them
+ * (0 still .. ~1.5 busy) */
+static float vis_drift, vis_rate, vis_stray, vis_motion, vis_prevpitch[8];
+static int vis_notes;
+static uint32_t vis_ms, vis_samples; /* real time, from the samples rendered */
 static void convergence_reset(void);
 static void harmony_reset(void);
 static int cv_override, cv_layer;
@@ -279,6 +285,7 @@ static void note(int n, int l, int vel, int dur, int manual)
         .manual = manual};
     if (l == 0) bass_before = lastnote[0];
     float hv = vel / 127.f;
+    vis_notes++;
     if (hv > vis_hit) vis_hit = hv;
     if ((l == 0 || n < 48) && hv > vis_bass) vis_bass = hv;
     lastnote[l] = n;
@@ -361,6 +368,9 @@ void morph_init(int rate)
     fxclear();
     fx_defaults();
     vis_level = vis_hit = vis_bass = vis_bloom = vis_prevcohere = vis_clock = vis_pal = 0;
+    vis_drift = vis_rate = vis_stray = vis_motion = 0;
+    vis_notes = 0;
+    for (int j = 0; j < 8; j++) vis_prevpitch[j] = 0;
     convergence_reset();
     for (int i = 0; i < 16; i++) v[i] = (Voice){0};
     for (int l = 0; l < 4; l++) {
@@ -628,8 +638,8 @@ int morph_get(int id)
     case 64: return key_moved;
     case 66: return cv_cap;
     case 67: return stat_sick;
-    case 68: return (int)(vis_level * 1000);
-    case 69: return (int)(vis_hit * 1000);
+    case 68: return (int)(vis_drift * 1000);
+    case 69: return (int)(vis_motion * 1000);
     default:
         if (id >= 70 && id < 70 + FXP_N) return fxp[id - 70];
         return id >= 0 && id < 32 ? cfg[id] : 0;
@@ -1371,9 +1381,34 @@ void morph_render(float *out, int frames)
     vis_bloom *= 1 - clampf(frames / (sr * 1.6f), 0, 1);
     if (cv_cohere > .85f && vis_prevcohere <= .85f) vis_bloom = 1;
     vis_prevcohere = cv_cohere;
-    {   /* the visuals' clock runs faster as the music swells, hits and blooms */
+    {   /* how the music moves; the visuals' clock runs with it */
         float dt = frames / (float)sr;
-        vis_clock += dt * (.55f + .9f * vis_level + .45f * vis_hit + .6f * vis_bloom);
+        float moved = 0, stray = 0, w = 0;
+        for (int j = 0; j < EN_N && j < 8; j++) {
+            float a = cv[j].env * cv_gain;
+            moved += a * absf(cv[j].pitch - vis_prevpitch[j]);
+            stray += a * clampf(cv[j].pitch - cv[j].target, -6, 6);
+            w += a;
+            vis_prevpitch[j] = cv[j].pitch;
+        }
+        float drift = w > .05f ? clampf(moved / w / dt, 0, 24) : 0; /* semitones a second */
+        float rate = vis_notes / dt;
+        vis_notes = 0;
+        /* fast to rise, slow to settle: a burst of drift moves things at once, calm comes back gently */
+        vis_drift += (drift - vis_drift) * clampf(dt / (drift > vis_drift ? .35f : 1.8f), 0, 1);
+        vis_rate += (rate - vis_rate) * clampf(dt / 1.2f, 0, 1);
+        vis_stray += ((w > .05f ? stray / w : 0) - vis_stray) * clampf(dt / .6f, 0, 1);
+        /* the voices' drift above all (its usual range, ~0.3 .. 1.5 semitones a second, spread by a power 1.5), then
+         * the notes' density and hits; loudness not at all (it is much the same all the time) */
+        float d = clampf(vis_drift / 1.1f, 0, 2.2f);
+        float m = .8f * d * (.35f + .65f * d - .12f * d * d) + .12f * clampf(vis_rate / 10, 0, 1) + .1f * vis_hit + .1f * vis_bloom;
+        vis_motion += (m - vis_motion) * clampf(dt / (m > vis_motion ? .25f : 1.5f), 0, 1);
+        vis_clock += dt * (.25f + 1.3f * vis_motion);
+        vis_samples += (uint32_t)frames;
+        while (vis_samples >= (uint32_t)(sr / 50)) { /* 20 ms at a time: exact over any span */
+            vis_samples -= (uint32_t)(sr / 50);
+            vis_ms += 20;
+        }
         if (vis_clock > 7200) vis_clock -= 7200;
         vis_pal += dt * (.006f + .06f * vis_bloom + .025f * vis_hit);
         if (vis_pal > 1) vis_pal -= 1;
