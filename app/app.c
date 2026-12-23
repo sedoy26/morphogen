@@ -186,7 +186,7 @@ void app_panic(void)                       /* silence now (before an update rewr
 /* The session in flash: the eight scenes and the player's settings. Loaded whole or not at all: the length, magic,
  * version and checksum must match, and every value goes through the engine's own clamps (morph_scene_set). Not
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
-#define NWORLDS 20                          /* the visual worlds (graphics.inc) */
+#define NWORLDS 21                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
 #define SES_VERSION 2u
 typedef struct {
@@ -220,7 +220,7 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {9, 13, 8, 19, 9, 19, 13, 9}, 0, 0, 0, 0, 0}; /* the endless worlds */
+} st = {0, 0, {9, 20, 9, 20, 9, 20, 20, 9}, 0, 0, 0, 0, 0}; /* the deep zooms */
 
 static int session_load(void)
 {
@@ -316,9 +316,10 @@ static const char *const SHAPES[4] = {"SINE", "SQUARE", "TRI", "RANDOM"};
 static const char *const TARGETS[4] = {"INDEX", "PITCH", "AMP", "PAN"};
 
 static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE", "PLOTTER", "MATTER",
-                                            "SIGNAL",     "PLASMA",   "RECURSION", "JULIA",   "JULIA GARDEN",
+                                            "SIGNAL",     "PLASMA",   "RECURSION", "JULIA",   "MANDELBROT",
                                             "IFS",        "BRANCH",   "BURNING SHIP", "NEWTON", "PHOENIX",
-                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA"};
+                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA",
+                                            "MULTIBROT"};
 static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
 static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
 static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},

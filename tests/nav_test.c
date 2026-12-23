@@ -1,4 +1,4 @@
-/* tests/nav_test.c: the navigator (the endless worlds 8, 9, 13, 19). For each world, a tune played for 30 s,
+/* tests/nav_test.c: the navigator (the endless worlds 8, 13, 19; MANDELBROT and MULTIBROT: tests/deep_test.c). For each world, a tune played for 30 s,
  * every frame drawn whole:
  *   - the fractal's detail fills the view: hardly a frame is plain background;
  *   - the zoom is seamless: no frame changes much more than the frames round it (the moves between maps
@@ -188,8 +188,8 @@ static void silence(int world) /* 8 s after the last note, a second: no zoom, no
 }
 int main(void)
 {
-    static const int worlds[4] = {8, 9, 13, 19};
-    for (int i = 0; i < 4; i++) {
+    static const int worlds[3] = {8, 13, 19};
+    for (int i = 0; i < 3; i++) {
         tune(worlds[i]);
         steer(worlds[i]);
         letgo(worlds[i]);

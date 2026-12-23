@@ -27,6 +27,10 @@ echo "== the notes navigate the fractals (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/nav_test.c -o "$OUT/nav_test" -lm
 "$OUT/nav_test" | tee "$OUT/nav.log" | tail -1
 grep -q "nav: all ok" "$OUT/nav.log" || { cat "$OUT/nav.log"; fail nav; }
+echo "== the deep zooms (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/deep_test.c -o "$OUT/deep_test" -lm
+"$OUT/deep_test" | tee "$OUT/deep.log" | tail -1
+grep -q "deep: all ok" "$OUT/deep.log" || { cat "$OUT/deep.log"; fail deep; }
 
 echo "== FM-1 build and its checks"
 $PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }

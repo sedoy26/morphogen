@@ -21,102 +21,60 @@ Holding a key pulls the voices together onto the chord it plays; letting go lets
 
 | # | Scene | Key | Harmony | Ensemble | Tuning | Visual world |
 |---|---|---|---|---|---|---|
-| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | JULIA GARDEN |
-| 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | NEWTON |
-| 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | JULIA |
-| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | CHORD JULIA |
-| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | JULIA GARDEN |
-| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | CHORD JULIA |
-| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | NEWTON |
-| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | JULIA GARDEN |
+| 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | MANDELBROT |
+| 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | MULTIBROT |
+| 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | MANDELBROT |
+| 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | MULTIBROT |
+| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | MANDELBROT |
+| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | MULTIBROT |
+| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | MULTIBROT |
+| 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
 
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
 
-Twenty visual worlds (HOME + ALGO). JULIA, JULIA GARDEN, CHORD JULIA and NEWTON are navigated, endlessly. A Julia
-set is completely invariant: its map takes it onto itself, conformally, so the view at a point of it is, to a pixel,
-the view at the point's image, wider by the map's derivative and turned by its angle, every escape count one lower.
-The camera zooms freely; when it gets too close for float precision it moves itself on by a map (too far out: back,
-through a preimage the music picks), the colours shifted by the counts. It never ends, and the point it looks at can
-go anywhere on the set.
+Twenty-one visual worlds (HOME + ALGO). Every scene starts in one of the two deep zooms: MANDELBROT (z² + c) and
+MULTIBROT (z³ + c). They are endless journeys into the set itself, not a picture scaled in and out:
+
+- **Deep.** The view's centre is kept as a pair of floats (double-single arithmetic: ~1e-15 on a single-precision
+  FPU); one reference orbit is iterated at that precision and every pixel as a small difference from it
+  (perturbation, rebased when it would go wrong), the shared first iterations skipped by a series. So the view zooms
+  to 1e-11 of the set's width, five decades past where float32 drowns.
+- **Endless.** On the way down it looks for the minibrots ahead (the orbit's near returns, Newton's method for the
+  nucleus, its size from the derivatives). Deep enough, it steers into one; when that copy fills the view it becomes
+  the whole set (the coordinates renormalised, the old set remembered on a stack) and the view glides on, by itself,
+  into a busy spot of its edge, and the journey goes on. Back out past the whole copy, it is a minibrot in the old
+  set again.
+- **On the set.** Each frame, statistics of the picture (per cell of a 16 × 12 grid: the pixels on the edge by the
+  distance estimate, inside, undecided, their cost) choose where to go. It zooms in only where the middle of the view
+  is edge; with too little edge or too much inside it backs out by itself; the target is always a busy stretch of
+  edge. The iteration limit follows the view (more where the escape counts run late, fewer when it costs too much;
+  a minibrot's period while diving into it), about 40–60 iterations a pixel, half the pixels interpolated where
+  their neighbours agree.
 
 The notes steer it. Their step sets the zoom's speed: each note changes it by its step from the last (up, faster in;
 down, slower, then out; a 2nd 0.08 decades a second, a 5th 0.3, an octave 0.8), and it keeps that speed between
-notes. Their place on the keys points the way the view travels: low keys left, high keys right, up the screen as the
-tune rises, down as it falls. The view is held on the set's edge (from outside by the distance estimate, inside and
-in Newton's basins by the nearest edge point found on growing rings) and drawn to where the picture is busiest: it
-travels along the edge, never off it, and zooms in only while it is on it; lost, it backs out until the edge is in
-view. About 3 s without a note, the zoom and the travel ease to a stop. Holding or letting go of a key changes
-nothing on the screen (notes flash at their onset only). The notes you play (keys, MIDI) lead; after 4 s without them,
-the generated lines do, each step measured within its own line, a chord by its first note.
+notes. Their place on the keys and the tune's direction point the way: low keys left, high keys right, up the screen
+as the tune rises, down as it falls. The view goes the way they point along the edge, to a target a little ahead
+that is kept unless a clearly better one turns up, with momentum, so the travel is steady, not a search; where the
+set ends that way, it slides along the edge or rests. About 3 s without a note, the zoom and the travel ease to a
+stop (a slow drift). Holding or letting go of a key changes nothing on the screen (notes flash at their onset only).
+The notes you play (keys, MIDI) lead; after 4 s without them, the generated lines do.
 
-The branches move by themselves. At the step where the view, carried along its point's orbit, has grown to the whole
-set's size, each part of it is pushed by the region of the plane it passes through: four regions, each bent by two
-of the ensemble's voices (their stray from their chord tones) and by the notes played (each note its pitch's region,
-up or down with its step, relaxing over ~5 s). The branches that pass there bend with them, the others keep still.
+The branches bend: four regions of the screen, each pushed by two of the ensemble's voices and by the notes played.
+The palette runs along the escape counts the view holds (its range eased over a second), the edge itself lit.
 
-The sets: JULIA's constant follows the voices' strays and the chord; JULIA GARDEN is a different connected Julia set
-per scene, nudged by the chord; CHORD JULIA sits in the chord's bulb of the Mandelbrot set (found by Newton's method:
-I a 1/3 bulb, three spiral arms; ii 2/5, five; iii 1/4; ...), the voices moving it about inside; NEWTON relaxes as
-the voices scatter. The set moves more slowly the closer the view (a little of the set is a lot of the view).
-`tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the navigation in every endless world: hardly a
-frame of plain background, no frame jumping, the travel the way the notes point, a release changing nothing, the
-zoom and travel stopping in silence. The other fractals dive into their known detail as you climb and come back
-out, past the whole set into the dark, as you fall.
+JULIA, CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
+when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
+the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits in the chord's bulb of
+the Mandelbrot set; NEWTON relaxes as the voices scatter. The other fractals dive into their known detail as you
+climb and come back out as you fall.
 
-## Controls
-
-| | |
-|---|---|
-| PLAY | start / stop; joins a running MIDI clock (SYNC AUTO) |
-| SEL + PLAY | panic: all notes off |
-| PRESET encoder | scene (at the next bar while playing) |
-| SELECT encoder | focused layer A–D |
-| ALGO encoder | the focused layer's generator; HOME + ALGO: the scene's visual world |
-| HOME | ACTIVITY, EVOLVE, COLOR, SPACE; on the ensemble (each scene starts focused on it): COHERENCE (AUTO or held), DRIFT, WANDER, EXCURSION |
-| SEQ | LENGTH, HITS, ROTATE, PROB; on the ensemble: BARS a cycle, VOICES, HOLD, TUNING (JUST, QUARTER, SIXTH, HARMONIC) |
-| SEL + SEQ | load the CONVERGENCE scene |
-| GLO | ROOT, SCALE, CHORD, FORM (MANUAL, DEEP, ASCENT, CINEMA, WALK) |
-| SEL + GLO | SETUP: TEMPO, SYNC (AUTO / INTERNAL), MIDI CHANNEL, COMMANDS; the header shows CPU %, voices, xruns |
-| FX | DELAY, REVERB, SWING, MUTATION; FX again: HALL (SIZE, DAMP, MIX, MOTION); again: ECHO (TIME 1/8–1/2, FEEDBACK, the layer's ECHO and HALL SEND), the scene's |
-| EDIT | MACHINE, INDEX, RATIO, FEEDBACK; on the ensemble: TIMBRE, BRIGHT, SPAN, UNISON |
-| ENV | ATTACK, RELEASE, GATE, DETUNE; on the ensemble: SWELL, FADE, GLIDE, GRAIN |
-| LFO | RATE, DEPTH, SHAPE, TARGET; on the ensemble: TONE (CUTOFF, RESONANCE, BLOOM, DRIVE) |
-| SEL (alone) | MIXER: LEVEL, PAN, MODE, RANGE; on the ensemble: VOICES (LEVEL, OCTAVE, WIDTH, PAN) |
-| SEL + white keys 1–4 | layers A–D on / off |
-| REC / SEL + REC | capture 4 bars / 4 bars solo |
-| SAVE | save the session (while playing: saved at the stop, a flash write would stall the sound) |
-| SEL + SAVE | undo the last pattern change |
-| ARP | keys: scale notes → chords (white I–VII, then roots) → chromatic |
-| keys, on the ensemble | held: the voices come together on the chord |
-| black keys | momentary transformations: ratchet, half, double, reverse, freeze, mutate, mirror, gate, drift, dub, void |
-| OCT − / + | keyboard octave |
-
-MIDI in: notes on the MIDI channel (default **16**, so an MPC's pads on channels 1–15 pass by) play the focused
-layer; clock, Start, Stop, Continue; CC 20–23 for the HOME macros, 24 coherence, 25–27 drift, grain, glide, 28–31
-the ensemble's CUTOFF, RESONANCE, BLOOM, DRIVE, 85–90 HALL SIZE, DAMP, MIX, ECHO TIME, FEEDBACK, HALL MOTION (map them
-to the MPC's Q-Links); program change for scenes; with COMMANDS on,
-notes 84/85 hold resolve / dissolve.
-
-## Safety: what keeps the FM-1 out of trouble
-
-- **Only the app slot is written.** fm1-base's update loader stays in the package (checked: `fm1_install.py`'s parser
-  accepts it, identity `FM-1_61700`), so any later USB update works, back to DEL RIO or anything else.
-- **Boot guard.** A start that fails is counted: after one, MORPHOGEN leaves its saved session alone and starts on the
-  factory scenes; two in 30 s is fm1-base's safe mode (no sound, USB update works); REC held at power-on is the
-  chip's own update mode.
-- **Saved data cannot stop a start.** The session is loaded whole or not at all (length, magic, version, checksum on
-  top of the store's CRC), and every value goes through the engine's clamps. Tested with damaged sectors, another
-  firmware's object, random bytes and a record with every value at its extreme (`tests/forge_store.py`).
-- **Saves only when stopped**, from the main loop. A power cut in the middle of a save leaves the old session or the
-  new one (A/B sectors), tested.
-- **CPU governor.** The FM-1's capacity for this engine has not been measured, so nothing assumes it: a block over
-  90 % sheds two voices (16 → 4), then convergence voices (6 → 3); if blocks still run over, the engine is bypassed
-  ("CPU LIMIT", silence) so the main loop always runs and the watchdog is fed. Calm blocks give voices back.
-- **Bad numbers.** A filter or effect state that goes NaN or runs away is reset (counted, never seen in tests).
-  Indices from floats are masked. No doubles, no 64-bit multiply beside a load, no register access (build checks).
-- **Stacks** checked statically by the build: main 3.0 KB of 24 KB, interrupt 1.5 KB of 7.9 KB.
+`tests/deep_test.c` checks the deep zooms: the double-single arithmetic, every frame showing the set's edge in long
+noodling sessions, the cost a pixel, no frame jumps, a 90-second climb through 20+ decades and several minibrots with
+the edge in view, the travel the way the notes point and steadily, a release changing nothing, stopping in silence.
+`tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia and Newton navigation.
 
 ## Building and testing
 
@@ -129,7 +87,7 @@ base/.venv/bin/python base/tools/build.py app --web    # app/build/emu (emcc: ~/
 ```
 
 `tests/run.sh` runs: the engine under ASan/UBSan (every scene's progression metrics, sync, MIDI, governor,
-determinism, a 60-second torture per machine, fuzz); the FM-1 build with all its checks; every host scenario in
+determinism, a 60-second torture per machine, fuzz); the camera tests (zoom, navigation, deep zooms) under ASan/UBSan; the FM-1 build with all its checks; every host scenario in
 `tests/host/` with and without sanitizers (play, sync with an MPC's clock, save and reboot, governor and bypass,
 power cut in a save, damaged flash, three forged sessions); the browser emulator under node (all scenes sound and
 draw, clock follow, save and reload).

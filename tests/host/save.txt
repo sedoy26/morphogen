@@ -14,7 +14,7 @@ press HOME
 turn ALGO 2
 release HOME
 wait 50
-expect world 10
+expect world 11
 tap SAVE
 wait 100
 expect store_writes 1
@@ -24,7 +24,7 @@ reboot
 wait 800
 expect scene 2
 expect act 72
-expect world 10
+expect world 11
 # while playing: the save waits for the stop (a flash write stalls the sound)
 tap PLAY
 wait 300

@@ -129,7 +129,7 @@ static float vis_zoompos; /* decades zoomed so far, integrated at audio rate, wr
 static float vis_zoomv, vis_zoomto, vis_zoomhold = 99, vis_manualage = 99, vis_leadage[5];
 /* the way the camera goes: the last note's place on the keys (-1 low .. 1 high), and whether the tune rose (1) or
  * fell (-1) to it */
-static float vis_navp, vis_navup = 1;
+static float vis_navp, vis_navup = 1, vis_navtrend; /* the tune's trend: -1 falling .. 1 rising, over notes */
 /* the notes' bend of the fractal's branches: four regions, a note its pitch's (n mod 4), up or down with its step */
 static float vis_bend[4];
 static int vis_lead[5] = {-1, -1, -1, -1, -1}; /* the last note of each line: the layers, and the keys played */
@@ -312,6 +312,7 @@ static void note(int n, int l, int vel, int dur, int manual)
                 float v = .035f * a * (1 + .08f * a); /* a 2nd +-.08 decades a second, a 5th +-.3, an octave +-.8 */
                 vis_zoomto = clampf(vis_zoomto + (d < 0 ? -v : v), -1.5f, 1.5f);
                 if (d != 0) vis_navup = d < 0 ? -1 : 1;
+                if (d != 0) vis_navtrend += (clampf(d / 3, -1, 1) - vis_navtrend) * .5f;
             }
             vis_zoomhold = 0;
             vis_navp = clampf((n - 66) / 18.f, -1, 1); /* the keys' three octaves from 48: low left, high right */
@@ -413,6 +414,7 @@ void morph_init(int rate)
     vis_zoomv = vis_zoomto = vis_zoompos = vis_navp = 0;
     vis_zoomhold = 99;
     vis_navup = 1;
+    vis_navtrend = 0;
     for (int k = 0; k < 4; k++) vis_bend[k] = 0;
     vis_manualage = 99;
     for (int i = 0; i < 5; i++) {

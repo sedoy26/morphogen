@@ -638,8 +638,8 @@ typedef struct {
     int mode; /* 4 endless (a self-similar point; see cam_endless); 0 straight in at the centre; 1 probe: dive to where the fractal itself escapes slowest (its edge); 2 steer by the picture's
                * detail; 3 the known places of a list */
 } CamHome;
-static const CamHome cam_home[20] = {
-    [8] = {0, 0, .01f, 1, .05f, 4},            [9] = {0, 0, .004f, 1, .04f, 4},
+static const CamHome cam_home[32] = {
+    [8] = {0, 0, .01f, 1, .05f, 4},
     [12] = {-.5f, -.45f, 1.6f, 2.0f, 0, 3},    [13] = {0, 0, .15f, 1, .03f, 4},
     [14] = {0, 0, 1.25f, 3.0f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
     [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, 1.6f, .02f, 2},
@@ -658,7 +658,7 @@ static struct {
     /* the endless worlds (the navigator): the point looked at (qx, qy), the set's constant (ca, cb), the colours'
      * offset (the level, as a float), the scale, the turn and the level of the moves, the way, how far it goes */
     float qx, qy, ox, oy, coff, speed, sway, ca, cb, cchord;
-    float ns, nrot, hx, hy, go, lv[4], bx, by, br;
+    float ns, nrot, hx, hy, go, lv[4], bx, by, br, svx, svy; /* (sv: the move onto the edge, eased) */
     int lev, ninit, arm, zworld, scene, bulbdeg;
     float dz;
     /* the instant links: scale (the pump, the punch) and angle (the voices' bend, the notes' nudges, chord turns) */
@@ -1069,6 +1069,7 @@ static void cam_endless(int world, float dt, float bx, float by)
             cam.qy = pre[j][1];
         }
         cam.lev = 2520 - 9;
+        cam.svx = cam.svy = 0;
         cam.hx = 0;
         cam.hy = 1;
     }
@@ -1091,8 +1092,14 @@ static void cam_endless(int world, float dt, float bx, float by)
     }
     float cap = cam.ns * (.12f + .5f * lost); /* on the edge, gently; lost, quickly */
     if (el * kk > cap) kk = cap / el;
-    cam.qx += ex * kk;
-    cam.qy += ey * kk;
+    {   /* eased (a third of a second): the nearest edge point hopping from branch to branch is a glide, not a jerk;
+         * lost, at once */
+        float a = minf(1, dt / .3f + lost);
+        cam.svx += (ex * kk - cam.svx) * a;
+        cam.svy += (ey * kk - cam.svy) * a;
+    }
+    cam.qx += cam.svx;
+    cam.qy += cam.svy;
     el *= 1 - kk;
     /* the zoom: the notes' steps; in only as far as the point is on the edge (never into nothing) */
     float zin = cam.dz * 3.3219f; /* octaves in */
@@ -1118,6 +1125,7 @@ static void cam_endless(int world, float dt, float bx, float by)
         if (!(g > 1.3f && cam.ns * g < .05f && vf(x) + vf(y) < 3)) break;
         cam.qx = x;
         cam.qy = y;
+        cam.svx = cam.svy = 0;
         cam.ns *= g;
         cam.nrot += anglef(gy, gx);
         cam.lev = (cam.lev + j) % 2520;
@@ -1135,6 +1143,7 @@ static void cam_endless(int world, float dt, float bx, float by)
         if (g == 0) break;
         cam.qx = pre[j][0];
         cam.qy = pre[j][1];
+        cam.svx = cam.svy = 0;
         cam.ns /= g;
         cam.nrot -= anglef(dy, dx);
         cam.lev = pl;
@@ -1211,6 +1220,7 @@ static void cam_offset(int x, int y, float *wx, float *wy) /* a pixel's offset f
     *wy = cam.s * (X * cam.sr + Y * cam.cr);
 }
 
+static void deep_frame(int world, float dt, float dz);
 static void cam_frame(int world)
 {
     const CamHome *h = &cam_home[world];
@@ -1260,6 +1270,10 @@ static void cam_frame(int world)
     }
     /* the journey fractals end (whole set, float precision); the endless ones never do */
     cam.dz = dz;
+    if (world == 9 || world == 20) { /* the deep zoom steers itself (deep.inc) */
+        deep_frame(world, rdt, dz);
+        return;
+    }
     if (h->mode == 4) { /* where the last frame was busiest: the detail above the mean, weighted, its centre */
         float mean = 0, wsum = 0, bx = 0, by = 0;
         int nc = 0;
@@ -1418,6 +1432,7 @@ static Ink fract_palette(float u, int julia)
     const Ink *p = julia ? j : m;
     return mix(p[k], p[k + 1], a);
 }
+#include "deep.inc"
 /* the endless Julia sets, through the navigator: each count its level's constant; the colours from the count plus
  * the level, which a move leaves unchanged; inside, the orbit's closest pass (a trap) draws the shapes in the dark */
 static Ink navjulia(int x, int y, float t, float e, float c, int style)
@@ -1753,7 +1768,7 @@ static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
     y = bound(y, 0, 239);
-    world = bound(world, 0, 19);
+    world = bound(world, 0, 20);
     energy = bound(energy, 0, 100);
     color = bound(color, 0, 100);
     int ti = tick & 65535;
@@ -1783,7 +1798,9 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     } else if (world == 3 || world == 11) {
         clearrow(ink(6, 7, 11));
         for (int i = 0; i < nseg; i++) drawseg(y, &segs[i]);
-    } else
+    } else if (world == 9 || world == 20) /* the deep zooms: a row at once (deep.inc) */
+        deep_row(y, ti, c, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom, row);
+    else
         for (int x = 0; x < 240; x++) {
             Ink a;
             switch (world) {
@@ -1792,7 +1809,6 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 4: a = matter(x, y, t, e, c); break;
             case 5: a = signal(x, y, t, e, c, st); break;
             case 8: a = navjulia(x, y, t, e, c, 0); break;
-            case 9: a = navjulia(x, y, t, e, c, 1); break;
             case 10: a = ifspixel(x, y, c); break;
             case 12: a = burningship(x, y, t, e, c); break;
             case 13: a = newton(x, y, t, e, c); break;
