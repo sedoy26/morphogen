@@ -43,10 +43,10 @@ its pole. The sets are made from the music as they are drawn: JULIA's constant f
 chord tones, CHORD JULIA's sits at the chord's angle on the main cardioid's edge and leaves it as the voices scatter,
 NEWTON relaxes as they scatter; the periodic point is tracked as the set changes.
 
-The zoom is the melody. Each note sets the zoom's speed from its step from the last note: a step up zooms in, a
-step down zooms out, and the bigger the leap the faster (a 2nd about 0.17 decades a second, a 5th 0.7, an octave
-1.7). The speed holds a moment, then dies away: with nothing played there is no zoom, only a slow drift of the view.
-The notes you play (keys, MIDI) lead; after 4 s without them, the generated lines do, each step measured within its
+The notes steer the zoom's speed. The zoom keeps going at its speed; each note changes it by its step from the
+last note: up, faster in; down, slower, then out; the bigger the leap, the bigger the change (a 2nd 0.08 decades a
+second, a 5th 0.3, an octave 0.8). Holding or letting go of a key changes nothing. About 3 s without a note, the
+speed eases to a stop: with nothing played there is no zoom, only a slow drift of the view. The notes you play (keys, MIDI) lead; after 4 s without them, the generated lines do, each step measured within its
 own line (never the bass or the ensemble's drones), and a chord counts by its first note. Every scene opens on an
 endless world (MANDELBROT on a different point per scene); their loops are seamless both ways, checked frame by frame
 (geometry and colour: the colour periods divide the offset's 2520). The engine integrates the

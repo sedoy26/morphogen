@@ -302,9 +302,10 @@ static void note(int n, int l, int vel, int dur, int manual)
         int ln = manual ? 4 : l; /* a step within its own line, not between lines */
         if (vis_leadage[ln] >= .03f || vis_lead[ln] < 0) { /* a chord, or one key on two layers: its first note */
             if (vis_lead[ln] >= 0) {
+                /* the note changes the zoom's speed, it does not set it: up, faster in; down, slower, then out */
                 float d = (float)(n - vis_lead[ln]), a = d < 0 ? -d : d;
-                float v = .08f * a * (1 + .06f * a); /* decades a second: a 2nd ~.17, a 5th ~.7, an octave ~1.7 */
-                vis_zoomto = clampf(d < 0 ? -v : v, -1.8f, 1.8f);
+                float v = .035f * a * (1 + .08f * a); /* a 2nd +-.08 decades a second, a 5th +-.3, an octave +-.8 */
+                vis_zoomto = clampf(vis_zoomto + (d < 0 ? -v : v), -1.5f, 1.5f);
                 vis_zoomhold = 0;
             }
             vis_lead[ln] = n;
@@ -1431,9 +1432,10 @@ void morph_render(float *out, int frames)
         vis_manualage = minf(vis_manualage + dt, 99);
         for (int i = 0; i < 5; i++) vis_leadage[i] = minf(vis_leadage[i] + dt, 99);
         vis_zoomhold += dt;
-        if (vis_zoomhold > .35f) vis_zoomto *= 1 - clampf(dt / 1.1f, 0, 1); /* held a moment, then dies away */
-        if (!cfg[RUN] && vis_manualage > 1.f) vis_zoomto *= 1 - clampf(dt / .3f, 0, 1);
-        vis_zoomv += (vis_zoomto - vis_zoomv) * clampf(dt / .12f, 0, 1);
+        /* the speed holds while notes come (keys held or let go: the same); ~3 s without one, it eases to a stop */
+        if (vis_zoomhold > 3.f) vis_zoomto *= 1 - clampf(dt / 2.5f, 0, 1);
+        vis_zoomto *= 1 - clampf(dt / 8.f, 0, 1); /* and leaks a little: the speed follows the recent melody */
+        vis_zoomv += (vis_zoomto - vis_zoomv) * clampf(dt / .25f, 0, 1);
         vis_zoompos += vis_zoomv * dt;
         if (vis_zoompos >= 100) vis_zoompos -= 100;
         if (vis_zoompos < 0) vis_zoompos += 100;

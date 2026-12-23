@@ -18,7 +18,7 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-cont
 "$OUT/engine_test" "${1:-3000}" | tee "$OUT/engine.log" | grep -E "^scene [0-9]|^torture|^fuzz|PASS|FAIL"
 grep -q "ALL PASS" "$OUT/engine.log" || fail engine
 
-echo "== the zoom is the melody (ASan, UBSan)"
+echo "== the notes steer the zoom (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined app/core.c tests/zoom_test.c \
    -o "$OUT/zoom_test" -lm
 "$OUT/zoom_test" | tee "$OUT/zoom.log" | tail -1
