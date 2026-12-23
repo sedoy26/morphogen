@@ -33,15 +33,27 @@ typedef struct {
     float tg, tr, th, t1, t2;      /* the tone filter (TPT state variable): coefficients, states */
     float side, ear, dist, dop, dg, dk, dz, orbit; /* illusions: DEUTSCH's rank and ear; DOPPLER's distance, pitch,
                                                     * level, air */
+    struct {
+        float ph, inc, wp, wi;     /* GRAIN: a grain's phase and pitch, its window's place and pace */
+    } gr[5];
+    float gnext, sy[2], pluck;     /* GRAIN: the next grain; STRING: the loop filters, a pluck's strength */
+    float sd[2], sg[2], sb, se;    /* STRING (control rate): delays, losses, the filter's pole, the bow's colour */
+    int sw, plucks;                /* STRING: where the strings are written, a pluck's samples left */
     int deg, wait;
     uint32_t rng;
 } CVoice;
 static CVoice cv[EN_N];
+/* STRING's (and TUBE's) delay lines: two a voice, long enough for MIDI 26 (lower notes sound an octave up) */
+#define STR_N 1216
+static int16_t cv_line[EN_N][2][STR_N];
+static int cv_play = -1;     /* the timbre sounding (a change fades it out, the new one in: no click) */
+static float cv_tfade = 1;
 static int cv_layer = -1, cv_override, cv_step = -2, cv_key = -1, cv_assigned;
 static uint32_t cv_tick;
 static float cv_fraction, cv_phase, cv_cohere, cv_gain, cv_noise;
 static float cv_frequency(float n);
 static void illusion_reset(void);
+static void cv_timbre_reset(void);
 
 static void convergence_reset(void)
 {
@@ -63,6 +75,9 @@ static void convergence_reset(void)
     cv_key = -1;
     cv_assigned = 0;
     cv_fraction = cv_phase = cv_cohere = cv_gain = cv_noise = 0;
+    cv_play = -1;
+    cv_tfade = 1;
+    cv_timbre_reset();
     illusion_reset();
 }
 static float cv_smooth(float x)
@@ -338,6 +353,82 @@ static void illusion_bus(float *L, float *R)
     *R = r;
 }
 
+/* a new timbre's state, cleared (its old contents would be another timbre's) */
+static void cv_timbre_reset(void)
+{
+    for (int j = 0; j < EN_N; j++) {
+        CVoice *w = &cv[j];
+        for (int k = 0; k < 5; k++) w->gr[k].wp = 1;
+        w->gnext = 0;
+        w->sy[0] = w->sy[1] = w->pluck = 0;
+        w->plucks = w->sw = 0;
+        w->lo1 = w->bp1 = w->lo2 = w->bp2 = w->lp = 0;
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < STR_N; i++) cv_line[j][k][i] = 0;
+    }
+}
+static float cv_noise1(CVoice *w)
+{
+    return (float)(cv_bits(w) & 65535) / 32768.f - 1;
+}
+/* STRING, at control rate: string k's delay for a pitch of inc (lower than the line holds: an octave up), its loss
+ * a period to ring t60 seconds, the loop filter's pole b (BRIGHT) */
+static void cv_string_tune(CVoice *w, int k, float inc, float b, float t60)
+{
+    float n = 1 / maxf(inc, 1e-5f);
+    while (n > STR_N - 4) n *= .5f;
+    w->sd[k] = n - b;
+    w->sg[k] = clampf(1 - 6.9f * n / (sr * t60), .5f, .99995f);
+    w->sb = b;
+}
+/* one Karplus-Strong string: the delay line read between samples, the loop filter, the loss, e exciting it */
+static float cv_string(CVoice *w, int k, float e)
+{
+    float d = w->sd[k], b = w->sb;
+    int di = (int)d;
+    float fr = d - di;
+    int16_t *ln = cv_line[w - cv][k];
+    int a = w->sw - di, c;
+    if (a < 0) a += STR_N;
+    c = a - 1 < 0 ? a - 1 + STR_N : a - 1;
+    float y = (ln[a] + (ln[c] - ln[a]) * fr) * (1.f / 8192);
+    float o = w->sg[k] * ((1 - b) * y + b * w->sy[k]) + e;
+    w->sy[k] = y;
+    ln[w->sw] = (int16_t)(clampf(o, -3.99f, 3.99f) * 8192);
+    return o;
+}
+/* GRAIN: the voice's own waveform in short windowed grains, in phase while the voices are together (a tone), apart
+ * a cloud of them, each a little off the pitch (SPREAD) and an octave up now and then. DENSITY: how many. */
+static float cv_grain(CVoice *w, float inc, float i1, float scatter, float bright)
+{
+    float dens = fxp[FX_T1] * .01f, spread = fxp[FX_T3] * .01f;
+    if (--w->gnext <= 0) {
+        float len = (.030f + .050f * cv_cohere) * (1.2f - .6f * dens);
+        float over = 1.4f + 2.2f * dens + 1.2f * cv_cohere;
+        w->gnext = sr * len / over * (1 + .8f * scatter * cv_random(w));
+        for (int k = 0; k < 5; k++)
+            if (w->gr[k].wp >= 1) {
+                float r = (.002f + .03f * spread) * scatter * cv_random(w);
+                float up = (cv_random(w) * .5f + .5f) < .15f * spread * scatter ? 2.f : 1.f;
+                w->gr[k].inc = (k & 1 ? i1 : inc) * (1 + r) * up;
+                w->gr[k].ph = wrap(w->p + scatter * cv_random(w));
+                w->gr[k].wp = 0;
+                w->gr[k].wi = 1 / (len * sr);
+                break;
+            }
+    }
+    float z = 0, b = minf(bright, 1);
+    for (int k = 0; k < 5; k++) {
+        if (w->gr[k].wp >= 1) continue;
+        float u = w->gr[k].wp, win = 4 * u * (1 - u);
+        w->gr[k].wp = u + w->gr[k].wi;
+        w->gr[k].ph = wrap(w->gr[k].ph + w->gr[k].inc);
+        float x = sn(w->gr[k].ph);
+        z += win * win * (x + .45f * b * (2 * x * x - 1) - .3f * b * x * (4 * x * x - 3));
+    }
+    return z * .55f;
+}
+
 static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
 {
     int active = -1;
@@ -364,6 +455,17 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     int *p = lp[cv_layer];
     int voices = bound(p[HITS], 2, cv_cap);
     int timbre = bound(p[MACHINE], 0, 15);
+    if (cv_play < 0) cv_play = timbre;
+    if (timbre != cv_play) { /* the old timbre out over 6 ms, its successor's state cleared, then in */
+        cv_tfade -= 1.f / (.006f * sr);
+        if (cv_tfade <= 0) {
+            cv_tfade = 0;
+            cv_play = timbre;
+            cv_timbre_reset();
+        }
+    } else if (cv_tfade < 1)
+        cv_tfade = minf(1, cv_tfade + 1.f / (.006f * sr));
+    timbre = cv_play;
     if (step != cv_step) {
         cv_step = step;
         cv_fraction = 0;
@@ -417,6 +519,10 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             if (j >= voices && w->env < .00001f) continue;
             if (--w->wait <= 0) {
                 cv_wander(w, p, depth);
+                if (timbre == 9) { /* STRING: a wander is a pluck, harder while the voices scatter */
+                    w->pluck = (.25f + .75f * scatter) * (.6f + .4f * (cv_random(w) * .5f + .5f));
+                    w->plucks = (int)minf(1 / maxf(w->inc, 1e-5f), STR_N); /* one period of noise */
+                }
                 w->wait = (int)(beat * (.6f + 2.4f * (cv_random(w) * .5f + .5f)) / rate) + 1;
             }
             w->wander += (w->wtarget - w->wander) * glide * w->speed * .6f;
@@ -427,6 +533,14 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
             w->inc = cv_frequency(w->pitch + oct + (timbre == 4 ? 12 : 0)) / sr;
             if (ill) illusion_voice(w, j, scatter, depth);
+            if (timbre == 9) {
+                float b = clampf(.5f - .45f * bright, .04f, .5f);
+                float t60 = (.6f + 7.f * fxp[FX_T2] * .01f) * (1 + cv_cohere);
+                float width = p[FEEDBACK] * .00055f * (.35f + .65f * scatter);
+                cv_string_tune(w, 0, w->inc, b, t60);
+                cv_string_tune(w, 1, w->inc * (1 + width), b, t60);
+                w->se = clampf(.1f + .85f * bright, .1f, .95f); /* the excitation's colour */
+            }
             /* the tone filter: CUTOFF, opened by BLOOM as the voices meet, tracking the pitch half way */
             float fnote = 30 + p[CUTOFF] * 1.02f + p[BLOOM] * .42f * (cv_cohere - .4f) + .5f * (w->pitch + oct - 60);
             float fc = minf(cv_frequency(clampf(fnote, 20, 140)), sr * .45f) / sr;
@@ -456,8 +570,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float level = p[LEVEL] * .01f * cv_gain * (.30f + .10f * cfg[ACT] * .01f);
     float gainv = level / (1.2f + .35f * voices);
     static const float tg[16] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f,
-                                 .5f, .5f, .5f, .5f, .5f, .5f, .5f, .5f};
-    gainv *= tg[timbre];
+                                 .75f, 3.4f, .5f, .5f, .5f, .5f, .5f, .5f}; /* GRAIN, STRING, ... */
+    gainv *= tg[timbre] * cv_tfade;
     float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
     int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0;
     float noise_sum = 0;
@@ -530,7 +644,26 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             z = w->lp * .45f;
             break;
         }
-        default: { /* ABYSS: an octave under, the fifth above, saturated */
+        case 7: { /* ABYSS: an octave under, the fifth above, saturated */
+            w->s = wrap(w->s + i2 * .5f);
+            z = soft(1.4f * (sn(w->p) + .9f * sn(w->s) + .3f * sn(3 * w->q) + .2f * sn(2 * w->p + .3f * sn(w->s))));
+            break;
+        }
+        case 8: /* GRAIN */
+            z = cv_grain(w, inc, i1, scatter, bright);
+            break;
+        case 9: { /* STRING: two strings (the centre and a unison partner), plucked at each wander, bowed under */
+            float e = .30f * (.3f + .7f * cv_cohere) * cv_noise1(w); /* the bow, stronger as they meet */
+            if (w->plucks > 0) {
+                w->plucks--;
+                e += w->pluck * cv_noise1(w);
+            }
+            w->lp += w->se * (e - w->lp); /* the excitation, as bright as the string */
+            z = .5f * (cv_string(w, 0, w->lp) + .7f * cv_string(w, 1, w->lp * .8f));
+            w->sw = w->sw + 1 < STR_N ? w->sw + 1 : 0;
+            break;
+        }
+        default: { /* (not yet: ABYSS) */
             w->s = wrap(w->s + i2 * .5f);
             z = soft(1.4f * (sn(w->p) + .9f * sn(w->s) + .3f * sn(3 * w->q) + .2f * sn(2 * w->p + .3f * sn(w->s))));
             break;

@@ -36,6 +36,9 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-cont
    -o "$OUT/sound_test" -lm
 "$OUT/sound_test" | tee "$OUT/sound.log" | tail -1
 grep -q "sound: all ok" "$OUT/sound.log" || { cat "$OUT/sound.log"; fail sound; }
+cc -O2 -ffp-contract=off tests/sound_test.c -o "$OUT/sound_cost" -lm
+"$OUT/sound_cost" cost | tee "$OUT/sound-cost.log" | tail -1
+grep -q "cost: all ok" "$OUT/sound-cost.log" || { cat "$OUT/sound-cost.log"; fail "sound cost"; }
 
 echo "== FM-1 build and its checks"
 $PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }

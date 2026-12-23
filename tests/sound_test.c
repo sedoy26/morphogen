@@ -5,7 +5,10 @@
 #include "../app/core.c"
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
+/* the new timbres built so far (the rest still play ABYSS) */
+#define NEW_TIMBRE(t) ((t) == 8 || (t) == 9)
 static int fails;
 static void check(const char *what, int ok, double v)
 {
@@ -380,9 +383,129 @@ static void illusions_all_test(void)
     }
 }
 
-int main(void)
+/* --------------------------------------------------------------------------------------- the new timbres --- */
+static const char *const TNAME[16] = {"CHOIR", "GLASS", "ORGAN",    "BOWED",   "VAPOR", "SHIMMER", "REED", "ABYSS",
+                                      "GRAIN", "STRING", "TUBE",    "TABLE",   "PARTIALS", "XENAKIS", "FOLD", "FM6"};
+static double ref_lo = 1e9, ref_hi = 0;
+static double level_of(int t, int voices, int octave, int hold, int index) /* RMS of seconds 2..6 */
+{
+    int l = alone(voices, t, hold);
+    if (octave >= 0) lp[l][OCTAVE] = octave;
+    if (index >= 0) lp[l][INDEX] = index;
+    render(44100 * 6);
+    return rms_of(bufL + 88200, 44100 * 4) + rms_of(bufR + 88200, 44100 * 4);
+}
+static double brightness(void) /* RMS of the first difference over the RMS: higher = brighter */
+{
+    double d = 0, e = 0;
+    for (int i = 88201; i < 44100 * 6; i++) {
+        double x = bufL[i] - bufL[i - 1];
+        d += x * x;
+        e += (double)bufL[i] * bufL[i];
+    }
+    return sqrt(d / (e + 1e-20));
+}
+static float switch_jump(int from, int to) /* the largest step while switching from -> to -> from, three times */
+{
+    int l = alone(4, from, 0);
+    render(44100);
+    float most = 0;
+    for (int k = 0; k < 6; k++) {
+        lp[l][MACHINE] = k & 1 ? from : to;
+        render(44100 / 2);
+        float j = jump(44100 / 2);
+        if (j > most) most = j;
+    }
+    return most;
+}
+static uint32_t buf_hash(int n)
+{
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < n; i++) {
+        union {
+            float f;
+            uint32_t u;
+        } a = {bufL[i]}, b = {bufR[i]};
+        h = ((h ^ a.u) * 16777619u ^ b.u) * 16777619u;
+    }
+    return h;
+}
+static void timbre_checks(int t)
+{
+    char what[112];
+    if (ref_hi == 0)
+        for (int k = 0; k < 8; k++) {
+            double r = level_of(k, 4, -1, 0, -1);
+            if (r < ref_lo) ref_lo = r;
+            if (r > ref_hi) ref_hi = r;
+        }
+    double r = level_of(t, 4, -1, 0, -1);
+    int finite = 1;
+    for (int i = 0; i < 44100 * 6; i++) finite &= isfinite(bufL[i]) && isfinite(bufR[i]);
+    snprintf(what, sizeof what, "%s: finite, its level among the others' (%.3f .. %.3f)", TNAME[t], ref_lo, ref_hi);
+    check(what, finite && r >= ref_lo * .5 && r <= ref_hi * 2, r);
+    double lows = 1e9;
+    for (int v = 2; v <= 8; v += 6)
+        for (int o = 0; o <= 4; o += 4) {
+            double x = level_of(t, v, o, 0, -1);
+            if (x < lows) lows = x;
+        }
+    snprintf(what, sizeof what, "%s: sounds with 2 and 8 voices, at OCTAVE 0 and 4 (the least)", TNAME[t]);
+    check(what, lows > ref_lo * .25, lows);
+    float a = switch_jump(0, 0), b = switch_jump(t, t), c = switch_jump(0, t);
+    snprintf(what, sizeof what, "%s: switched to and from while playing, no click (step / steady)", TNAME[t]);
+    check(what, c <= 1.5f * (a > b ? a : b), c / (a > b ? a : b));
+    alone(4, t, 0);
+    render(44100 * 3);
+    uint32_t h1 = buf_hash(44100 * 3);
+    alone(4, t, 0);
+    render(44100 * 3);
+    snprintf(what, sizeof what, "%s: the same twice", TNAME[t]);
+    check(what, h1 == buf_hash(44100 * 3), 0);
+    level_of(t, 4, -1, 1, -1);
+    double together = brightness();
+    level_of(t, 4, -1, 0, -1);
+    double apart = brightness();
+    snprintf(what, sizeof what, "%s: changes as the voices scatter (brightness apart / together)", TNAME[t]);
+    check(what, fabs(apart / together - 1) > .10, apart / together);
+    level_of(t, 4, -1, 0, 0);
+    double dull = brightness();
+    level_of(t, 4, -1, 0, 100);
+    double bright = brightness();
+    snprintf(what, sizeof what, "%s: BRIGHT brightens it (100 / 0)", TNAME[t]);
+    check(what, bright / dull > 1.10, bright / dull);
+}
+static int cost_only;
+static void timbre_cost_check(int t)
 {
     char what[96];
+    double c = timbre_cost(t);
+    snprintf(what, sizeof what, "%s: costs no more than the costliest of the first eight (%.0f ns)", TNAME[t], COST_MAX);
+    check(what, c <= COST_MAX * 1.05, c); /* (5 %: what the same timbre measures from run to run) */
+}
+
+int main(int argc, char **argv)
+{
+    char what[96];
+    cost_only = argc > 1 && !strcmp(argv[1], "cost");
+    if (cost_only) { /* (an optimised build, no sanitizers: what costs what) */
+        for (int t = 0; t < 8; t++) {
+            double c = timbre_cost(t);
+            if (c > COST_MAX) COST_MAX = c;
+            printf("  (timbre %d %s: %.1f ns a sample)\n", t, TNAME[t], c);
+        }
+        for (int t = 8; t < 16; t++)
+            if (NEW_TIMBRE(t)) timbre_cost_check(t);
+        double mean = 0;
+        for (int t = 0; t < 8; t++) mean += timbre_cost(t) / 8;
+        double stage = engine_cost(0, 1) - engine_cost(0, 0);
+        snprintf(what, sizeof what, "the illusions at 100 cost (ns a sample; at most half a timbre, %.0f)", mean / 2);
+        check(what, stage <= mean / 2, stage);
+        printf(fails ? "cost: %d FAILED\n" : "cost: all ok\n", fails);
+        return fails != 0;
+    }
+    for (int t = 8; t < 16; t++)
+        if (NEW_TIMBRE(t)) timbre_checks(t);
     controls_test();
     haas_test();
     tartini_test();
@@ -396,16 +519,6 @@ int main(void)
         snprintf(what, sizeof what, "scene %d: the same sound as before (hash %08x)", s + 1, (unsigned)h);
         check(what, h == GOLDEN[s], s + 1);
     }
-    for (int t = 0; t < 8; t++) {
-        double c = timbre_cost(t);
-        if (c > COST_MAX) COST_MAX = c;
-        printf("  (timbre %d: %.1f ns a sample)\n", t, c);
-    }
-    double mean = 0;
-    for (int t = 0; t < 8; t++) mean += timbre_cost(t) / 8;
-    double stage = engine_cost(0, 1) - engine_cost(0, 0);
-    snprintf(what, sizeof what, "the illusions at 100 cost (ns a sample; at most half a timbre, %.0f)", mean / 2);
-    check(what, stage <= mean / 2, stage);
     printf(fails ? "sound: %d FAILED\n" : "sound: all ok\n", fails);
     return fails != 0;
 }
