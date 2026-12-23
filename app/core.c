@@ -120,7 +120,7 @@ static int vis_notes;
 static uint32_t vis_ms, vis_samples; /* real time, from the samples rendered */
 /* the instant links, sound to picture: the loudness envelope against its own recent average (PUMP: the accents),
  * a bass note's punch, the other notes' nudges (an angle from the pitch) and colour kicks, a chord change */
-static float vis_env, vis_envslow, vis_pump, vis_kick, vis_nudge, vis_chordkick;
+static float vis_kick, vis_nudge, vis_chordkick;
 static int vis_lastchord;
 /* THE ZOOM IS THE MELODY: each note sets the zoom's speed from its step from the last note (up: in, down: out; the
  * bigger the leap, the faster); held a moment, then dying away: with nothing played, no zoom. The notes played (keys,
@@ -400,7 +400,7 @@ void morph_init(int rate)
     fx_defaults();
     vis_level = vis_hit = vis_bass = vis_bloom = vis_prevcohere = vis_clock = vis_pal = 0;
     vis_drift = vis_rate = vis_stray = vis_motion = 0;
-    vis_env = vis_envslow = vis_pump = vis_kick = vis_nudge = vis_chordkick = 0;
+    vis_kick = vis_nudge = vis_chordkick = 0;
     vis_lastchord = -1;
     vis_zoomv = vis_zoomto = vis_zoomhold = vis_zoompos = 0;
     vis_manualage = 99;
@@ -1414,11 +1414,9 @@ void morph_render(float *out, int frames)
     }
     /* what the visual worlds hear */
     float lev = clampf(loud / (frames + 1) * 4.f, 0, 1);
-    {   /* the envelope: fast up, ~120 ms down; against a 3 s average, so it is the accents that pump */
-        float dt = frames / (float)sr, x = loud / (frames + 1);
-        vis_env += (x - vis_env) * clampf(dt / (x > vis_env ? .008f : .12f), 0, 1);
-        vis_envslow += (x - vis_envslow) * clampf(dt / 3.f, 0, 1);
-        vis_pump = vis_envslow > 1e-4f ? clampf(vis_env / vis_envslow - 1, -.6f, 1.5f) : 0;
+    {   /* onsets only: nothing on the screen follows a note's release (a held note's loudness against its average
+         * lit the picture while held and dropped it at the release: it read as a jump back) */
+        float dt = frames / (float)sr;
         vis_kick *= 1 - clampf(dt / .25f, 0, 1);
         vis_chordkick *= 1 - clampf(dt / .6f, 0, 1);
         if (cfg[CHORD] != vis_lastchord) {

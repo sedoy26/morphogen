@@ -1616,7 +1616,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
             if (cam.depth > 0 || cam_home[world].decades > 0) cam_measure(x, y, a);
-            a = light(a, .9f + .22f * clampf(vis_pump, 0, 1) + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
+            a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
             row[x] = pack(a);
         }
     for (int x = 0; x < 240; x++) {
