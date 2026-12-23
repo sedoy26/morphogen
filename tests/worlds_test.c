@@ -151,7 +151,7 @@ static double picture_ms(int w)
     return t / 30;
 }
 #ifndef WORLDS_LAST
-#define WORLDS_LAST 23
+#define WORLDS_LAST 27
 #endif
 int main(int argc, char **argv)
 {

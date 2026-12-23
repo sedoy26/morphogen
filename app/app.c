@@ -188,7 +188,7 @@ void app_panic(void)                       /* silence now (before an update rewr
 /* The session in flash: the eight scenes and the player's settings. Loaded whole or not at all: the length, magic,
  * version and checksum must match, and every value goes through the engine's own clamps (morph_scene_set). Not
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
-#define NWORLDS 24                          /* the visual worlds (graphics.inc) */
+#define NWORLDS 28                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
 #define SES_VERSION 3u                      /* 3: 16 effect values a scene (the illusions, the timbre controls) */
 typedef struct {
@@ -352,7 +352,8 @@ static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE
                                             "SIGNAL",     "PLASMA",   "RECURSION", "JULIA",   "MANDELBROT",
                                             "IFS",        "BRANCH",   "BURNING SHIP", "NEWTON", "PHOENIX",
                                             "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA",
-                                            "MULTIBROT",  "PHYSARUM", "CYCLIC CA", "GYROID"};
+                                            "MULTIBROT",  "PHYSARUM", "CYCLIC CA", "GYROID",
+                                            "SUPERSHAPES", "TRUCHET", "MOIRE",     "FEEDBACK"};
 static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
 static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
 static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
@@ -886,7 +887,7 @@ static int draw_rows(int n)
  * app_input_only), each world's rows about 0.2 ms of a computer's time, so no block of sound waits on a picture */
 #ifdef PLAT_HOST
 static const uint8_t HOST_ROWS[NWORLDS] = {6, 7, 12, 12, 7, 12, 7, 12, 2, 3, 6, 12, 3, 2, 3, 2, 3, 6, 12, 2, 2,
-                                                12, 12, 12};
+                                                12, 12, 12, 6, 6, 6, 12};
 #endif
 static void draw_world(uint32_t budget_ms)
 {
