@@ -56,7 +56,7 @@ for base in (0xFC000, 0xFD000):            # both of the session's sectors: bit 
         d[base + i] ^= 0x5A
 open(sys.argv[2], "wb").write(d)
 PYEOF
-    cp tests/host/v2.img "$HO/v2.img"
+    gunzip -c tests/host/v2.img.gz > "$HO/v2.img"
     "$1" tests/host/v2load.txt "$HO" > "$HO/v2load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v2load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v2load.log" | head; fail "version-2 session"; }
     echo "  ok   a version-2 session loads"

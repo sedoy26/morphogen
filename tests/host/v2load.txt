@@ -1,4 +1,4 @@
-# a session saved by MORPHOGEN before the timbres and illusions (session version 2, tests/host/v2.img): it loads,
+# a session saved by MORPHOGEN before the timbres and illusions (session version 2, tests/host/v2.img.gz): it loads,
 # its scene, ACTIVITY and world as saved (tests/host/v2make.txt), not the factory ones, the new effect values off
 flash_load out:v2.img
 reboot

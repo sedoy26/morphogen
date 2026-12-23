@@ -1,4 +1,4 @@
-# how tests/host/v2.img was made, with MORPHOGEN at d95c028 (session version 2): scene 2, ACTIVITY 72, world 11, saved
+# how tests/host/v2.img.gz was made (gzip -9 of the dump), with MORPHOGEN at d95c028 (session version 2): scene 2, ACTIVITY 72, world 11, saved
 wait 600
 turn PRESET 2
 wait 100
