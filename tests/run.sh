@@ -18,6 +18,12 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-cont
 "$OUT/engine_test" "${1:-3000}" | tee "$OUT/engine.log" | grep -E "^scene [0-9]|^torture|^fuzz|PASS|FAIL"
 grep -q "ALL PASS" "$OUT/engine.log" || fail engine
 
+echo "== the zoom is the melody (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined app/core.c tests/zoom_test.c \
+   -o "$OUT/zoom_test" -lm
+"$OUT/zoom_test" | tee "$OUT/zoom.log" | tail -1
+grep -q "zoom: all ok" "$OUT/zoom.log" || { cat "$OUT/zoom.log"; fail zoom; }
+
 echo "== FM-1 build and its checks"
 $PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }
 grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"

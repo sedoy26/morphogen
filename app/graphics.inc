@@ -667,13 +667,14 @@ static struct {
      * cycle's period, the view's offset from the point, the colour offset that keeps a wrap seamless */
     float zeta, qx, qy, lx, ly, lmag, larg, l2, ox, oy, coff, speed, phi, sway, ca, cb, cchord, relax;
     float pw[8][2];
-    int endless, p, target2, cycle_ok;
+    int endless, p, target2, cycle_ok, zworld;
+    float dz;
     /* the instant links: scale (the pump, the punch) and angle (the voices' bend, the notes' nudges, chord turns) */
     float mscale, mangle, nudge, turn, turnto, prevcohere, cohv;
     int lastchord;
     float sum[225], prevrow[240], prevl;
     int count[225], target;
-} cam = {.world = -1, .target = -1};
+} cam = {.world = -1, .target = -1, .zworld = -1};
 static float cam_exp2(float x) /* 2^x, x in [-24, 0] */
 {
     float f = 1;
@@ -868,39 +869,24 @@ static void cyc_search(float ca, float cb) /* the most spiral cycle point, near 
 /* THE INSTANT LINKS: what the ear hears now, the eye sees now. The accents pump the zoom (the envelope against its
  * own recent average), a bass note punches it, every other note nudges the view's angle by its pitch, the voices'
  * microtonal bend twists the view (up one way, down the other, back as they return), a chord change turns it */
-static void cam_music(float dt)
+static void cam_music(float dt) /* only the zoom moves with the notes; the angle drifts slowly with the voices' bend */
 {
-    float pump = clampf(vis_pump, -.5f, 1.2f);
-    cam.mscale = 1 / ((1 + .30f * maxf(pump, 0) - .08f * maxf(-pump, 0)) * (1 + .45f * vis_kick));
-    if (cfg[CHORD] != cam.lastchord) {
-        if (cam.lastchord >= 0) cam.turnto += (cfg[CHORD] > cam.lastchord ? .9f : -.9f);
-        cam.lastchord = cfg[CHORD];
-    }
-    cam.turn += (cam.turnto - cam.turn) * minf(1, dt / .45f);
+    cam.mscale = 1;
+    cam.nudge += (clampf(vis_stray, -4, 4) * .2f - cam.nudge) * minf(1, dt / 2.5f);
+    cam.mangle = cam.nudge;
 #ifdef CAMDEBUG
-    fprintf(stderr, "LINK %.4f %.4f %.4f\n", 1 / cam.mscale, cam.mangle, cam.cohv);
+    fprintf(stderr, "LINK %.4f %.4f\n", vis_zoomv, cam.mangle);
 #endif
-    cam.nudge += (vis_nudge - cam.nudge) * minf(1, dt / .07f);
-    cam.mangle = .25f * clampf(vis_stray, -4, 4) + cam.nudge + cam.turn;
-    /* how fast the voices converge (+) or scatter (-) */
-    float v = dt > 0 ? (cv_cohere - cam.prevcohere) / dt : 0;
-    cam.prevcohere = cv_cohere;
-    cam.cohv += (clampf(v, -3, 3) - cam.cohv) * minf(1, dt / .2f);
-}
-static float cam_beat(void) /* a surge at each beat while playing: 1 on average */
-{
-    if (!cfg[RUN] || step < 0) return 1;
-    float b = 1 - ((step & 3) + cv_fraction) * .25f;
-    return .35f + 2.6f * b * b * b;
 }
 
 static void cam_endless(int world, float dt)
 {
     const CamHome *h = &cam_home[world];
     /* how the camera moves: smoothed hard while the music is still, quickly while it moves */
-    float m = vis_motion;
-    cam.speed += (m - cam.speed) * minf(1, dt / (.4f + 2.6f * sat(1 - m)));
-    float sp = cam.speed;
+    /* how lively the set itself is: with the zoom (its speed, either way); idle, a slow drift */
+    float m = clampf(vf(vis_zoomv), 0, 1);
+    cam.speed += (m - cam.speed) * minf(1, dt / .5f);
+    float sp = .15f * cam.speed;
     if (world == 8 || world == 19) {
         float tx, ty;
         if (world == 8) { /* around the classic -0.79 + 0.155i, pushed by the voices' strays and the chord */
@@ -959,11 +945,9 @@ static void cam_endless(int world, float dt)
     cam.lmag = maxf(rootf(cam.lx * cam.lx + cam.ly * cam.ly), 1.05f);
     cam.larg = anglef(cam.ly, cam.lx);
     cam.l2 = fract_log2(cam.lmag);
-    /* zoom: decades a second from how the music moves, surging on the beat; in as the voices converge, back out as
-     * they scatter */
+    /* zoom: decades a second, from the last note's step (up: in, down: out); nothing played, none */
     cam_music(dt);
-    float rate = (.02f + .28f * sp) * cam_beat() + .35f * cam.cohv;
-    cam.zeta += dt * rate * 3.3219f / cam.l2;
+    cam.zeta += cam.dz * 3.3219f / cam.l2;
     for (int i = 0; i < 64 && cam.zeta >= 1; i++) {
         cam.zeta -= 1;
         cam.coff += cam.p; /* the same picture, its escape counts p higher */
@@ -976,8 +960,8 @@ static void cam_endless(int world, float dt)
     if (cam.coff > 2520) cam.coff -= 2520; /* a multiple of every palette's period (1 .. 9 iterations) */
     /* the view turns with the voices' strays (up: one way, down: the other) and drifts round the point */
     float st = clampf(vis_stray / 2, -1, 1);
-    cam.spin += dt * (.01f + .15f * sp) * (st >= 0 ? 1 : -1) * (.3f + .7f * vf(st));
-    cam.phi += dt * (.05f + .7f * sp);
+    cam.spin += dt * .02f * (st >= 0 ? 1 : -1) * (.3f + .7f * vf(st));
+    cam.phi += dt * .04f;
     cam.punch += (vis_bass - cam.punch) * .5f;
     cam.s = h->hs * cam_exp2(-cam.zeta * cam.l2) * cam.mscale;
     cam.rot = cam.spin - cam.zeta * cam.larg + cam.mangle;
@@ -1043,6 +1027,7 @@ static void cam_frame(int world)
         cam.prevcohere = cv_cohere;
         cam.cohv = cam.nudge = cam.turn = cam.turnto = 0;
         cam.mscale = 1;
+        cam.depth = 0;
         cam.x = cam.tx = cam.gx = h->hx;
         cam.y = cam.ty = cam.gy = h->hy;
         cam.last = now;
@@ -1060,6 +1045,17 @@ static void cam_frame(int world)
     float rdt = (ms - lastms) * .001f;
     lastms = ms;
     if (!(rdt >= 0 && rdt < .5f)) rdt = .05f;
+    /* the zoom since the last frame, exactly, however long the frame took */
+    static float lastpos;
+    float dz = vis_zoompos - lastpos;
+    lastpos = vis_zoompos;
+    if (dz > 50) dz -= 100;
+    if (dz < -50) dz += 100;
+    if (world != cam.zworld) {
+        cam.zworld = world;
+        dz = 0;
+    }
+    cam.dz = dz;
     if (h->mode == 4) {
         cam_endless(world, rdt);
         for (int i = 0; i < 225; i++) cam.sum[i] = 0, cam.count[i] = 0;
@@ -1099,19 +1095,18 @@ static void cam_frame(int world)
     cam.target = bi;
     for (int i = 0; i < 225; i++) cam.sum[i] = 0, cam.count[i] = 0;
 
-    float prev = cam.u;
-    cam.u += dt / 42.f; /* a journey: 42 s of the music's clock */
-    if (h->mode == 2 && cam.u > .2f && cam.u < .68f && peak < .12f) cam.u = .68f; /* flat: nothing more here */
-    if (prev < .68f && cam.u >= .68f) {
-        cam.peakx = cam.x;
-        cam.peaky = cam.y;
-    }
-    if (cam.u >= 1) {
-        cam.u = 0;
+    /* the depth follows the notes: each step up zooms in, each step down out, nothing played holds; the dive's
+     * target is chosen as it leaves the whole set, and is new each time it comes back to it */
+    (void)dt;
+    float prevd = cam.depth;
+    int flat = h->mode == 2 && prevd > .6f && peak < .12f; /* flat: no deeper here */
+    /* deep enough: float precision */
+    float floor = maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f;
+    float maxd = minf(h->decades, fract_log2(h->hs / floor) * .30103f);
+    float d = prevd + (flat ? minf(cam.dz, 0) : cam.dz);
+    d = clampf(d, -.7f, maxd); /* below 0: further out than the whole set, it shrinks into the dark */
+    if (prevd <= .02f && d > .02f) { /* the dive starts: where to */
         cam.journey++;
-        cam.target = -1;
-    }
-    if (prev < .08f && cam.u >= .08f) { /* the dive starts: where to */
         cam.refined = 0;
         if (h->mode == 1) {
             cam.gx = h->hx;
@@ -1125,23 +1120,14 @@ static void cam_frame(int world)
         }
         cam.tx = cam.gx;
         cam.ty = cam.gy;
+        maxd = minf(h->decades, fract_log2(h->hs / (maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f)) * .30103f);
+        d = minf(d, maxd);
     }
-    /* deep enough: float precision */
-    float floor = maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f;
-    float maxd = minf(h->decades, fract_log2(h->hs / floor) * .30103f);
-    float d; /* the whole set, the dive, the hold deep, the way back out, the whole set */
-    if (cam.u < .08f)
-        d = 0;
-    else if (cam.u < .55f)
-        d = maxd * cam_ease((cam.u - .08f) / .47f);
-    else if (cam.u < .68f)
-        d = maxd;
-    else
-        d = maxd * (1 - cam_ease((cam.u - .68f) / .27f));
+    cam.u = .08f * sat(d / .3f); /* for cam_calm: the whole set (0) or a dive */
     cam.depth = d;
     cam.iter = (int)(26 * d);
     if (h->rot > 0) cam.spin += (6.2831853f * music_chord() - cam.spin) * minf(1, dt * .8f); /* a chord turns the view */
-    cam.rot = h->rot > 0 ? h->rot * now + .9f * cam.journey + cam.spin : 0;
+    cam.rot = h->rot > 0 ? .3f * h->rot * now + .9f * cam.journey + cam.spin : 0;
     cam.rot += cam.mangle;
     cam.cr = vc(cam.rot);
     cam.sr = vs(cam.rot);
@@ -1149,7 +1135,7 @@ static void cam_frame(int world)
     float zoom = cam_exp2(-3.3219f * d);
     cam_music(rdt);
     cam.s = h->hs * zoom * cam.mscale;
-    if (h->mode == 1 && cam.u < .55f && d > cam.refined + .45f) { /* deeper: find the edge again, closer */
+    if (h->mode == 1 && d > cam.refined + .45f) { /* deeper: find the edge again, closer */
         cam.refined = d;
         cam_seek(world, cam.tx, cam.ty, cam.s * .7f, 48, world == 13 ? 28 + cam.iter / 2 : 56 + cam.iter);
     }
@@ -1158,20 +1144,20 @@ static void cam_frame(int world)
         float k = minf(1, dt * 1.5f);
         cam.tx += (cam.gx - cam.tx) * k;
         cam.ty += (cam.gy - cam.ty) * k;
-        float pull = zoom * rootf(zoom);
+        float pull = zoom >= 1 ? 1 : zoom * rootf(zoom);
         cam.x = cam.tx + (h->hx - cam.tx) * pull;
         cam.y = cam.ty + (h->hy - cam.ty) * pull;
-    } else if (cam.u < .08f || h->mode == 0) {
+    } else if (d <= .02f || h->mode == 0) {
         cam.x = h->hx;
         cam.y = h->hy;
-    } else if (cam.u < .68f) { /* steer towards the detail, in screen terms; gently while the whole set shows */
-        float k = minf(1, dt * 1.1f) * (.25f + .75f * sat(d));
+    } else if (d > prevd) { /* in: steer towards the detail, in screen terms */
+        float k = minf(1, rdt * 1.1f) * (.25f + .75f * sat(d));
         cam.x += (bx * cam.cr - by * cam.sr) * cam.s * k;
         cam.y += (bx * cam.sr + by * cam.cr) * cam.s * k;
-    } else {
-        float k = cam_ease((cam.u - .68f) / .27f);
-        cam.x = cam.peakx + (h->hx - cam.peakx) * k;
-        cam.y = cam.peaky + (h->hy - cam.peaky) * k;
+    } else if (d < prevd && prevd > 0) { /* out: back towards the whole set's centre as the depth falls */
+        float k = 1 - d / prevd;
+        cam.x += (h->hx - cam.x) * k;
+        cam.y += (h->hy - cam.y) * k;
     }
 #ifdef CAMDEBUG
     fprintf(stderr, "cam t %.2f u %.3f d %.2f s %.2e x %.6f y %.6f\n", now, cam.u, d, cam.s, cam.x, cam.y);

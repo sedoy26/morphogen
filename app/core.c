@@ -122,6 +122,12 @@ static uint32_t vis_ms, vis_samples; /* real time, from the samples rendered */
  * a bass note's punch, the other notes' nudges (an angle from the pitch) and colour kicks, a chord change */
 static float vis_env, vis_envslow, vis_pump, vis_kick, vis_nudge, vis_chordkick;
 static int vis_lastchord;
+/* THE ZOOM IS THE MELODY: each note sets the zoom's speed from its step from the last note (up: in, down: out; the
+ * bigger the leap, the faster); held a moment, then dying away: with nothing played, no zoom. The notes played (keys,
+ * MIDI) lead; after 4 s without, the generated lines (not the bass, not the ensemble) */
+static float vis_zoompos; /* decades zoomed so far, integrated at audio rate, wrapping at 100 */
+static float vis_zoomv, vis_zoomto, vis_zoomhold, vis_manualage = 99, vis_leadage[5];
+static int vis_lead[5] = {-1, -1, -1, -1, -1}; /* the last note of each line: the layers, and the keys played */
 static void convergence_reset(void);
 static void harmony_reset(void);
 static int cv_override, cv_layer;
@@ -291,6 +297,20 @@ static void note(int n, int l, int vel, int dur, int manual)
     float hv = vel / 127.f;
     vis_notes++;
     if (hv > vis_hit) vis_hit = hv;
+    if (manual || (vis_manualage > 4.f && l != 0 && lp[l][GEN] != 9)) {
+        if (manual) vis_manualage = 0;
+        int ln = manual ? 4 : l; /* a step within its own line, not between lines */
+        if (vis_leadage[ln] >= .03f || vis_lead[ln] < 0) { /* a chord, or one key on two layers: its first note */
+            if (vis_lead[ln] >= 0) {
+                float d = (float)(n - vis_lead[ln]), a = d < 0 ? -d : d;
+                float v = .08f * a * (1 + .06f * a); /* decades a second: a 2nd ~.17, a 5th ~.7, an octave ~1.7 */
+                vis_zoomto = clampf(d < 0 ? -v : v, -1.8f, 1.8f);
+                vis_zoomhold = 0;
+            }
+            vis_lead[ln] = n;
+            vis_leadage[ln] = 0;
+        }
+    }
     if (l == 0 || n < 45) {
         if (hv > vis_kick) vis_kick = hv;
     } else {
@@ -381,6 +401,12 @@ void morph_init(int rate)
     vis_drift = vis_rate = vis_stray = vis_motion = 0;
     vis_env = vis_envslow = vis_pump = vis_kick = vis_nudge = vis_chordkick = 0;
     vis_lastchord = -1;
+    vis_zoomv = vis_zoomto = vis_zoomhold = vis_zoompos = 0;
+    vis_manualage = 99;
+    for (int i = 0; i < 5; i++) {
+        vis_lead[i] = -1;
+        vis_leadage[i] = 99;
+    }
     vis_notes = 0;
     for (int j = 0; j < 8; j++) vis_prevpitch[j] = 0;
     convergence_reset();
@@ -650,7 +676,7 @@ int morph_get(int id)
     case 64: return key_moved;
     case 66: return cv_cap;
     case 67: return stat_sick;
-    case 68: return (int)(vis_drift * 1000);
+    case 68: return (int)(vis_zoomv * 1000);
     case 69: return (int)(vis_motion * 1000);
     default:
         if (id >= 70 && id < 70 + FXP_N) return fxp[id - 70];
@@ -1402,6 +1428,15 @@ void morph_render(float *out, int frames)
             vis_lastchord = cfg[CHORD];
         }
         vis_nudge *= 1 - clampf(dt / 1.2f, 0, 1); /* each flick eases back */
+        vis_manualage = minf(vis_manualage + dt, 99);
+        for (int i = 0; i < 5; i++) vis_leadage[i] = minf(vis_leadage[i] + dt, 99);
+        vis_zoomhold += dt;
+        if (vis_zoomhold > .35f) vis_zoomto *= 1 - clampf(dt / 1.1f, 0, 1); /* held a moment, then dies away */
+        if (!cfg[RUN] && vis_manualage > 1.f) vis_zoomto *= 1 - clampf(dt / .3f, 0, 1);
+        vis_zoomv += (vis_zoomto - vis_zoomv) * clampf(dt / .12f, 0, 1);
+        vis_zoompos += vis_zoomv * dt;
+        if (vis_zoompos >= 100) vis_zoompos -= 100;
+        if (vis_zoompos < 0) vis_zoompos += 100;
         vis_nudge = clampf(vis_nudge, -1.5f, 1.5f);
     }
     vis_level += (lev - vis_level) * (lev > vis_level ? .35f : .08f);

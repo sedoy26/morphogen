@@ -43,19 +43,14 @@ its pole. The sets are made from the music as they are drawn: JULIA's constant f
 chord tones, CHORD JULIA's sits at the chord's angle on the main cardioid's edge and leaves it as the voices scatter,
 NEWTON relaxes as they scatter; the periodic point is tracked as the set changes.
 
-What you hear, you see at once (measured by `tests/link_test.c`: the loudness and the zoom's pulse correlate at
-0.5-0.7 with no lag, gone by ~90 ms): the accents pump the zoom (the envelope against its own recent average), a bass
-note punches it, every other note flicks the view's angle by its pitch and steps the colour bands, the voices'
-microtonal bend twists the view (up one way, down the other, back as they return), a chord change turns it, the zoom
-surges on each beat, goes in as the voices converge and drifts back out as they scatter.
-
-Over that, how things move is how the music moves: the engine measures the ensemble's pitch drift (semitones a second), the
-note density and the hits, smoothed quickly when it rises and slowly when it settles. The zoom's speed (about 0.1 to
-0.7 decades a second), the turning (its direction from whether the voices stray up or down), the drift of the view,
-and how fast the sets change all follow it: a held, still chord gives a slow, smooth glide; fast drifting voices a
-rush. Bass hits punch the zoom; the palette cycles faster when the ensemble meets. The other fractals (BURNING SHIP,
-TRICORN, PHOENIX, LYAPUNOV, KALEIDO, CLIFFORD) take journeys into their known detail and back, on the same musical
-clock.
+The zoom is the melody. Each note sets the zoom's speed from its step from the last note: a step up zooms in, a
+step down zooms out, and the bigger the leap the faster (a 2nd about 0.17 decades a second, a 5th 0.7, an octave
+1.7). The speed holds a moment, then dies away: with nothing played there is no zoom, only a slow drift of the view.
+The notes you play (keys, MIDI) lead; after 4 s without them, the generated lines do, each step measured within its
+own line (never the bass or the ensemble's drones), and a chord counts by its first note. The engine integrates the
+zoom at audio rate, so a slow frame never loses any of it (`tests/zoom_test.c` checks the rules). The endless worlds
+wrap both ways; the other fractals dive into their known detail as you climb and come back out, past the whole set
+into the dark, as you fall.
 
 ## Controls
 
