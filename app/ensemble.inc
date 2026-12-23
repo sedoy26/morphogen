@@ -41,6 +41,10 @@ typedef struct {
     float tpos;                    /* TABLE: where the scan is */
     float pc[16], ps[16], pr[16], pi[16], pa[16]; /* PARTIALS: each sine's phasor, its turn a sample, its level */
     int np;                        /* PARTIALS: how many sound (under the Nyquist) */
+    float xa[14], xd[14], xe[14], xs[14], xl; /* XENAKIS: each breakpoint's level and length; where each segment
+                                               * ends, its slope; the last phase */
+    int xn, xk;                       /* XENAKIS: how many breakpoints, the one the phase is past */
+    float o3, fb;                     /* FM6: the top operator's phase, its last output (its own feedback) */
     int sw, plucks;                /* STRING: where the strings are written, a pluck's samples left */
     int deg, wait;
     uint32_t rng;
@@ -379,6 +383,14 @@ static void cv_timbre_reset(void)
             w->pi[k] = w->pa[k] = 0;
         }
         w->np = 0;
+        w->xn = 8;
+        w->xk = 0;
+        w->xl = 0;
+        for (int k = 0; k < 14; k++) {
+            w->xa[k] = sn(k / 14.f);
+            w->xd[k] = 1;
+        }
+        w->o3 = w->fb = 0;
     }
     if (!cv_tab_built) { /* TABLE: harmonic recipes, each shape scaled to a peak of 1 */
         static const float H[8][16] = {
@@ -411,6 +423,35 @@ static float cv_table(int t, float ph) /* a shape read between its samples */
     float x = ph * 256;
     int i = (int)x;
     return cv_tab[t][i] + (cv_tab[t][i + 1] - cv_tab[t][i]) * (x - i);
+}
+/* XENAKIS (GENDY): a new cycle: each breakpoint's level and length take a random step, bounded by mirrors; the
+ * lengths shared out so that the cycle keeps the voice's pitch; walk: the step (SPREAD, more apart) */
+static void cv_gendy(CVoice *w, float walk, int n)
+{
+    w->xn = n;
+    float total = 0;
+    for (int k = 0; k < n; k++) {
+        float a = w->xa[k] + walk * cv_random(w), d = w->xd[k] + .6f * walk * cv_random(w);
+        a = a > 1 ? 2 - a : a < -1 ? -2 - a : a;
+        d = d > 1.7f ? 3.4f - d : d < .3f ? .6f - d : d;
+        w->xa[k] = a;
+        w->xd[k] = d;
+        total += d;
+    }
+    float acc = 0;
+    for (int k = 0; k < n; k++) { /* where each segment ends (0..1), its slope over the phase */
+        float len = w->xd[k] / total;
+        w->xs[k] = (w->xa[(k + 1) % n] - w->xa[k]) / len;
+        acc += len;
+        w->xe[k] = acc;
+    }
+    w->xe[n - 1] = 1;
+    w->xk = 0;
+}
+static float cv_psin(float ph) /* sin(2 pi ph) as a parabola (ph >= 0; about 3 % harmonics): cheap and branchless */
+{
+    float u = ph - (float)(int)ph - .5f;
+    return 16 * u * (absf(u) - .5f);
 }
 static float cv_exp2(float x) /* 2^x, x within -30 .. 30 (no libm): the octave exact, the rest a cubic */
 {
@@ -669,7 +710,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float level = p[LEVEL] * .01f * cv_gain * (.30f + .10f * cfg[ACT] * .01f);
     float gainv = level / (1.2f + .35f * voices);
     static const float tg[16] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f,
-                                 .75f, 3.4f, .85f, .95f, .85f, .5f, .5f, .5f}; /* GRAIN, STRING, TUBE, TABLE, PARTIALS */
+                                 .75f, 3.4f, .85f, .95f, .85f, .75f, .8f, 1.55f}; /* GRAIN, STRING, TUBE, TABLE, PARTIALS,
+                                                                          * XENAKIS, FOLD, FM6 */
     gainv *= tg[timbre] * cv_tfade;
     float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
     int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0;
@@ -806,9 +848,41 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             z = x;
             break;
         }
-        default: { /* (not yet: ABYSS) */
-            w->s = wrap(w->s + i2 * .5f);
-            z = soft(1.4f * (sn(w->p) + .9f * sn(w->s) + .3f * sn(3 * w->q) + .2f * sn(2 * w->p + .3f * sn(w->s))));
+        case 13: { /* XENAKIS: the cycle drawn through breakpoints that wander a step each cycle */
+            if (w->p < w->xl) { /* a new cycle */
+                float walk = (.01f + .30f * fxp[FX_T3] * .01f) * (.05f + .95f * scatter);
+                cv_gendy(w, walk, 6 + (int)(6.99f * minf(bright, 1)));
+            }
+            w->xl = w->p;
+            while (w->xk < w->xn - 1 && w->p >= w->xe[w->xk]) w->xk++;
+            int k = w->xk;
+            float start = k ? w->xe[k - 1] : 0;
+            float x = w->xa[k] + w->xs[k] * (w->p - start);
+            w->lp += clampf(.12f + .8f * bright, .05f, .95f) * (x - w->lp);
+            z = .8f * w->lp;
+            break;
+        }
+        case 14: { /* FOLD: a sine and a saw folded over and over (DENSITY, BRIGHT, wilder apart), then smoothed */
+            float x = .7f * sn(w->p) + .3f * saw(w->q, i1);
+            float g = 1.2f + (3.f * minf(bright, 1.2f) + 2.5f * fxp[FX_T1] * .01f) * (.5f + .5f * scatter);
+            float u = x * g * .25f + .25f; /* a triangle fold: period 4 in x */
+            u -= (float)(int)u - (u < 0);
+            z = 1 - 4 * absf(u - .5f);
+            w->lp += clampf(.25f + .7f * bright, .1f, .95f) * (z - w->lp);
+            z = .7f * w->lp;
+            break;
+        }
+        default: { /* FM6: three operators, the top one fed back on itself; its ratios the scene's (SEED) */
+            static const float RAT[4][2] = {{2, 3}, {3.5f, 7}, {1.414f, 2.828f}, {.5f, 4}};
+            const float *r = RAT[(unsigned)cfg[SEED] & 3u];
+            float i2x = (.1f + 3.f * minf(bright, 1.2f)) * (.45f + .55f * scatter), i3x = .3f + 1.6f * minf(bright, 1);
+            float fbk = .02f + .16f * fxp[FX_T2] * .01f; /* (cycles: past ~.2 the feedback turns to noise) */
+            w->s = wrap(w->s + inc * r[0]);
+            w->o3 = wrap(w->o3 + inc * r[1]);
+            /* the modulators a parabola each (a short chain: the feedback runs sample to sample), the carrier exact */
+            w->fb = cv_psin(w->o3 + fbk * w->fb + 1);
+            float m = cv_psin(w->s + i3x * w->fb + 2);
+            z = .8f * sn(w->p + i2x * m + 4);
             break;
         }
         }
