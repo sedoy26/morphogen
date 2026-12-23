@@ -64,6 +64,7 @@ static void fresh(int scene, int playing)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    morph_set(MASK, 15); /* (the grid parts on: a steady source of notes, whatever the scenes' default) */
     if (morph_get(19)) morph_set(62, 0);
     if (playing) morph_set(62, 0); /* (the transport on) */
     cachew = -1; /* (the world entered anew) */

@@ -56,6 +56,7 @@ static void fresh(int world, int scene)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    morph_set(MASK, 15); /* (the grid parts on: a steady source of notes, so busy music, whatever the scenes' default) */
     if (morph_get(19)) morph_set(62, 0);
     cam.world = -1;
     deep.init = 0;

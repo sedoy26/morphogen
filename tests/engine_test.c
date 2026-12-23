@@ -161,8 +161,10 @@ static void scene_test(int s)
     CHECK(m.peak <= .981, "scene %d: peak %.3f", s, m.peak);
     CHECK(rms(&m) > .03 && rms(&m) < .40, "scene %d: rms %.3f outside .03 .. .40", s, rms(&m));
     CHECK(fabs(m.dc / m.n) < .01, "scene %d: DC %.4f", s, m.dc / m.n);
-    CHECK(layers + conv >= 3, "scene %d: only %d layers sounded", s, layers + conv);
-    CHECK(melodic_pcs >= 5, "scene %d: the busiest layer used %d pitch classes", s, melodic_pcs);
+    /* the sound fabric: the factory scenes are the ensemble alone (its pulse and phrases the sequence, tests/sound_test.c);
+     * the grid parts are kept, muted */
+    CHECK(layers == 0, "scene %d: %d grid layers sounded (the fabric's scenes: none)", s, layers);
+    (void)melodic_pcs;
     CHECK(distinct >= 4, "scene %d: %d distinct chords in 64 bars", s, distinct);
     CHECK(morph_get(G_CHANGES) >= 16, "scene %d: %d chord changes in 64 bars", s, morph_get(G_CHANGES));
     if (morph_get(33) == 4) CHECK(!same_halves, "scene %d: the walk repeated 32 bars exactly", s);
@@ -308,7 +310,8 @@ static void scene_data_test(void)
           "scene data clamped");
     morph_scene_set(0, 32 + 4 * LP + 128 + 14, 60); /* a spare value */
     CHECK(morph_scene_get(0, 32 + 4 * LP + 128 + 0) > 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 7) == 0 &&
-              morph_scene_get(0, 32 + 4 * LP + 128 + 14) == 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 16) == 0,
+              morph_scene_get(0, 32 + 4 * LP + 128 + 14) == 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 36) == 0 &&
+              morph_scene_get(0, 32 + 4 * LP + 128 + 16) == 12, /* (past the end: 0; the keys' ATTACK, factory) */
           "scene hall data present, bounded");
     printf("scenes: data round trip and clamping\n");
 }

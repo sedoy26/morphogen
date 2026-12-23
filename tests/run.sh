@@ -71,6 +71,10 @@ PYEOF
     "$1" tests/host/v2load.txt "$HO" > "$HO/v2load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v2load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v2load.log" | head; fail "version-2 session"; }
     echo "  ok   a version-2 session loads"
+    gunzip -c tests/host/v3.img.gz > "$HO/v3.img"
+    "$1" tests/host/v3load.txt "$HO" > "$HO/v3load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v3load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v3load.log" | head; fail "version-3 session"; }
+    echo "  ok   a version-3 session loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"
     echo "  ok   damaged flash: refused, factory scenes, saves again"

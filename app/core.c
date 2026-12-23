@@ -78,9 +78,12 @@ enum {
 };
 /* the scene's effects: the hall (size, damping, mix, modulation) and the delay (time, feedback); morph_get/set 70.. */
 /* a scene's effect values (morph_get/set 70 + i): the hall and the delay; the ensemble's illusions (ensemble.inc);
- * three controls the newer timbres share (DENSITY, TENSION, SPREAD); two spare */
+ * three controls the newer timbres share (DENSITY, TENSION, SPREAD); two spare; then the sound fabric's (16 ..): the
+ * keys' envelope, the pulse, its figure, the phrases, the pulse's and the keys' sends */
 enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER,
-       FX_CONT, FX_T1, FX_T2, FX_T3, FXP_N = 16 };
+       FX_CONT, FX_T1, FX_T2, FX_T3, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
+       FX_FSHAPE, FX_FSPAN, FX_FSTRAY, FX_FACCENT, FX_HOFTEN, FX_HLEN, FX_HRANGE, FX_HANSWER, FX_SPE, FX_SPH, FX_SKE,
+       FX_SKH, FXP_N };
 static int fxp[FXP_N];
 static void layer_defaults(int *p)
 {
@@ -93,7 +96,7 @@ static void layer_defaults(int *p)
 }
 static void fx_extras(void) /* the illusions off, the timbre controls centred: every factory scene, every old save */
 {
-    for (int i = FX_HAAS; i < FXP_N; i++) fxp[i] = i >= FX_T1 && i <= FX_T3 ? 50 : 0;
+    for (int i = FX_HAAS; i < FX_KA; i++) fxp[i] = i >= FX_T1 && i <= FX_T3 ? 50 : 0;
 }
 static void fx_defaults(void)
 {
@@ -107,7 +110,7 @@ static void fx_defaults(void)
 }
 static int fx_hi(int i)
 {
-    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i <= FX_T3 ? 100 : 0;
+    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i == FX_FSHAPE ? 3 : i < FXP_N && (i <= FX_T3 || i >= FX_KA) ? 100 : 0;
 }
 /* what the visual worlds hear: loudness, note hits, bass hits, the ensemble meeting (decaying 0..1) */
 static float minf(float a, float b)

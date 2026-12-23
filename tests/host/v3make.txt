@@ -1,0 +1,40 @@
+# makes tests/host/v3.img.gz: a session saved by MORPHOGEN before the sound fabric (session version 3): scene 5 with
+# layer D off (mask 7), scene 2 with ACTIVITY 72 and its world moved two on, left on scene 2
+wait 600
+turn PRESET 5
+wait 100
+expect scene 5
+press SEL
+key w3 down
+key w3 up
+release SEL
+wait 100
+expect mask 7
+tap SAVE
+wait 200
+expect save_rc 0
+turn PRESET -3
+wait 100
+expect scene 2
+turn SELECT 1
+wait 50
+turn K1 5
+wait 100
+expect act 72
+press HOME
+turn ALGO 2
+release HOME
+wait 50
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 2
+expect act 72
+expect world 23
+turn PRESET 3
+wait 100
+expect scene 5
+expect mask 7
+flash_dump out:v3.img

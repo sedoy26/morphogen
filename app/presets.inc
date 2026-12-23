@@ -26,6 +26,19 @@ static const uint8_t scene_fx[8][6] = {
     {72, 45, 60, 2, 35, 50}, {55, 35, 45, 1, 45, 40}, {65, 25, 55, 3, 50, 70}, {90, 55, 70, 4, 30, 60},
     {60, 40, 50, 1, 40, 45}, {85, 50, 65, 3, 45, 80}, {70, 60, 55, 2, 55, 55}, {95, 65, 75, 4, 35, 90}};
 
+/* each scene's sound fabric (ensemble.inc): the keys' attack, decay, sustain, release; the pulse's rate, length,
+ * density, level; its figure's shape (0 up, 1 down, 2 up-down, 3 walk), span, stray, accent; the phrases' how often,
+ * length, range, answer; the sends (pulse echo, pulse hall, keys echo, keys hall) */
+static const uint8_t scene_fabric[8][20] = {
+    {12, 45, 60, 55, 25, 4, 55, 45, 0, 30, 15, 35, 30, 40, 40, 60, 20, 55, 20, 45},
+    {8, 40, 55, 45, 50, 6, 70, 50, 2, 50, 25, 45, 45, 55, 55, 75, 25, 45, 20, 40},
+    {4, 35, 40, 50, 60, 5, 60, 55, 3, 60, 35, 50, 40, 45, 60, 60, 35, 50, 25, 45},
+    {25, 60, 70, 75, 15, 8, 35, 35, 0, 70, 10, 25, 25, 60, 70, 50, 15, 70, 15, 60},
+    {10, 45, 55, 55, 40, 5, 60, 45, 3, 45, 30, 40, 40, 50, 50, 65, 25, 50, 20, 45},
+    {15, 50, 60, 65, 30, 6, 50, 40, 2, 55, 10, 30, 35, 50, 55, 55, 20, 60, 20, 55},
+    {5, 30, 45, 40, 75, 4, 80, 65, 1, 40, 40, 60, 35, 40, 45, 70, 35, 40, 25, 35},
+    {20, 55, 65, 70, 35, 7, 55, 50, 2, 65, 20, 40, 30, 55, 65, 60, 20, 65, 20, 55}};
+
 /* the building blocks: acid bass, dub stabs, fractal line */
 #define P_BASS 0, 0, 1, 62, 50, 16, 5, 0, 100, 2, 8, 42, 45, 2, 36, 6, 4, 3, 9, 18, 0, 0, 45, 12, 0
 #define P_DUB 1, 4, 1, 38, 42, 16, 2, 0, 100, 2, 20, 62, 42, 2, 20, 20, 42, 40, 9, 18, 0, 0, 66, 12, 0
@@ -104,7 +117,7 @@ static void presets_build(void)
         cfg[SWING] = p->swing;
         cfg[FOCUS] = p->focus;
         cfg[SEED] = p->seed;
-        cfg[MASK] = 15;
+        cfg[MASK] = 8; /* the ensemble alone: its pulse and phrases are the sequence (the grid parts kept, muted) */
         cfg[FREEZE] = 0;
         cfg[CHORD] = 0;
         cfg[NOTE_A] = 0;
@@ -116,6 +129,7 @@ static void presets_build(void)
         }
         for (int j = 0; j < 6; j++) fxp[j] = scene_fx[s][j];
         fx_extras();
+        for (int j = 0; j < 20; j++) fxp[FX_KA + j] = scene_fabric[s][j];
         reseed();
         composition = p->comp;
         manual_harmony = 0;

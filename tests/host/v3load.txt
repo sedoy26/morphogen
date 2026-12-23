@@ -1,0 +1,59 @@
+# a session saved before the sound fabric (version 3, tests/host/v3.img.gz, made by tests/host/v3make.txt) loads:
+# its scenes, ACTIVITY and worlds as saved; the new controls at each scene's factory values; a scene saved with all
+# four layers on (the old factory mask) without the grid parts (mask 8), one the player changed (scene 5) as saved
+flash_load out:v3.img
+reboot
+wait 800
+expect scene 2
+expect act 72
+expect world 23
+expect mask 8
+expect fx16 4
+expect fx17 35
+expect fx18 40
+expect fx19 50
+expect fx20 60
+expect fx21 5
+expect fx22 60
+expect fx23 55
+expect fx24 3
+expect fx25 60
+expect fx26 35
+expect fx27 50
+expect fx28 40
+expect fx29 45
+expect fx30 60
+expect fx31 60
+expect fx32 35
+expect fx33 50
+expect fx34 25
+expect fx35 45
+turn PRESET 3
+wait 100
+expect scene 5
+expect mask 7
+expect fx16 15
+expect fx17 50
+expect fx18 60
+expect fx19 65
+expect fx20 30
+expect fx21 6
+expect fx22 50
+expect fx23 40
+expect fx24 2
+expect fx25 55
+expect fx26 10
+expect fx27 30
+expect fx28 35
+expect fx29 50
+expect fx30 55
+expect fx31 55
+expect fx32 20
+expect fx33 60
+expect fx34 20
+expect fx35 55
+tap PLAY
+wait 1500
+expect run 1
+expect dropped 0
+expect sick 0

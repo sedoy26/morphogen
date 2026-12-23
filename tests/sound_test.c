@@ -85,8 +85,9 @@ static double engine_cost(int t, int illusions)
 }
 static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0); }
 /* taken at d95c028, before the new timbres and illusions */
-static const uint32_t GOLDEN[8] = {0xaf8e6a1bu, 0xda786d68u, 0x2f0483c2u, 0xacddfd6bu,
-                                    0x7a98a11fu, 0xd7caf849u, 0xb435e266u, 0xc94a685eu};
+/* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted) */
+static const uint32_t GOLDEN[8] = {0xcb957df4u, 0x28984719u, 0xc7016126u, 0x86d992d4u,
+                                    0xab5a09fdu, 0x1e5a1209u, 0x0a42a64du, 0xc728db88u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */
@@ -118,8 +119,8 @@ static void controls_test(void)
     int f = 32 + 4 * LPARAMS + 128;
     morph_scene_set(3, f + 9, 66);
     check("a scene's DOPPLER is stored with it", morph_scene_get(3, f + 9) == 66, morph_scene_get(3, f + 9));
-    check("scene fields cover 16 effect values", morph_scene_get(3, f + 15) == 0 && f + 16 == 32 + 4 * LPARAMS + 128 + FXP_N,
-          FXP_N);
+    check("scene fields cover 36 effect values (the fabric's 20 included)",
+          morph_scene_get(3, f + 15) == 0 && f + 36 == 32 + 4 * LPARAMS + 128 + FXP_N, f + 36 - (32 + 4 * LPARAMS + 128));
 }
 
 /* ------------------------------------------------------------------------------------------- the illusions --- */
@@ -596,6 +597,11 @@ int main(int argc, char **argv)
     continuity_test();
     illusion_click_test();
     illusions_all_test();
+    for (int s = 0; s < 8; s++) { /* the factory scenes: the ensemble alone, the grid parts muted (the fabric) */
+        start(s);
+        snprintf(what, sizeof what, "scene %d: only the ensemble's layer on (mask 8)", s + 1);
+        check(what, cfg[MASK] == 8, cfg[MASK]);
+    }
     for (int s = 0; s < 8; s++) {
         uint32_t h = render_hash(s, 10);
         snprintf(what, sizeof what, "scene %d: the same sound as before (hash %08x)", s + 1, (unsigned)h);

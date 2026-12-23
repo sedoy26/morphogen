@@ -15,7 +15,7 @@ enum {
     G_ACT, G_EVO, G_COLOR, G_SPACE, G_BPM, G_ROOT, G_EXT, G_RUN, G_MASK, G_SEED, G_FOCUS, G_VOL, G_FREEZE, G_SCENE,
     G_CHAN, G_CMD, G_STEP, G_FX, G_CLOCK, G_SCALE = 24, G_CHORD = 25, G_ARM = 26, G_CAPTURE = 27, G_QUEUED = 28,
     G_SWING = 29, G_FORM = 32, G_FORM_RAW = 33, G_COHERE = 35, G_COHERENCE = 50, G_STATS = 51, G_CAP = 60,
-    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 86
+    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 106
 };
 enum {
     L_MACHINE, L_GEN, L_MODE, L_LEVEL, L_PAN, L_LENGTH, L_HITS, L_ROTATE, L_PROB, L_RANGE, L_ATTACK, L_RELEASE,
@@ -23,7 +23,9 @@ enum {
     L_GATE, L_MUTATION, L_LOCK, L_CUTOFF, L_RESO, L_BLOOM, L_DRIVE, L_OCTAVE, L_WIDTH, L_N
 };
 enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER, FX_CONT,
-       FX_DENSITY, FX_TENSION, FX_SPREAD, FX_N = 16 };   /* morph_get/set 70 + i (core.c) */
+       FX_DENSITY, FX_TENSION, FX_SPREAD, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
+       FX_FSHAPE, FX_FSPAN, FX_FSTRAY, FX_FACCENT, FX_HOFTEN, FX_HLEN, FX_HRANGE, FX_HANSWER, FX_SPE, FX_SPH, FX_SKE,
+       FX_SKH, FX_N };   /* morph_get/set 70 + i (core.c) */
 #define G_FXP 70
 #define GEN_CONVERGE 9
 #define SCENE_FIELDS (32 + 4 * L_N + 128 + FX_N)
@@ -190,7 +192,7 @@ void app_panic(void)                       /* silence now (before an update rewr
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
 #define NWORLDS 28                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
-#define SES_VERSION 3u                      /* 3: 16 effect values a scene (the illusions, the timbre controls) */
+#define SES_VERSION 4u                      /* 4: 36 effect values a scene (3: 16, before the sound fabric) */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -213,9 +215,20 @@ typedef struct {                            /* version 2 (MORPHOGEN before the i
     uint8_t fx[8][8];
     uint32_t sum;
 } session_v2_t;
+typedef struct {                            /* version 3 (MORPHOGEN before the sound fabric): 16 effect values */
+    uint32_t magic;
+    uint16_t version, size;
+    uint8_t slot, chan, cmd, sync, kbd, octave, rsv[2], world[8];
+    uint16_t global[8][32];
+    uint8_t layer[8][4 * L_N];
+    uint8_t pattern[8][128];
+    uint8_t fx[8][16];
+    uint32_t sum;
+} session_v3_t;
 static union {
     session_t s;
     session_v2_t v2;
+    session_v3_t v3;
 } ses_buf;
 #define ses ses_buf.s
 
@@ -246,18 +259,29 @@ static int session_load(void)
 {
     int n = plat_store_load(OBJ_SESSION, &ses_buf, sizeof ses_buf);
     const session_v2_t *o = &ses_buf.v2;
-    int old = n == (int)sizeof *o && o->magic == SES_MAGIC && o->version == 2 && o->size == sizeof *o
-              && o->sum == sum_of(o, (uint32_t)offsetof(session_v2_t, sum));
-    if (!old && (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION || ses.size != sizeof ses
-                 || ses.sum != ses_sum(&ses)))
+    const session_v3_t *o3 = &ses_buf.v3;
+    int v2 = n == (int)sizeof *o && o->magic == SES_MAGIC && o->version == 2 && o->size == sizeof *o
+             && o->sum == sum_of(o, (uint32_t)offsetof(session_v2_t, sum));
+    int v3 = n == (int)sizeof *o3 && o3->magic == SES_MAGIC && o3->version == 3 && o3->size == sizeof *o3
+             && o3->sum == sum_of(o3, (uint32_t)offsetof(session_v3_t, sum));
+    if (!v2 && !v3 && (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION
+                       || ses.size != sizeof ses || ses.sum != ses_sum(&ses)))
         return 0;
-    if (old) { /* the old effect values moved into the new layout (from the end, as the arrays overlap) */
-        uint8_t fx[8][8];
+    if (v2 || v3) { /* the old effect values moved into the new layout (copied out first: the arrays overlap); the
+                     * values the old version lacked: the factory scene's (the engine holds them, booted on them);
+                     * a scene saved with the old factory mask (all four layers) gets the fabric's (the ensemble
+                     * alone), one the player changed keeps its own */
+        static uint8_t fx[8][16];
+        int w = v2 ? 8 : 16;
         for (int s = 0; s < 8; s++)
-            for (int f = 0; f < 8; f++) fx[s][f] = o->fx[s][f];
-        for (int s = 0; s < 8; s++)
+            for (int f = 0; f < w; f++) fx[s][f] = v2 ? o->fx[s][f] : o3->fx[s][f];
+        for (int s = 0; s < 8; s++) {
             for (int f = 0; f < FX_N; f++)
-                ses.fx[s][f] = f < 6 ? fx[s][f] : f >= FX_DENSITY && f <= FX_SPREAD ? 50 : 0;
+                ses.fx[s][f] = f < 6 || (v3 && f < 16) ? fx[s][f]
+                               : f >= FX_KA ? (uint8_t)morph_scene_get(s, 32 + 4 * L_N + 128 + f)
+                               : f >= FX_DENSITY && f <= FX_SPREAD ? 50 : 0;
+            if (ses.global[s][G_MASK] == 15) ses.global[s][G_MASK] = 8;
+        }
     }
     for (int s = 0; s < 8; s++) {
         for (int f = 0; f < 32; f++) morph_scene_set(s, f, ses.global[s][f]);
@@ -978,6 +1002,11 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "cvcap")) *got = gov_cvcap;
     else if (!strcmp(what, "fx")) *got = snap_g[G_FX];
     else if (!strcmp(what, "octave")) *got = st.octave;
+    else if (what[0] == 'f' && what[1] == 'x' && what[2] >= '0' && what[2] <= '9') { /* fxN: effect value N */
+        int i = atoi(what + 2);
+        if (i < 0 || i >= FX_N) return 0;
+        *got = snap_g[G_FXP + i];
+    }
     else return 0;
     return 1;
 }
