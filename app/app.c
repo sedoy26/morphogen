@@ -220,7 +220,7 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {9, 13, 8, 19, 12, 14, 16, 9}, 0, 0, 0, 0, 0};
+} st = {0, 0, {9, 13, 8, 19, 9, 19, 13, 9}, 0, 0, 0, 0, 0}; /* the endless worlds */
 
 static int session_load(void)
 {

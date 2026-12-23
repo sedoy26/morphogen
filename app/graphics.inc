@@ -639,11 +639,11 @@ typedef struct {
                * detail; 3 the known places of a list */
 } CamHome;
 static const CamHome cam_home[20] = {
-    [8] = {0, 0, .03f, 1, .05f, 4},            [9] = {0, 0, .004f, 1, .04f, 4},
+    [8] = {0, 0, .01f, 1, .05f, 4},            [9] = {0, 0, .004f, 1, .04f, 4},
     [12] = {-.5f, -.45f, 1.6f, 2.0f, 0, 3},    [13] = {0, 0, .15f, 1, .03f, 4},
     [14] = {0, 0, 1.25f, 3.0f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
     [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, 1.6f, .02f, 2},
-    [18] = {0, 0, 2.7f, .6f, 0, 0},            [19] = {0, 0, .03f, 1, .05f, 4}};
+    [18] = {0, 0, 2.7f, .6f, 0, 0},            [19] = {0, 0, .01f, 1, .05f, 4}};
 /* MANDELBROT's endless dives: Misiurewicz points (0's orbit lands on a repelling cycle), where the set is
  * self-similar: zoomed by the cycle's multiplier and turned by its angle, it is the same picture again (found and
  * checked offline in float32 at these depths: the escape counts match, shifted by the period) */
@@ -667,7 +667,7 @@ static struct {
      * cycle's period, the view's offset from the point, the colour offset that keeps a wrap seamless */
     float zeta, qx, qy, lx, ly, lmag, larg, l2, ox, oy, coff, speed, phi, sway, ca, cb, cchord, relax;
     float pw[8][2];
-    int endless, p, target2, cycle_ok, zworld;
+    int endless, p, target2, cycle_ok, zworld, scene;
     float dz;
     /* the instant links: scale (the pump, the punch) and angle (the voices' bend, the notes' nudges, chord turns) */
     float mscale, mangle, nudge, turn, turnto, prevcohere, cohv;
@@ -973,6 +973,10 @@ static void cam_endless(int world, float dt)
     cam.oy = -cam.s * (vx * cam.sr + vy * cam.cr);
     cam.x = cam.qx + cam.ox;
     cam.y = cam.qy + cam.oy;
+#ifdef CAMDEBUG
+    fprintf(stderr, "END zv %.3f dz %.4f zeta %.3f coff %.0f s %.3e rot %.3f q %.4f %.4f c %.4f %.4f p %d relax %.3f\n", vis_zoomv,
+            cam.dz, cam.zeta, cam.coff, cam.s, cam.rot, cam.qx, cam.qy, cam.ca, cam.cb, cam.p, cam.relax);
+#endif
     cam.depth = 1;
     cam.iter = 0;
     /* lambda^(2^i) for the pixels' jump */
@@ -1013,8 +1017,9 @@ static void cam_frame(int world)
 {
     const CamHome *h = &cam_home[world];
     float now = vis_clock;
-    if (world != cam.world) {
+    if (world != cam.world || cfg[SCENE] != cam.scene) { /* a new world, or a new scene: a new picture */
         cam.world = world;
+        cam.scene = cfg[SCENE];
         cam.u = 0;
         cam.chord = cam.cchord = music_chord();
         cam.zeta = cam.coff = cam.spin = 0;
@@ -1022,7 +1027,7 @@ static void cam_frame(int world)
         cam.relax = 1;
         cam.ca = world == 8 ? -.79f : .2f;
         cam.cb = world == 8 ? .155f : .5f;
-        cam.target2++;
+        cam.target2 = cam.scene; /* MANDELBROT: each scene its own point */
         cam.lastchord = -1;
         cam.prevcohere = cv_cohere;
         cam.cohv = cam.nudge = cam.turn = cam.turnto = 0;
@@ -1055,6 +1060,7 @@ static void cam_frame(int world)
         cam.zworld = world;
         dz = 0;
     }
+    /* the journey fractals end (whole set, float precision); the endless ones never do */
     cam.dz = dz;
     if (h->mode == 4) {
         cam_endless(world, rdt);
@@ -1239,7 +1245,7 @@ static Ink quadratic(int x, int y, float t, float e, float c, int julia)
     }
     float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
     sm += cam.coff;                           /* a wrap of the endless zoom: the same colours */
-    float u = sm * (julia ? .068f : .048f) + .14f * c + .035f * vs(t * .09f);
+    float u = sm * (julia ? 1 / 15.f : 1 / 21.f) + .14f * c /* periods dividing 2520: the colour offset wraps clean */ + .035f * vs(t * .09f);
     Ink col = fract_palette(u, julia);
     float ridge = .83f + .17f * vc(sm * 6.2831853f);
     float gain = .49f + .51f * sat((n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)))) / 10);
@@ -1549,7 +1555,9 @@ static Ink chordjulia(int x, int y, float t, float e, float c)
     }
     if (n == limit) return mix(ink(5, 6, 16), ink(90, 50, 140), sat((.05f - trap) * 20));
     float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
-    return light(fract_palette((sm + cam.coff) * .055f + music_chord() + .2f * c, 1), .7f + .3f * vc(sm * .7f) + .05f * e);
+    /* everything from sm + coff, which a wrap leaves unchanged; bands of 9 (2520 is a multiple) */
+    float sc = sm + cam.coff;
+    return light(fract_palette(sc * (1 / 18.f) + music_chord() + .2f * c, 1), .7f + .3f * vc(sc * .6981317f) + .05f * e);
 }
 
 static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;

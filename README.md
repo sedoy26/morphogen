@@ -25,9 +25,9 @@ Holding a key pulls the voices together onto the chord it plays; letting go lets
 | 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | NEWTON |
 | 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | JULIA |
 | 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | CHORD JULIA |
-| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | BURNING SHIP |
-| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | PHOENIX |
-| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | TRICORN |
+| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | MANDELBROT |
+| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | CHORD JULIA |
+| 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | NEWTON |
 | 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
 
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
@@ -47,7 +47,9 @@ The zoom is the melody. Each note sets the zoom's speed from its step from the l
 step down zooms out, and the bigger the leap the faster (a 2nd about 0.17 decades a second, a 5th 0.7, an octave
 1.7). The speed holds a moment, then dies away: with nothing played there is no zoom, only a slow drift of the view.
 The notes you play (keys, MIDI) lead; after 4 s without them, the generated lines do, each step measured within its
-own line (never the bass or the ensemble's drones), and a chord counts by its first note. The engine integrates the
+own line (never the bass or the ensemble's drones), and a chord counts by its first note. Every scene opens on an
+endless world (MANDELBROT on a different point per scene); their loops are seamless both ways, checked frame by frame
+(geometry and colour: the colour periods divide the offset's 2520). The engine integrates the
 zoom at audio rate, so a slow frame never loses any of it (`tests/zoom_test.c` checks the rules). The endless worlds
 wrap both ways; the other fractals dive into their known detail as you climb and come back out, past the whole set
 into the dark, as you fall.
