@@ -54,7 +54,7 @@ grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
 scenarios() {   # $1: the simulator
-    for t in play sync save governor powercut worlds tone corrupt-a; do
+    for t in play sync save governor powercut worlds scenes tone corrupt-a; do
         "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
         echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"

@@ -1,0 +1,28 @@
+# the scenes, each in its own visual world, on a fresh store: 1 MANDELBROT, 2 TRUCHET, 3 PHYSARUM, 4 GYROID,
+# 5 SUPERSHAPES, 6 MOIRE, 7 CYCLIC CA, 8 MULTIBROT.
+wait 600
+expect scene 0
+expect world 9
+turn PRESET 1
+wait 100
+expect scene 1
+expect world 25
+turn PRESET 1
+wait 100
+expect world 21
+turn PRESET 1
+wait 100
+expect world 23
+turn PRESET 1
+wait 100
+expect world 24
+turn PRESET 1
+wait 100
+expect world 26
+turn PRESET 1
+wait 100
+expect world 22
+turn PRESET 1
+wait 100
+expect scene 7
+expect world 20

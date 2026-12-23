@@ -67,26 +67,50 @@ The ILLUSION pages (FX button: FX, HALL, ECHO, ILLUSION, ILLUSION 2) play tricks
 ILLUSION 2 also holds the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
 50 by default).
 
-Twenty-one visual worlds (HOME + ALGO). Every scene starts in one of the two dives: MANDELBROT (z² + c) and
-MULTIBROT (z³ + c), an endless zoom both ways, in plain floats.
+Twenty-eight visual worlds (hold HOME, turn ALGORITHM). Each scene starts in its own: 1 DEEP CURRENT in
+MANDELBROT, 2 COUNTERPOINT in TRUCHET, 3 CELL GARDEN in PHYSARUM, 4 SLOW ASCENT in GYROID, 5 MODAL WALK in
+SUPERSHAPES, 6 PENTA DRIFT in MOIRE, 7 NIGHT ENGINE in CYCLIC CA, 8 CONVERGENCE in MULTIBROT. A saved session keeps
+the worlds it was saved with (a session saved before these worlds came keeps its dives: turn ALGORITHM under HOME, or
+start fresh).
 
-The set holds small copies of itself (minibrots). The journey is a chain of dives: from the whole set, along a fixed
-path, into one copy (14 for z², 40 for z³, found offline: shallow, a few thousandths of the set, real copies of
-it). When the copy fills the view it is the whole set, in its own coordinates, and the next dive starts; out past
-the whole set, the set is a copy in a set above (the one it came from, or a new one), and the view is at the end of
-that dive. There is no first size and no last: it goes down and up for ever, at the same cost. A swap dissolves over
-0.6 s (the copy's surroundings and the set's differ a little).
+Every picture is computed, none stored: a formula or a small simulation, its state in the screen's shared memory.
 
-The camera is a function of two things only: which copy it dives into and how far. The notes' steps set the zoom's
-speed (up, faster in; down, slower, then out; a 2nd 0.08 decades a second, a 5th 0.3, an octave 0.8); it is quick
-past the whole set's body and the copy's inside, slower through the spirals and branches between. Where the notes
-point (low keys left, high right, up as the tune rises) picks the next copy. Nothing is searched while playing and
-nothing reacts to the picture, so the same notes give the same journey, and the same steps back down retrace it.
-About 3 s without a note, the zoom eases to a stop. A picture costs ~3 ms on the host (the Julia worlds' ~6), at
-most ~11; colours run along the counts of the view, measured afresh when a copy becomes the set.
+- **PHYSARUM**: slime mould. Thousands of agents follow the trails they lay. Busy music speeds them; tension widens
+  their sensing (calm: long veins, tense: a busy net); each note drops food where its pitch falls.
+- **CYCLIC CA**: every cell is eaten by the next state: spirals. As many states as pitch classes sound (3 to 5);
+  tension quickens the waves; notes seed new patches.
+- **GYROID**: a slice through a gyroid's surface, moving through it: a living labyrinth. Busy music moves the slice,
+  tension thickens the walls, the chord turns it.
+- **SUPERSHAPES**: Gielis's superformula, nested shapes flowing outward. The chord sets the lobes, tension sharpens
+  them into spikes, the hits pulse them.
+- **TRUCHET**: tiles of quarter arcs, joined into long winding paths. Each note sends a wave of tiles turning from
+  where its pitch falls; the tempo sets the tiles' size.
+- **MOIRE**: two sets of rings over each other; their fringes are the interval between the two halves of the
+  ensemble: simple ratios stand still, dissonance crawls.
+- **FEEDBACK**: video feedback, each picture the last one zoomed, turned and fading, its colours drifting; the notes
+  mark the rim by pitch class, a figure turns in the middle as loud as the music.
 
-The branches bend: four regions of the screen, each pushed by two of the ensemble's voices and by the notes played.
-The palette runs along the escape counts the view holds, flowing with the music's motion.
+The dives, MANDELBROT (z² + c) and MULTIBROT (z³ + c), are an endless zoom both ways, in plain floats.
+
+The set holds small copies of itself (minibrots). The journey is a chain of dives: from the whole set into one copy;
+when the copy fills the view it is the whole set, in its own coordinates, and the next dive starts; out past the
+whole set, the set is a copy in a set above, and the view is at the end of that dive. There is no first size and no
+last: it goes down and up for ever, at the same cost.
+
+Where the camera goes is the music's:
+
+- **In or out: the tension.** Voices drifting apart, or dissonant chords, dive in; voices settled together rise out;
+  in between, it hovers and drifts. The change of direction eases over two seconds, so a moment's change doesn't
+  turn it round. Holding keys pulls the voices together, so the camera lifts while you hold a chord.
+- **How fast: how busy.** Many notes and much motion: fast; sparse: slow; silence: a slow drift. Through a copy's
+  dark body it never hovers.
+- **Which branch: the keys.** At each fork (a new dive), the copies are ordered round the screen, and the degree of
+  the last key you played (or, without one, the chord) picks which one comes next. A key early in a dive re-aims it
+  once, gliding over two seconds.
+
+The picture keeps what it already computed: as the view zooms, each screen line takes the nearest line it has, and
+the spare time each frame refines the lines furthest from where they should be (the XaoS way). A frame costs the
+same at every depth, and the sound never waits for the picture.
 
 JULIA, CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
 when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
@@ -94,11 +118,13 @@ the music picks). JULIA's constant follows the voices' strays and the chord; CHO
 the Mandelbrot set; NEWTON relaxes as the voices scatter. The other fractals dive into their known detail as you
 climb and come back out as you fall.
 
-`tests/deep_test.c` checks the dives: the same notes give the same pictures; a minute's climb goes through copy
-after copy, seamless (no frame jumps, the swaps included); the same steps falling come back through the same copies,
-and falling on goes through sets above; in long noodling sessions the view is near the set's edge (by the distance
-estimate) and hardly ever empty or inside; the iterations a frame, on average and at the worst; a release changes
-nothing; silence stops the zoom. `tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia and
+`tests/deep_test.c` checks the dives: the same notes give the same pictures; voices apart dive through copy after
+copy, settled voices rise back out through the same copies, silence barely moves; busy playing moves faster than
+sparse; the keys pick different branches, and an early key re-aims without a jump; a held view is sharp within a
+second; no frame's iterations go over its budget. `tests/worlds_test.c` checks the computed worlds: each moves while
+the music plays and more than in silence, is never blank, gives the same pictures for the same notes, and costs no
+more than the worlds before it. `tests/emu_vis_test.mjs` steps the browser emulator through every world while
+playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia and
 Newton navigation.
 
 ## Building and testing

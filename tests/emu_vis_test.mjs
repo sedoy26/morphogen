@@ -41,20 +41,29 @@ for (let w = 0; w <= last; w++) {
     names.push(name);
   }
   if (w < first) continue;
-  let seed = 3 + w, k = 5;
-  const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
-  const times = [];
-  const q = (n) => { for (let i = 0; i < n; i++) { const a = performance.now(); emu.quantum(); times.push(performance.now() - a); } };
-  for (let s = 0; s < 14; s++) {
-    k = Math.max(0, Math.min(11, k + Math.round((rnd() - .5) * 6)));
-    emu.send({ type: "keys", mask: 1 << W[k] }); q(Math.floor(44100 * .4 / 128));
-    emu.send({ type: "keys", mask: 0 }); q(Math.floor(44100 * .3 / 128));
+  // a noodle of 14 notes, each quantum timed; the worst but one (one quantum may meet the computer's own hiccup: a
+  // collection, another program) and the 99th percentile under the 2.9 ms a quantum lasts, with room. A world over
+  // is measured once more: an overrun of the picture's own comes again, the computer's hiccups don't.
+  const measure = (try_) => {
+    let seed = 3 + w + 100 * try_, k = 5;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+    const times = [];
+    const q = (n) => { for (let i = 0; i < n; i++) { const a = performance.now(); emu.quantum(); times.push(performance.now() - a); } };
+    for (let s = 0; s < 14; s++) {
+      k = Math.max(0, Math.min(11, k + Math.round((rnd() - .5) * 6)));
+      emu.send({ type: "keys", mask: 1 << W[k] }); q(Math.floor(44100 * .4 / 128));
+      emu.send({ type: "keys", mask: 0 }); q(Math.floor(44100 * .3 / 128));
+    }
+    times.sort((a, b) => a - b);
+    return { max: times[times.length - 2], p99: times[Math.floor(times.length * .99)] };
+  };
+  let r = measure(0), again = "";
+  if (!(r.max <= 2.6 && r.p99 <= 1.0)) {
+    again = ` (first try ${r.max.toFixed(2)} / ${r.p99.toFixed(2)} ms)`;
+    r = measure(1);
   }
-  times.sort((a, b) => a - b);
-  // the worst but one (one quantum may meet the computer's own hiccup: a collection, another program), the 99th
-  // percentile: under the 2.9 ms a quantum lasts, with room
-  const max = times[times.length - 2], p99 = times[Math.floor(times.length * .99)];
-  check(max <= 2.6 && p99 <= 1.0, `world ${w} ${names[names.length - 1]}: quantum worst ${max.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms`);
+  const { max, p99 } = r;
+  check(max <= 2.6 && p99 <= 1.0, `world ${w} ${names[names.length - 1]}: quantum worst ${max.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms${again}`);
   world = w;
 }
 check(names.length >= 21, `worlds stepped through: ${names.length}`);

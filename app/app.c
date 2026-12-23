@@ -240,7 +240,7 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {9, 20, 9, 20, 9, 20, 20, 9}, 0, 0, 0, 0, 0}; /* the deep zooms */
+} st = {0, 0, {9, 25, 21, 23, 24, 26, 22, 20}, 0, 0, 0, 0, 0}; /* each scene its own world */
 
 static int session_load(void)
 {
