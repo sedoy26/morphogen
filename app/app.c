@@ -421,6 +421,8 @@ static struct {
     char msg[2][24];
     uint32_t msg_until;
     int strip;                              /* the next strip of the visual world to draw */
+    int drawn;                              /* a frame has run (the screen is the app's) */
+    int row;                                /* the strip's next row (the browser's emulator draws rows) */
     uint32_t tick;                          /* the worlds' animation clock: one step a whole picture */
     uint32_t bar_hash;                      /* what the bars showed last: redrawn only on a change */
     uint32_t bar_at;
@@ -760,7 +762,14 @@ static void lights(void)
     plat_leds(lit, keys);
 }
 
-void app_input_only(void) { input(); }
+static void draw_world(uint32_t budget_ms);
+void app_input_only(void)
+{
+    input();
+#ifdef PLAT_HOST
+    if (ui.drawn) draw_world(0); /* (one strip a millisecond: see draw_world) */
+#endif
+}
 
 /* the header: the scene, sync and tempo, transport; or a message for a moment */
 static void draw_header(uint32_t now)
@@ -846,27 +855,48 @@ static uint32_t bars_hash(uint32_t now)
     return h;
 }
 
-/* the visual world, a strip of 12 rows at a time, as long as the frame's budget lasts */
+/* the visual world, a strip of 12 rows at a time, shown whole when its last row is drawn. draw_rows(n): the next
+ * n rows at most, to the strip's end; 1 at the picture's end */
+static uint16_t strip_px[12 * 240];
+static int draw_rows(int n)
+{
+    int world = st.world[snap_g[G_SCENE] & 7] % NWORLDS;
+    int y0 = VIS_Y0 + ui.strip * 12;
+    for (; n > 0 && ui.row < 12; n--, ui.row++) {
+        const uint16_t *p = morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
+                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX]);
+        uint16_t *d = &strip_px[ui.row * 240];
+        for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
+    }
+    if (ui.row < 12) return 0;
+    ui.row = 0;
+    cv_begin(240, 12, C_BLACK);
+    for (int i = 0; i < 12 * 240; i++) cv_px[i] = strip_px[i];
+    cv_blit(0, (uint32_t)y0);
+    if (++ui.strip == VIS_STRIPS) {
+        ui.strip = 0;
+        ui.tick++;
+        return 1;
+    }
+    return 0;
+}
+/* as many strips as the frame's budget lasts, to the picture's end. The simulator and the browser's emulator run
+ * the device's clock in the sound's own thread, and that clock stands still while the app runs (the browser's sound
+ * thread has no fine clock either): there the picture is drawn a few rows every millisecond (app_frame and
+ * app_input_only), each world's rows about 0.2 ms of a computer's time, so no block of sound waits on a picture */
+#ifdef PLAT_HOST
+static const uint8_t HOST_ROWS[NWORLDS] = {6, 7, 12, 12, 7, 12, 7, 12, 2, 3, 6, 12, 3, 2, 3, 2, 3, 6, 12, 2, 2};
+#endif
 static void draw_world(uint32_t budget_ms)
 {
+#ifdef PLAT_HOST
+    (void)budget_ms;
+    draw_rows(HOST_ROWS[st.world[snap_g[G_SCENE] & 7] % NWORLDS]);
+#else
     uint32_t t0 = plat_ms();
-    int world = st.world[snap_g[G_SCENE] & 7] % NWORLDS;
-    do {
-        int y0 = VIS_Y0 + ui.strip * 12;
-        cv_begin(240, 12, C_BLACK);
-        for (int j = 0; j < 12; j++) {
-            const uint16_t *p = morph_row(y0 + j, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
-                                          snap_g[G_STEP] & 0xFFFF, snap_g[G_FX]);
-            uint16_t *d = &cv_px[j * 240];
-            for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
-        }
-        cv_blit(0, (uint32_t)y0);
-        if (++ui.strip == VIS_STRIPS) {
-            ui.strip = 0;
-            ui.tick++;
-            break;
-        }
-    } while (plat_ms() - t0 < budget_ms);
+    while (!draw_rows(12) && plat_ms() - t0 < budget_ms) {
+    }
+#endif
 }
 
 void app_ui_init(void)
@@ -898,6 +928,7 @@ void app_frame(void)
         draw_footer();
     }
     draw_world(6u);
+    ui.drawn = 1;
 }
 
 /* --------------------------------------------------------------------- the host's checks --- */

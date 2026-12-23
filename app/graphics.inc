@@ -135,6 +135,9 @@ static union {
     Quad polygons[336];
     uint8_t terrain[TD][TX];
     uint8_t fractal[14400];
+    struct {
+        uint8_t shown[14400], next[14400]; /* CLIFFORD: the picture's map, and the next one, built row by row */
+    } clifford;
 } scratch MORPH_POOL;
 #define segs scratch.segments
 #define quads scratch.polygons
@@ -1475,7 +1478,7 @@ static Ink navjulia(int x, int y, float t, float e, float c, int style)
     return light(col, gain * ridge);
 }
 /* Two-bit native-pixel density map fits the existing scratch union. */
-#define ifsmap scratch.fractal
+#define ifsmap scratch.fractal /* (CLIFFORD: scratch.clifford.shown, the same bytes) */
 static int ifsget(int x, int y)
 {
     if (x < 0 || x >= 240 || y < 0 || y >= 240) return 0;
@@ -1727,32 +1730,62 @@ static Ink kaleido(int x, int y, float t, float e, float c)
 }
 /* CLIFFORD: a strange attractor; the chord picks one of four shapes, the ensemble bends it. A shape that has
  * collapsed onto a few points (an orbit that settled) is drawn again from the first */
-static int clifford_fill(const float *p, float t, float k, int count)
-{
-    for (int i = 0; i < 14400; i++) ifsmap[i] = 0;
-    float a = p[0] + .03f * vs(t * .021f), b = p[1] + .03f * vc(t * .017f);
-    float cc = p[2] + .05f * (1 - k) * vs(t * .03f), d = p[3] + .03f * vc(t * .025f);
-    float x = .1f, y = .1f;
-    int fresh = 0;
-    for (int i = 0; i < count; i++) {
-        float nx = vs(a * y) + cc * vc(a * x), ny = vs(b * x) + d * vc(b * y);
-        x = nx;
-        y = ny;
-        if (i < 16) continue;
-        float X = (x - cam.x) / cam.s, Y = (y - cam.y) / cam.s;
-        int px = (int)(120 + 120 * X), py = (int)(110 + 120 * Y);
-        fresh += ifsget(px, py) == 0;
-        ifsput(px, py);
-    }
-    return fresh;
-}
-static void cliffordprep(float t, float e, float c)
+/* CLIFFORD: the attractor's points for the next picture are plotted a share at every row of this one (into
+ * clifford.next), so no row carries the whole setup; at the picture's start the next map becomes the shown one */
+static struct {
+    float x, y, a, b, cc, d;
+    int left, per, fresh, set, tick;
+} cl = {.1f, .1f, 0, 0, 0, 0, 0, 0, 0, 0, -1};
+static void clifford_next(float t, float e)
 {
     static const float P[4][4] = {{1.7f, 1.7f, .6f, 1.2f}, {1.5f, -1.8f, 1.6f, .9f},
                                   {-1.4f, 1.6f, 1.0f, .7f}, {1.6f, -.6f, -1.2f, 1.6f}};
     float k = music_cohere();
-    int count = (int)((36000 + e * 20000) * (1 + 1.2f * cam.depth));
-    if (clifford_fill(P[bound(cfg[CHORD], 0, 6) % 4], t, k, count) < 2500) clifford_fill(P[0], t, k, count);
+    const float *p = P[cl.set];
+    cl.a = p[0] + .03f * vs(t * .021f);
+    cl.b = p[1] + .03f * vc(t * .017f);
+    cl.cc = p[2] + .05f * (1 - k) * vs(t * .03f);
+    cl.d = p[3] + .03f * vc(t * .025f);
+    cl.x = cl.y = .1f;
+    cl.left = (int)((36000 + e * 20000) * (1 + 1.2f * cam.depth));
+    cl.per = cl.left / 180 + 1;
+    cl.fresh = 0;
+    for (int i = 0; i < 14400; i++) scratch.clifford.next[i] = 0;
+    for (int i = 0; i < 16; i++) { /* (onto the attractor first) */
+        float nx = vs(cl.a * cl.y) + cl.cc * vc(cl.a * cl.x), ny = vs(cl.b * cl.x) + cl.d * vc(cl.b * cl.y);
+        cl.x = nx;
+        cl.y = ny;
+    }
+}
+static void clifford_plot(int n)
+{
+    uint8_t *m = scratch.clifford.next;
+    for (; n > 0 && cl.left > 0; n--, cl.left--) {
+        float nx = vs(cl.a * cl.y) + cl.cc * vc(cl.a * cl.x), ny = vs(cl.b * cl.x) + cl.d * vc(cl.b * cl.y);
+        cl.x = nx;
+        cl.y = ny;
+        float X = (cl.x - cam.x) / cam.s, Y = (cl.y - cam.y) / cam.s;
+        int px = (int)(120 + 120 * X), py = (int)(110 + 120 * Y);
+        if (px < 0 || px >= 240 || py < 0 || py >= 240) continue;
+        int q = py * 240 + px, sh = (q & 3) * 2, v = (m[q >> 2] >> sh) & 3;
+        cl.fresh += v == 0;
+        if (v < 3) m[q >> 2] += (uint8_t)(1 << sh);
+    }
+}
+static void cliffordprep(float t, float e, float c)
+{
+    (void)c;
+    if (cl.tick < 0) { /* (the first picture: built at once) */
+        cl.set = bound(cfg[CHORD], 0, 6) % 4;
+        clifford_next(t, e);
+        clifford_plot(1 << 30);
+    } else
+        clifford_plot(1 << 30); /* (whatever the last picture left) */
+    for (int i = 0; i < 14400; i++) scratch.clifford.shown[i] = scratch.clifford.next[i];
+    /* a sparse attractor (its points on a few cycles) is no picture: the first set instead, next time */
+    cl.set = cl.fresh < 2500 ? 0 : bound(cfg[CHORD], 0, 6) % 4;
+    clifford_next(t, e);
+    cl.tick = 0;
 }
 static Ink cliffordpixel(int x, int y, float c)
 {
@@ -1774,7 +1807,8 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     int ti = tick & 65535;
     if (cachew != world || cachet != ti) cam_frame(world); /* a new frame: the camera moves on */
     float t = cam.t, e = energy * .01f, c = color * .01f;
-    if (cachew != world || cachet != ti || cachee != energy || cachec != color) {
+    if (cachew != world || cachet != ti) { /* (once a picture: the energy and colour are this picture's from its
+                                           * first row, so a heavy world's setup never runs twice in a picture) */
         cachew = world;
         cachet = ti;
         cachee = energy;
@@ -1816,7 +1850,10 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 15: a = lyapunov(x, y, t, e, c); break;
             case 16: a = tricorn(x, y, t, e, c); break;
             case 17: a = kaleido(x, y, t, e, c); break;
-            case 18: a = cliffordpixel(x, y, c); break;
+            case 18:
+                if (x == 0) clifford_plot(cl.per);
+                a = cliffordpixel(x, y, c);
+                break;
             case 19: a = navjulia(x, y, t, e, c, 2); break;
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
