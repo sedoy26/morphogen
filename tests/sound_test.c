@@ -8,7 +8,7 @@
 #include <string.h>
 #include <time.h>
 /* the new timbres built so far (the rest still play ABYSS) */
-#define NEW_TIMBRE(t) ((t) == 8 || (t) == 9)
+#define NEW_TIMBRE(t) ((t) >= 8 && (t) <= 12)
 static int fails;
 static void check(const char *what, int ok, double v)
 {

@@ -37,7 +37,10 @@ typedef struct {
         float ph, inc, wp, wi;     /* GRAIN: a grain's phase and pitch, its window's place and pace */
     } gr[5];
     float gnext, sy[2], pluck;     /* GRAIN: the next grain; STRING: the loop filters, a pluck's strength */
-    float sd[2], sg[2], sb, se;    /* STRING (control rate): delays, losses, the filter's pole, the bow's colour */
+    float sd[2], sg[2], sb, se;    /* STRING, TUBE (control rate): delays, losses, the filter's pole, the excitation */
+    float tpos;                    /* TABLE: where the scan is */
+    float pc[16], ps[16], pr[16], pi[16], pa[16]; /* PARTIALS: each sine's phasor, its turn a sample, its level */
+    int np;                        /* PARTIALS: how many sound (under the Nyquist) */
     int sw, plucks;                /* STRING: where the strings are written, a pluck's samples left */
     int deg, wait;
     uint32_t rng;
@@ -47,6 +50,8 @@ static CVoice cv[EN_N];
 #define STR_N 1216
 static int16_t cv_line[EN_N][2][STR_N];
 static int cv_play = -1;     /* the timbre sounding (a change fades it out, the new one in: no click) */
+static float cv_tab[8][257]; /* TABLE's eight single-cycle shapes (built once, band-limited: 16 harmonics) */
+static int cv_tab_built;
 static float cv_tfade = 1;
 static int cv_layer = -1, cv_override, cv_step = -2, cv_key = -1, cv_assigned;
 static uint32_t cv_tick;
@@ -365,7 +370,58 @@ static void cv_timbre_reset(void)
         w->lo1 = w->bp1 = w->lo2 = w->bp2 = w->lp = 0;
         for (int k = 0; k < 2; k++)
             for (int i = 0; i < STR_N; i++) cv_line[j][k][i] = 0;
+        w->tpos = 0;
+        for (int k = 0; k < 16; k++) { /* the partials' phases spread (not all at once: no spike) */
+            float ph = k * .618034f + j * .1f;
+            w->pc[k] = sn(ph + .25f);
+            w->ps[k] = sn(ph);
+            w->pr[k] = 1;
+            w->pi[k] = w->pa[k] = 0;
+        }
+        w->np = 0;
     }
+    if (!cv_tab_built) { /* TABLE: harmonic recipes, each shape scaled to a peak of 1 */
+        static const float H[8][16] = {
+            {1},                                                                           /* sine */
+            {1, .41f, .24f, .16f, .12f, .09f, .08f, .06f, .05f, .05f, .04f, .04f, .03f, .03f, .03f, .03f}, /* soft saw */
+            {1, 0, .33f, 0, .2f, 0, .14f, 0, .11f, 0, .09f, 0, .08f, 0, .07f, 0},            /* hollow */
+            {.5f, .6f, .9f, 1, .7f, .3f, .15f, .1f, .06f, .04f, .03f, .02f},                 /* a vowel */
+            {1, .8f, .1f, .6f, .1f, .4f, .05f, .3f, .05f, .2f, 0, .15f, 0, .1f, 0, .08f},     /* reedy */
+            {1, 0, .5f, 0, .4f, 0, 0, .3f, 0, 0, .2f, 0, 0, .12f},                           /* bell */
+            {1, .62f, .46f, .38f, .32f, .28f, .25f, .23f, .21f, .19f, .18f, .17f, .16f, .15f, .14f, .13f}, /* buzz */
+            {.3f, .2f, .5f, .2f, .8f, .3f, 1, .4f, .7f, .3f, .5f, .2f, .3f, .1f, .2f, .1f},   /* glass */
+        };
+        for (int t = 0; t < 8; t++) {
+            float peak = 0;
+            for (int i = 0; i < 256; i++) {
+                float x = 0;
+                for (int h = 0; h < 16; h++)
+                    if (H[t][h] != 0) x += H[t][h] * sn((h + 1) * i / 256.f);
+                cv_tab[t][i] = x;
+                peak = maxf(peak, absf(x));
+            }
+            for (int i = 0; i < 256; i++) cv_tab[t][i] /= peak;
+            cv_tab[t][256] = cv_tab[t][0];
+        }
+        cv_tab_built = 1;
+    }
+}
+static float cv_table(int t, float ph) /* a shape read between its samples */
+{
+    float x = ph * 256;
+    int i = (int)x;
+    return cv_tab[t][i] + (cv_tab[t][i + 1] - cv_tab[t][i]) * (x - i);
+}
+static float cv_exp2(float x) /* 2^x, x within -30 .. 30 (no libm): the octave exact, the rest a cubic */
+{
+    int k = (int)x - (x < 0);
+    float f = x - k, y = 1 + f * (.6960656f + f * (.2244033f + f * .0790209f));
+    union {
+        float f;
+        uint32_t u;
+    } u = {y};
+    u.u += (uint32_t)k << 23;
+    return u.f;
 }
 static float cv_noise1(CVoice *w)
 {
@@ -541,6 +597,49 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 cv_string_tune(w, 1, w->inc * (1 + width), b, t60);
                 w->se = clampf(.1f + .85f * bright, .1f, .95f); /* the excitation's colour */
             }
+            if (timbre == 10) { /* TUBE: a bore of half the period (a reed tube's odd partials), its open end's loss */
+                float width = p[FEEDBACK] * .00055f * (.35f + .65f * scatter);
+                for (int k = 0; k < 2; k++) {
+                    float n = .5f / maxf(w->inc * (k ? 1 + width : 1), 1e-5f);
+                    while (n > STR_N - 4) n *= .5f;
+                    w->sd[k] = n - .5f;
+                }
+                w->sb = clampf(.55f - .45f * bright, .08f, .55f);
+                w->sg[0] = clampf(minf(bright, 1.2f) * .055f / maxf(w->inc, 1e-4f), 0, 30); /* the bell's tilt */
+                /* the breath: TENSION, swelling as they meet, ragged apart */
+                float want = .62f + .30f * fxp[FX_T2] * .01f + .06f * cv_cohere;
+                w->se += (want - w->se) * .02f;
+            }
+            if (timbre == 11) { /* TABLE: the scan, pure and hollow apart, a vowel and buzz together; BRIGHT lifts it */
+                float want = clampf(1.0f + 2.8f * bright + 3.0f * cv_cohere +
+                                        1.4f * fxp[FX_T3] * .01f * sn(t * .004f + j * .31f),
+                                    0, 6.999f);
+                w->tpos += (want - w->tpos) * .05f;
+            }
+            if (timbre == 12) { /* PARTIALS: stretched apart (SPREAD), each its own slow swell, brighter with BRIGHT */
+                static const float lg[16] = {0,     1,     1.585f, 2,     2.322f, 2.585f, 2.807f, 3,
+                                             3.17f, 3.322f, 3.459f, 3.585f, 3.7f, 3.807f, 3.907f, 4};
+                float roll = clampf(1.9f - 1.3f * bright, .45f, 1.9f);
+                float st = .0009f * fxp[FX_T3] * .01f * (.25f + .75f * scatter), sum = 0;
+                int np = 0;
+                for (int k = 0; k < 16; k++) {
+                    float h = k + 1;
+                    float f = w->inc * h * (1 + st * h * h) * (1 + .004f * scatter * sn(t * .006f * (1 + .1f * k) + j + k * .37f));
+                    if (f > .45f) break;
+                    np = k + 1;
+                    float swell = .55f + .45f * sn(t * .008f * (.7f + .11f * k) + j * .7f + k * .53f);
+                    float a = cv_exp2(-roll * lg[k]) * (1 - (.3f + .6f * scatter) * swell);
+                    w->pr[k] = sn(f + .25f);
+                    w->pi[k] = sn(f);
+                    w->pa[k] = a;
+                    sum += a;
+                    float g = 1.5f - .5f * (w->pc[k] * w->pc[k] + w->ps[k] * w->ps[k]); /* the phasor kept on its circle */
+                    w->pc[k] *= g;
+                    w->ps[k] *= g;
+                }
+                w->np = np;
+                for (int k = 0; k < np; k++) w->pa[k] /= .4f + .6f * sum;
+            }
             /* the tone filter: CUTOFF, opened by BLOOM as the voices meet, tracking the pitch half way */
             float fnote = 30 + p[CUTOFF] * 1.02f + p[BLOOM] * .42f * (cv_cohere - .4f) + .5f * (w->pitch + oct - 60);
             float fc = minf(cv_frequency(clampf(fnote, 20, 140)), sr * .45f) / sr;
@@ -570,7 +669,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float level = p[LEVEL] * .01f * cv_gain * (.30f + .10f * cfg[ACT] * .01f);
     float gainv = level / (1.2f + .35f * voices);
     static const float tg[16] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f,
-                                 .75f, 3.4f, .5f, .5f, .5f, .5f, .5f, .5f}; /* GRAIN, STRING, ... */
+                                 .75f, 3.4f, .85f, .95f, .85f, .5f, .5f, .5f}; /* GRAIN, STRING, TUBE, TABLE, PARTIALS */
     gainv *= tg[timbre] * cv_tfade;
     float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
     int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0;
@@ -661,6 +760,50 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             w->lp += w->se * (e - w->lp); /* the excitation, as bright as the string */
             z = .5f * (cv_string(w, 0, w->lp) + .7f * cv_string(w, 1, w->lp * .8f));
             w->sw = w->sw + 1 < STR_N ? w->sw + 1 : 0;
+            break;
+        }
+        case 10: { /* TUBE: two bores (the centre, a unison partner), each blown through a reed */
+            float z2[2];
+            float breath = w->se * (1 + (.04f + .16f * scatter) * (.5f + .5f * minf(bright, 1)) * cv_noise1(w));
+            for (int k = 0; k < 2; k++) {
+                float d = w->sd[k];
+                int di = (int)d;
+                float fr = d - di;
+                int16_t *ln = cv_line[j][k];
+                int a = w->sw - di, c;
+                if (a < 0) a += STR_N;
+                c = a - 1 < 0 ? a - 1 + STR_N : a - 1;
+                float y = (ln[a] + (ln[c] - ln[a]) * fr) * (1.f / 8192);
+                float refl = -.95f * ((1 - w->sb) * y + w->sb * w->sy[k]);
+                w->sy[k] = y;
+                float pd = refl - breath, reed = clampf(.7f - .3f * pd, -1, 1);
+                ln[w->sw] = (int16_t)(clampf(breath + pd * reed, -3.99f, 3.99f) * 8192);
+                z2[k] = y;
+            }
+            w->sw = w->sw + 1 < STR_N ? w->sw + 1 : 0;
+            z = .6f * (z2[0] + .6f * z2[1]);
+            float edge = z - w->lp; /* BRIGHT: what the bell radiates, the pressure's change (scaled to the pitch) */
+            w->lp = z;
+            z = (z + w->sg[0] * edge) / (1 + .25f * w->sg[0] * w->inc * 6.2831853f);
+            break;
+        }
+        case 11: { /* TABLE: the centre scanning between two shapes, the partners on the nearer one */
+            int a = (int)w->tpos;
+            float f = w->tpos - a;
+            float x = cv_table(a, w->p) + (cv_table(a + 1, w->p) - cv_table(a, w->p)) * f;
+            int b = a + (f > .5f);
+            z = .55f * (x + .5f * (cv_table(b, w->q) + cv_table(b, w->r)));
+            break;
+        }
+        case 12: { /* PARTIALS: up to 16 sines, each a phasor turned a step a sample */
+            float x = 0;
+            for (int k = 0; k < w->np; k++) {
+                float c = w->pc[k], s1 = w->ps[k];
+                w->pc[k] = c * w->pr[k] - s1 * w->pi[k];
+                w->ps[k] = s1 * w->pr[k] + c * w->pi[k];
+                x += w->pa[k] * s1;
+            }
+            z = x;
             break;
         }
         default: { /* (not yet: ABYSS) */
