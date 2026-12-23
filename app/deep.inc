@@ -91,7 +91,9 @@ static struct {
     int gen;                      /* the level's number, for the picture's lines (a swap: all of them old) */
     float travel;                 /* decades travelled in, all told (out: less) */
     float dir;                    /* in (+) or out (-), eased */
-    float ox, oy, og;             /* a turn to another copy early in a dive: the centre's offset, gliding away */
+    float ox, oy, og; /* a turn to another copy early in a dive: the centre's offset, gliding away; in the
+                       * screen's half-widths (zooming shrinks it with the view; a swap, scaling and turning the
+                       * view and the set alike, leaves it be) */
     int keyseen;                  /* the key presses seen (a new one may turn a young dive) */
     int turned;                   /* this dive was turned already (once a dive) */
     float gl;                     /* the glide's time left, seconds */
@@ -173,8 +175,11 @@ static void dive_view(void)
     deep.rot = deep.R; /* (no turn along a dive: the picture's rows and columns stay rows and columns) */
     deep.cr = vc(deep.rot);
     deep.sr = vs(deep.rot);
-    deep.cx += deep.ox * deep.og; /* (a turn to another copy: from where the view was, gliding) */
-    deep.cy += deep.oy * deep.og;
+    { /* (a turn to another copy: from where the view was, gliding) */
+        float k = deep.s * deep.og;
+        deep.cx += k * (deep.ox * deep.cr - deep.oy * deep.sr);
+        deep.cy += k * (deep.ox * deep.sr + deep.oy * deep.cr);
+    }
     deep.A0 = deep.cx * deep.cr + deep.cy * deep.sr;
     deep.B0 = -deep.cx * deep.sr + deep.cy * deep.cr;
 }
@@ -251,8 +256,9 @@ static void deep_frame(int world, float dt, float dz)
                 deep.t = t2;
                 deep.og = 0;
                 dive_view();
-                deep.ox = cx - deep.cx;
-                deep.oy = cy - deep.cy;
+                float dx = (cx - deep.cx) / deep.s, dy = (cy - deep.cy) / deep.s; /* (the same size: s kept) */
+                deep.ox = dx * deep.cr + dy * deep.sr;
+                deep.oy = -dx * deep.sr + dy * deep.cr;
                 deep.og = 1;
                 deep.gl = 2;
                 deep.turned = 1;
@@ -277,8 +283,7 @@ static void deep_frame(int world, float dt, float dz)
         deep.t = dive_pick(deep.t);
         deep.u = left / dive_decades(deep.t);
         deep.keyseen = vis_keys;
-        deep.og = deep.gl = 0;
-        deep.turned = 0;
+        deep.turned = 0; /* (a glide under way goes on: its offset is on the screen, which a swap keeps) */
         deep.lev++;
         deep.recolor = 1;
     }

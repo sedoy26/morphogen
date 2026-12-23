@@ -886,14 +886,23 @@ static int draw_rows(int n)
  * thread has no fine clock either): there the picture is drawn a few rows every millisecond (app_frame and
  * app_input_only), each world's rows about 0.2 ms of a computer's time, so no block of sound waits on a picture */
 #ifdef PLAT_HOST
-static const uint8_t HOST_ROWS[NWORLDS] = {6, 7, 12, 12, 7, 12, 7, 12, 2, 3, 6, 12, 3, 2, 3, 2, 3, 6, 12, 2, 2,
-                                                12, 12, 12, 6, 6, 6, 12};
+/* in quarter rows a millisecond (11: 2.75, the Julia sets and the like: 65 ms a picture, at least 15 a second) */
+static const uint8_t HOST_ROWS4[NWORLDS] = {24, 28, 48, 48, 28, 48, 28, 48, 11, 12, 24, 48, 12, 11,
+                                            12, 11, 12, 24, 48, 11, 11, 48, 48, 48, 24, 24, 24, 48};
+static int host_rows(int world)
+{
+    static int acc;
+    acc += HOST_ROWS4[world];
+    int n = acc >> 2;
+    acc &= 3;
+    return n;
+}
 #endif
 static void draw_world(uint32_t budget_ms)
 {
 #ifdef PLAT_HOST
     (void)budget_ms;
-    draw_rows(HOST_ROWS[st.world[snap_g[G_SCENE] & 7] % NWORLDS]);
+    draw_rows(host_rows(st.world[snap_g[G_SCENE] & 7] % NWORLDS));
 #else
     uint32_t t0 = plat_ms();
     while (!draw_rows(12) && plat_ms() - t0 < budget_ms) {

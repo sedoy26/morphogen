@@ -376,6 +376,76 @@ static void silence(int world)
     snprintf(what, sizeof what, "world %d: 10 s of silence: a slow drift in (decades)", world);
     check(what, deep.travel - t0 >= .3f && deep.travel - t0 <= 1, deep.travel - t0);
 }
+/* a key's turn early in a dive, then a level swap while the view still glides: the camera carries on where it was
+ * (the view's centre after the swap where the one before maps to, within a frame's own motion), going down (fast,
+ * voices apart) and going up (the voices settled at once) */
+static float swap_jump(float cx, float cy, float s, int t, int down)
+{
+    const float *m = dive_copy(t);
+    float px, py; /* the old centre in the new level's coordinates */
+    if (down) {
+        float dx = cx - m[0], dy = cy - m[1], q = m[2] * m[2] + m[3] * m[3];
+        px = (dx * m[2] + dy * m[3]) / q;
+        py = (dy * m[2] - dx * m[3]) / q;
+    } else {
+        px = m[0] + cx * m[2] - cy * m[3];
+        py = m[1] + cx * m[3] + cy * m[2];
+    }
+    float S = rootf(m[2] * m[2] + m[3] * m[3]), sn = down ? s / S : s * S;
+    return rootf((px - deep.cx) * (px - deep.cx) + (py - deep.cy) * (py - deep.cy)) / maxf(sn, deep.s);
+}
+static void glides(int world)
+{
+    float worst[2] = {0, 0}, plain = 0, glide = 0; /* (plain: swaps down with no glide, the frame's own motion) */
+    int seen[2] = {0, 0};
+    for (int trial = 0; trial < 8; trial++)
+        for (int up = 0; up < 2; up++) {
+            fresh(world, trial);
+            morph_set(62, 0);
+            int fr = 0, k = 48;
+            for (int lap = 0; lap < 4; lap++) {
+                float lo = up ? 0 : .22f, hi = up ? .1f : .3f; /* (up: a turn near the dive's top) */
+                for (; fr < 3000 && !(deep.u > lo && deep.u < hi && !deep.turned && deep.lev > 0); fr++) {
+                    blocks();
+                    vis_tension = 1, vis_activity = 1;
+                    draw(world, fr & 1);
+                }
+                morph_local(k, 90), morph_local(k, 0);
+                k = 48 + (k + 5) % 12;
+                for (int f2 = 0; f2 < 80; f2++, fr++) {
+                    blocks();
+                    vis_tension = up && deep.turned ? -1 : 1, vis_activity = 1;
+                    if (up && deep.turned) deep.dir = -1; /* (the worst case: the direction turned round at once) */
+                    float cx = deep.cx, cy = deep.cy, sc = deep.s, og = deep.og;
+                    int lv = deep.lev, t = deep.t;
+                    draw(world, fr & 1);
+                    if (deep.lev == lv && og > 0) /* (a gliding frame with no swap: how far it moves) */
+                        glide = maxf(glide, rootf((deep.cx - cx) * (deep.cx - cx) + (deep.cy - cy) * (deep.cy - cy)) / deep.s);
+                    if (og <= 0) {
+                        if (deep.lev == lv + 1) plain = maxf(plain, swap_jump(cx, cy, sc, t, 1));
+                    } else if (deep.lev == lv + 1) {
+                        float j = swap_jump(cx, cy, sc, t, 1);
+                        worst[0] = maxf(worst[0], j), seen[0]++;
+                    } else if (deep.lev == lv - 1) {
+                        float j = swap_jump(cx, cy, sc, deep.t, 0);
+                        worst[1] = maxf(worst[1], j), seen[1]++;
+                    }
+                    if (deep.lev != lv && !up) break;
+                }
+            }
+        }
+    /* a swap frame moves no more than the glide's own frames (or, slow, half a half-width): before the fix, a swap
+     * mid-glide threw the view 3 to 200 half-widths */
+    float lim = maxf(.5f, glide);
+    char what[112];
+    snprintf(what, sizeof what, "world %d: swaps down while gliding (%d): the worst move, half-widths (at most %.2f)",
+             world, seen[0], lim);
+    check(what, seen[0] > 0 && worst[0] <= lim, worst[0]);
+    snprintf(what, sizeof what, "world %d: swaps up while gliding (%d): the worst move, half-widths (at most %.2f)",
+             world, seen[1], lim);
+    check(what, seen[1] > 0 && worst[1] <= lim, worst[1]);
+    (void)plain;
+}
 int main(void)
 {
     static const int worlds[2] = {9, 20};
@@ -386,6 +456,7 @@ int main(void)
         busy(worlds[i]);
         forks(worlds[i]);
         reaim(worlds[i]);
+        glides(worlds[i]);
         letgo(worlds[i]);
         sharpen(worlds[i]);
         silence(worlds[i]);

@@ -22,6 +22,7 @@ tap(B.PLAY);
 emu.run(1000);
 said();
 let world = 0, names = [];
+const fps = [];
 const first = +(process.argv[3] || 0), last = process.argv[4] !== undefined ? +process.argv[4] : 99;
 for (let w = 0; w <= last; w++) {
   {                                                // HOME + ALGORITHM: the next world
@@ -42,7 +43,8 @@ for (let w = 0; w <= last; w++) {
   }
   if (w < first) continue;
   // a noodle of 14 notes, each quantum timed; the worst but one (one quantum may meet the computer's own hiccup: a
-  // collection, another program) and the 99th percentile under the 2.9 ms a quantum lasts, with room. A world over
+  // collection, another program) and the 99th percentile (1.3 ms: the Julia sets and the like, 15 pictures a second,
+  // cost ~1.2 ms) under the 2.9 ms a quantum lasts, with room. A world over
   // is measured once more: an overrun of the picture's own comes again, the computer's hiccups don't.
   const measure = (try_) => {
     let seed = 3 + w + 100 * try_, k = 5;
@@ -58,13 +60,31 @@ for (let w = 0; w <= last; w++) {
     return { max: times[times.length - 2], p99: times[Math.floor(times.length * .99)] };
   };
   let r = measure(0), again = "";
-  if (!(r.max <= 2.6 && r.p99 <= 1.0)) {
+  if (!(r.max <= 2.6 && r.p99 <= 1.3)) {
     again = ` (first try ${r.max.toFixed(2)} / ${r.p99.toFixed(2)} ms)`;
     r = measure(1);
   }
   const { max, p99 } = r;
-  check(max <= 2.6 && p99 <= 1.0, `world ${w} ${names[names.length - 1]}: quantum worst ${max.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms${again}`);
+  // pictures a second: the picture's last strip (rows 188 .. 199) changes once a picture; 2 s of the page's time
+  emu.take("frame");
+  {
+    let last = "", pics = 0;
+    for (let i = 0; i < 2000 / 10; i++) {
+      emu.run(10);
+      for (const f of emu.take("frame")) {
+        if (!f.fb) continue;
+        let h = 0;
+        for (let k = 188 * 240; k < 200 * 240; k += 7) h = (h * 31 + f.fb[k]) | 0;
+        const key = String(h);
+        if (key !== last) pics++, last = key;
+      }
+    }
+    fps.push([w, names[names.length - 1], pics / 2]);
+  }
+  check(max <= 2.6 && p99 <= 1.3, `world ${w} ${names[names.length - 1]}: quantum worst ${max.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms${again}`);
   world = w;
 }
-check(names.length >= 21, `worlds stepped through: ${names.length}`);
+check(names.length >= 28, `worlds stepped through: ${names.length}`);
+// at least 15 pictures a second, every world (the spec)
+for (const [w, name, n] of fps) check(n >= 15, `world ${w} ${name}: ${n.toFixed(1)} pictures a second`);
 done();
