@@ -79,6 +79,26 @@ static void heard_push(int n)
     if (heard_n < 4) heard_n++;
 }
 static float cv_kbase, cv_ka, cv_kd = 1, cv_kr = 1, cv_ks; /* the keys' level and envelope steps (control rate) */
+/* the pulse: a figure of the notes the ensemble holds, struck on its own voices (their articulation art[]) */
+static struct {
+    int idx, rank;                 /* the figure's step in its period, the note last struck (its rank, low to high) */
+    int atk[EN_N];                 /* the voice's strike rising (3 ms) */
+    float art[EN_N], pk[EN_N];     /* its articulation (0 .. 1), how hard it was struck */
+    float ainc[EN_N], adec[EN_N];  /* ... the attack's step, the decay's factor a sample */
+    float bend[EN_N], bendv[EN_N]; /* a stray: the scale step it bends to, gliding there and back */
+    float bdec[EN_N];              /* ... its fall back, a control tick */
+} pul;
+static float pul_force = -9; /* (the tests: the tension forced, -1 .. 1; else the music's own, vis_tension) */
+#ifdef PUL_LOG /* (the tests: every strike) */
+#define PUL_LOGN 512
+static struct pul_entry {
+    long t;
+    int j, rank, m, idx, stray, nv;
+    float pitch, peak, vp[EN_N];
+} pul_log[PUL_LOGN];
+static int pul_logn;
+static long pul_t;
+#endif
 static int cv_play = -1;     /* the timbre sounding (a change fades it out, the new one in: no click) */
 static float cv_tab[8][257]; /* TABLE's eight single-cycle shapes (built once, band-limited: 16 harmonics) */
 static int cv_tab_built;
@@ -122,6 +142,7 @@ static void convergence_reset(void)
     cv_korder = 0;
     cv_key_timbre = -1;
     heard_n = 0;
+    pul = (__typeof__(pul)){0};
     cv_timbre_reset();
     illusion_reset();
 }
@@ -640,8 +661,100 @@ static int keys_live(void)
         if (cv[EN_N + i].kgate || cv[EN_N + i].kenv > 0) return 1;
     return 0;
 }
+/* ---------------------------------------------------------------------------------------------- the pulse --- */
+/* the figure's notes: the sounding ensemble voices' pitches, low to high, and which voice holds each */
+static int pulse_notes(float *pitches, int *who, int voices)
+{
+    int n = 0;
+    for (int j = 0; j < voices && j < EN_N; j++) {
+        if (cv[j].env < .5f) continue;
+        int k = n++;
+        while (k > 0 && pitches[k - 1] > cv[j].pitch) {
+            pitches[k] = pitches[k - 1];
+            who[k] = who[k - 1];
+            k--;
+        }
+        pitches[k] = cv[j].pitch;
+        who[k] = j;
+    }
+    return n;
+}
+/* a sixteenth: does the pulse strike, and which voice? Tension (settled .. apart) quickens the division (half notes
+ * .. sixteenths, with RATE), strikes harder, lets STRAY bend a note a scale step off the chord */
+static void pulse_step(int voices, const int *p)
+{
+    float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1), tp = .5f + .5f * ten;
+    float r = fxp[FX_PRATE] * .01f * .6f + tp * .4f;
+    int d = 1 << bound((int)(3.5f - 3 * r), 0, 3); /* (r 0 .. 1: no floor needed) */
+    if (step % d) return;
+    uint32_t h = (uint32_t)cfg[SEED] * 2654435761u ^ (uint32_t)step * 2246822519u;
+    h ^= h >> 15;
+    h *= 2654435761u;
+    h ^= h >> 13;
+    if ((int)(h & 1023) >= fxp[FX_PDENS] * 1024 / 100) return; /* DENSITY: the chance a division step strikes */
+    float pit[EN_N];
+    int who[EN_N], n = pulse_notes(pit, who, voices);
+    if (n == 0) return;
+    int m = n <= 2 ? n : 2 + (int)(fxp[FX_FSPAN] * .01f * (n - 2) + .5f), lo = (n - m) / 2; /* SPAN: from the middle */
+    int len = 3 + (fxp[FX_PLEN] * 5 + 50) / 100, k = pul.idx % len, rank, shape = bound(fxp[FX_FSHAPE], 0, 3);
+    if (shape == 3) { /* WALK: a step up or down, turned back at the ends */
+        int at = pul.rank < m ? pul.rank : m - 1;
+        rank = at + ((h >> 10) & 1 ? 1 : -1);
+        if (rank >= m) rank = m - 2;
+        if (rank < 0) rank = m > 1 ? 1 : 0;
+    } else if (shape == 2) { /* UP-DOWN: up through the figure in half the period, then back */
+        int up = (len + 1) / 2, t = k < up ? k : len - 1 - k;
+        rank = up > 1 ? (2 * t * (m - 1) + up - 1) / (2 * (up - 1)) : 0;
+    } else {
+        rank = k * m / len; /* UP */
+        if (shape == 1) rank = m - 1 - rank;
+    }
+    pul.rank = rank;
+    pul.idx = (k + 1) % len;
+    int j = who[lo + rank];
+    CVoice *w = &cv[j];
+    float six = 15.f / cfg[BPM], tau = (.25f + .35f * (1 - tp)) * d * six; /* settled: long notes */
+    float lev = fxp[FX_PLEVEL] * .01f, boost = lev * (.7f + 1.1f * tp) * (.5f + fxp[FX_FACCENT] * .01f);
+    pul.atk[j] = 1;
+    pul.ainc[j] = 1.f / (.003f * sr);
+    pul.adec[j] = cv_exp2(-1.4427f / (sr * tau));
+    pul.pk[j] = boost;
+    int stray = 0;
+    if ((float)((h >> 11) & 1023) < 512.f * fxp[FX_FSTRAY] * .01f * tp) { /* a scale step, the nearer side */
+        int up = degree(w->deg + 1) - degree(w->deg), dn = degree(w->deg) - degree(w->deg - 1);
+        int s = (h >> 21) & 1 ? (up <= 2 ? up : dn <= 2 ? -dn : 0) : (dn <= 2 ? -dn : up <= 2 ? up : 0);
+        if (s) {
+            pul.bend[j] = (float)s;
+            pul.bdec[j] = cv_exp2(-1.4427f * 32 / (sr * tau * 1.5f));
+            stray = 1;
+        }
+    }
+    float pitch = w->pitch + (stray ? pul.bend[j] : 0);
+    int midi = (int)(pitch + 12.f * (bound(p[OCTAVE], 0, 4) - 2) + 100.5f) - 100;
+    heard_push(midi);
+    vis_note(bound(midi, 0, 127), cv_layer, .15f + .25f * tp, 0); /* (soft: a touch in the drift, not a hit) */
+#ifdef PUL_LOG
+    if (pul_logn < PUL_LOGN) {
+        struct pul_entry *e = &pul_log[pul_logn];
+        e->t = pul_t;
+        e->j = j;
+        e->rank = rank;
+        e->m = m;
+        e->idx = k;
+        e->stray = stray;
+        e->pitch = pitch;
+        e->peak = boost;
+        e->nv = n;
+        for (int i = 0; i < n; i++) e->vp[i] = pit[i];
+    }
+    pul_logn++;
+#endif
+}
 static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
 {
+#ifdef PUL_LOG
+    pul_t++;
+#endif
     int active = -1;
     for (int l = 0; l < 4; l++)
         if ((cfg[MASK] & (1 << l)) && lp[l][GEN] == 9 && lp[l][MODE] == 1) {
@@ -682,6 +795,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     if (step != cv_step) {
         cv_step = step;
         cv_fraction = 0;
+        if (on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0) pulse_step(voices, p);
     } else if (cfg[RUN])
         cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
     float scatter = 1 - cv_cohere;
@@ -762,6 +876,12 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 float desired = home + scatter * (w->wander + w->sway);
                 w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
                 oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
+            }
+            if (!key && (pul.bend[j] != 0 || pul.bendv[j] != 0)) { /* a stray: there and gliding back */
+                pul.bendv[j] += (pul.bend[j] - pul.bendv[j]) * .4f;
+                pul.bend[j] *= pul.bdec[j];
+                if (absf(pul.bend[j]) < .002f && absf(pul.bendv[j]) < .002f) pul.bend[j] = pul.bendv[j] = 0;
+                oct += pul.bendv[j];
             }
             w->inc = cv_frequency(w->pitch + oct + (timbre == 4 ? 12 : 0)) / sr;
             if (ill && !key) illusion_voice(w, j, scatter, depth);
@@ -867,9 +987,23 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     /* the keys: as loud as a voice of the ensemble at its fullest, whether the ensemble sounds or not; their
      * envelope's steps (attack linear, decay and release exponential: to -40 dB in their times) */
     float kgain = cv_kbase * tg[timbre] * cv_tfade, ka = cv_ka, kd = cv_kd, kr = cv_kr, ks = cv_ks;
+    /* the pulse: the struck voice stands out, the rest of the fabric recedes (LEVEL); 0: not a sample changed */
+    int pon = fxp[FX_PLEVEL] > 0 && j0 == 0;
+    float pduck = .5f * fxp[FX_PLEVEL] * .01f, pse = fxp[FX_SPE] * .01f, psh = fxp[FX_SPH] * .01f;
+    float pmk = 1 / (1 - .95f * pduck); /* (made up: the fabric as loud as without the pulse, the strikes above it) */
+    const float bright_all = bright;
     for (int j = j0; j < EN_N + KEY_N; j++) {
         CVoice *w = &cv[j];
         int key = j >= EN_N;
+        float bright = bright_all;
+        if (pon && !key) {
+            if (pul.atk[j]) {
+                pul.art[j] += pul.ainc[j];
+                if (pul.art[j] >= 1) pul.art[j] = 1, pul.atk[j] = 0;
+            } else
+                pul.art[j] *= pul.adec[j];
+            bright += .4f * pul.pk[j] * pul.art[j]; /* a strike brighter */
+        }
         if (key) {
             if (!w->kgate) {
                 w->kenv *= kr;
@@ -1082,6 +1216,13 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             continue;
         }
         z *= w->env * w->amp * gainv;
+        if (pon) { /* the strike's own part also to the echo and the hall (SENDS) */
+            float a = pul.pk[j] * pul.art[j], za = z * a;
+            z *= (1 - pduck + a) * pmk;
+            *sl += za * pse * (1 - w->panv);
+            *srout += za * pse * (1 + w->panv);
+            *rev += za * psh;
+        }
         float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f, -.95f, .95f);
         noise_sum += absf(texture);
         if (ill) { /* through the illusions: DOPPLER's distance, DEUTSCH's ear, HAAS's sides, then the bus */

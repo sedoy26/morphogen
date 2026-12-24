@@ -21,10 +21,12 @@ static int ens_layer(void) /* the playing ensemble layer: GEN 9, MODE 1 */
         if (lp[l][GEN] == 9 && lp[l][MODE] == 1) return l;
     return -1;
 }
+static int pulse_off; /* (the pulse's LEVEL 0: the scenes as they were before it) */
 static void start(int scene)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    if (pulse_off) morph_set(70 + FX_PLEVEL, 0);
     if (!morph_get(RUN)) morph_set(62, 0);
 }
 /* the output's bits over a stretch, with four notes played */
@@ -87,8 +89,11 @@ static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0)
 /* taken at d95c028, before the new timbres and illusions */
 /* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
  * keys on their own voices, the rest bit for bit the same without them) */
-static const uint32_t GOLDEN[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0xcee8a3afu,
-                                    0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xf4ee0395u};
+static const uint32_t GOLDEN_NOPULSE[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0xcee8a3afu,
+                                            0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xf4ee0395u};
+/* (and with the pulse, each scene's own) */
+static const uint32_t GOLDEN[8] = {0x58a63af2u, 0x917734acu, 0x0390c250u, 0x81b1b354u,
+                                    0x21cdc2ceu, 0x08530846u, 0x1fd25b6au, 0x954874dau};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */
@@ -571,6 +576,7 @@ int main(int argc, char **argv)
 {
     char what[96];
     cost_only = argc > 1 && !strcmp(argv[1], "cost");
+    pulse_off = 1; /* (the ensemble's own sound measured: the pulse, tests/fabric_test.c's, off until the last check) */
     if (cost_only) { /* (an optimised build, no sanitizers: what costs what) */
         for (int t = 0; t < 8; t++) {
             double c = timbre_cost(t);
@@ -603,6 +609,12 @@ int main(int argc, char **argv)
         snprintf(what, sizeof what, "scene %d: only the ensemble's layer on (mask 8)", s + 1);
         check(what, cfg[MASK] == 8, cfg[MASK]);
     }
+    for (int s = 0; s < 8; s++) {
+        uint32_t h = render_hash(s, 10);
+        snprintf(what, sizeof what, "scene %d: the pulse at LEVEL 0: the sound before the pulse", s + 1);
+        check(what, h == GOLDEN_NOPULSE[s], s + 1);
+    }
+    pulse_off = 0;
     for (int s = 0; s < 8; s++) {
         uint32_t h = render_hash(s, 10);
         snprintf(what, sizeof what, "scene %d: the same sound as before (hash %08x)", s + 1, (unsigned)h);

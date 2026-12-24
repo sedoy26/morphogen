@@ -2,7 +2,10 @@
  * itself, to set the controls and read the voices.
  *   keys: played in the ensemble's timbre and tuning with their own ADSR; no clicks; MIDI on the scene's channel
  *   alike; four voices, the oldest taken; their sends; they pull the ensemble together.
+ *   pulse: a figure struck on the ensemble's own voices (every strike logged: PUL_LOG), shaped by tension; its
+ *   SHAPE, LENGTH, SPAN, STRAY, DENSITY, LEVEL; it keeps time, stops with the transport, never clicks.
  *   (`fabric_test cost`, built -O2: what a key voice costs beside an ensemble voice) */
+#define PUL_LOG 1
 #include "../app/core.c"
 #include <math.h>
 #include <stdio.h>
@@ -66,6 +69,21 @@ static float step_max(int from, int n)
         if (b > m) m = b;
     }
     return m;
+}
+/* a click: a step large against the sound around it (the largest step in each 64 samples over the loudest sample
+ * within 512 of it), the worst */
+static float step_local(int from, int n)
+{
+    float worst = 0;
+    for (int b = from + 512; b + 64 + 512 <= from + n; b += 64) {
+        float st = step_max(b, 64), pk = 0;
+        for (int i = b - 512; i < b + 64 + 512; i++) {
+            if (fabsf(bufL[i]) > pk) pk = fabsf(bufL[i]);
+            if (fabsf(bufR[i]) > pk) pk = fabsf(bufR[i]);
+        }
+        if (pk > 1e-4f && st / pk > worst) worst = st / pk;
+    }
+    return worst;
 }
 static uint32_t hash(int n)
 {
@@ -269,6 +287,209 @@ static void keys_test(void)
     for (int k = 0; k < KEY_N; k++) kv += cv[EN_N + k].kgate;
     check("keys: no ensemble playing: the old path, no key voice", oldpath && !kv, kv);
 }
+/* ------------------------------------------------------------------------------------------------ pulse --- */
+/* a factory scene playing, the pulse set (rate, length, density, level, shape, span, stray, accent), the tension
+ * forced (-9: left to the music); the log cleared */
+static void pulse_setup(int scene, int rate, int len, int dens, int level, int shape, int span, int stray, int acc,
+                        float tension)
+{
+    morph_init(44100);
+    morph_scene(scene, 0);
+    cfg[SWING] = 0;
+    if (!morph_get(RUN)) morph_set(62, 0);
+    int val[8] = {rate, len, dens, level, shape, span, stray, acc};
+    for (int i = 0; i < 8; i++) morph_set(70 + FX_PRATE + i, val[i]);
+    pul_force = tension;
+    pul_logn = 0;
+}
+static int strikes(void) { return pul_logn < PUL_LOGN ? pul_logn : PUL_LOGN; }
+static float nearest(const struct pul_entry *e, float x) /* the distance from x to the nearest sounding voice */
+{
+    float best = 1e9f;
+    for (int k = 0; k < e->nv; k++)
+        if (fabsf(e->vp[k] - x) < best) best = fabsf(e->vp[k] - x);
+    return best;
+}
+static void pulse_test(void)
+{
+    char what[112];
+    /* it follows the ensemble: every strike a sounding voice's pitch; strays only with STRAY and tension */
+    pulse_setup(0, 60, 50, 100, 60, 0, 100, 0, 50, 0);
+    render(0, 44100 * 8);
+    int n = strikes(), off = 0, st = 0;
+    for (int i = 0; i < n; i++) {
+        off += nearest(&pul_log[i], pul_log[i].pitch) > .01f;
+        st += pul_log[i].stray;
+    }
+    snprintf(what, sizeof what, "pulse: STRAY 0: every strike a sounding voice's pitch (%d strikes)", n);
+    check(what, n >= 8 && off == 0 && st == 0, off);
+    pulse_setup(0, 60, 50, 100, 60, 0, 100, 100, 50, 1);
+    render(0, 44100 * 8);
+    n = strikes();
+    int bad = 0;
+    st = 0;
+    for (int i = 0; i < n; i++)
+        if (pul_log[i].stray) {
+            float d = nearest(&pul_log[i], pul_log[i].pitch);
+            st++;
+            bad += d > 2.01f;
+        } else
+            bad += nearest(&pul_log[i], pul_log[i].pitch) > .01f;
+    snprintf(what, sizeof what, "pulse: STRAY 100, tension 1: strays, each a scale step off a voice (%d of %d)", st, n);
+    check(what, st > 0 && st < n && bad == 0, bad);
+
+    /* tension: apart, at least twice the strikes, and harder */
+    double peak[2];
+    int count[2];
+    for (int k = 0; k < 2; k++) {
+        pulse_setup(1, 50, 50, 100, 60, 0, 100, 0, 50, k ? 1.f : -1.f);
+        render(0, 44100 * 8);
+        count[k] = strikes();
+        peak[k] = 0;
+        for (int i = 0; i < count[k]; i++) peak[k] += pul_log[i].peak / (count[k] ? count[k] : 1);
+    }
+    snprintf(what, sizeof what, "pulse: tension +1 strikes at least twice as often as -1 (%d / %d)", count[1], count[0]);
+    check(what, count[0] > 0 && count[1] >= 2 * count[0], (double)count[1] / (count[0] ? count[0] : 1));
+    check("pulse: ... and harder (peak +1 / -1)", peak[1] > peak[0] * 1.2, peak[1] / (peak[0] + 1e-9));
+
+    /* SHAPE: UP rises through the figure, DOWN falls, UP-DOWN turns at the ends, WALK steps */
+    for (int shape = 0; shape < 4; shape++) {
+        pulse_setup(2, 80, 100, 100, 60, shape, 100, 0, 50, 0);
+        render(0, 44100 * 8);
+        n = strikes();
+        int ok = n >= 12, turns = 0;
+        for (int i = 1; i < n; i++) {
+            const struct pul_entry *a = &pul_log[i - 1], *b = &pul_log[i];
+            if (a->m != b->m) continue; /* (the chord's size changed between them) */
+            if (shape == 0 && b->idx > 0) ok &= b->rank >= a->rank;
+            if (shape == 1 && b->idx > 0) ok &= b->rank <= a->rank;
+            if (shape == 2 && b->idx > 0) turns += (b->rank < a->rank) && a->rank == b->m - 1;
+            if (shape == 3) ok &= (b->rank > a->rank ? b->rank - a->rank : a->rank - b->rank) <= 1;
+        }
+        if (shape == 2) ok &= turns > 0;
+        static const char *const SN[4] = {"UP rises", "DOWN falls", "UP-DOWN turns at the top", "WALK moves a step"};
+        snprintf(what, sizeof what, "pulse: SHAPE %s through the figure (%d strikes)", SN[shape], n);
+        check(what, ok, n);
+    }
+    /* LENGTH: the figure's period, 3 .. 8 */
+    for (int k = 0; k < 2; k++) {
+        pulse_setup(2, 80, k * 100, 100, 60, 0, 100, 0, 50, 0);
+        render(0, 44100 * 8);
+        n = strikes();
+        int top = 0, ok = n > 16;
+        for (int i = 0; i < n; i++) {
+            if (pul_log[i].idx > top) top = pul_log[i].idx;
+            if (i) ok &= pul_log[i].idx == (pul_log[i - 1].idx + 1) % (k ? 8 : 3);
+        }
+        snprintf(what, sizeof what, "pulse: LENGTH %d: the figure repeats every %d strikes", k * 100, k ? 8 : 3);
+        check(what, ok && top == (k ? 7 : 2), top + 1);
+    }
+    /* SPAN: wider, over more of the voices */
+    double wide[2];
+    for (int k = 0; k < 2; k++) {
+        pulse_setup(2, 80, 100, 100, 60, 0, k * 100, 0, 50, 0);
+        render(0, 44100 * 8);
+        n = strikes();
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < n; i++) {
+            if (pul_log[i].pitch < lo) lo = pul_log[i].pitch;
+            if (pul_log[i].pitch > hi) hi = pul_log[i].pitch;
+        }
+        wide[k] = n ? hi - lo : 0;
+    }
+    snprintf(what, sizeof what, "pulse: SPAN 100 covers a wider range than SPAN 0 (%.1f / %.1f semitones)", wide[1],
+             wide[0]);
+    check(what, wide[1] > wide[0] + 3, wide[1] - wide[0]);
+
+    /* DENSITY: 0 none, 100 every step of the division */
+    pulse_setup(1, 100, 50, 0, 60, 0, 100, 0, 50, 1);
+    render(0, 44100 * 4);
+    check("pulse: DENSITY 0: no strikes", strikes() == 0, strikes());
+    pulse_setup(1, 100, 50, 100, 60, 0, 100, 0, 50, 1);
+    render(0, 44100 * 4);
+    double six = 44100 * 15. / cfg[BPM];
+    int want = (int)(44100 * 4 / six); /* RATE 100, tension +1: every sixteenth */
+    snprintf(what, sizeof what, "pulse: DENSITY 100: a strike every sixteenth (%d of ~%d)", strikes(), want);
+    check(what, strikes() >= want - 2 && strikes() <= want + 2, strikes());
+
+    /* stops with the transport, and with the ensemble muted */
+    pulse_setup(1, 100, 50, 100, 60, 0, 100, 0, 50, 1);
+    render(0, 44100);
+    morph_set(62, 0);
+    render(0, 4096);
+    pul_logn = 0;
+    render(0, 44100 * 2);
+    check("pulse: the transport stopped: no strikes", strikes() == 0, strikes());
+    pulse_setup(1, 100, 50, 100, 60, 0, 100, 0, 50, 1);
+    morph_set(MASK, 0);
+    render(0, 44100 * 2);
+    check("pulse: the ensemble muted: no strikes", strikes() == 0, strikes());
+
+    /* keeps time: at 40 and 240 BPM each strike a division after the last; an outside clock that stops, none */
+    for (int k = 0; k < 2; k++) {
+        int bpm = k ? 240 : 40;
+        pulse_setup(1, 50, 50, 100, 60, 0, 100, 0, 50, 0);
+        morph_set(BPM, bpm);
+        render(0, 44100 * 10);
+        n = strikes();
+        double div = 44100 * 15. / bpm * 4; /* RATE 50, tension 0: r .3 -> quarters */
+        int ok = n >= 4;
+        for (int i = 1; i < n; i++) ok &= fabs((pul_log[i].t - pul_log[i - 1].t) - div) <= 2;
+        snprintf(what, sizeof what, "pulse: %d BPM: a strike every quarter, to the sample (%d strikes)", bpm, n);
+        check(what, ok, n);
+    }
+    pulse_setup(1, 100, 50, 100, 60, 0, 100, 0, 50, 1);
+    morph_set(62, 0); /* (stopped: the outside clock takes over) */
+    morph_midi(0xfa, 0, 0);
+    for (int b = 0; b < 44100 * 2 / 256; b++) {
+        if (b % 4 == 0) morph_midi(0xf8, 0, 0); /* 24 clocks a beat, about 108 BPM */
+        render(0, 256);
+    }
+    int before = strikes();
+    render(0, 44100);
+    pul_logn = 0;
+    render(0, 44100 * 2);
+    snprintf(what, sizeof what, "pulse: an outside clock that stops: no strikes after it (%d while it ran)", before);
+    check(what, before > 0 && strikes() == 0, strikes());
+
+    /* never a click: the largest step against the RMS, struck and not */
+    double ratio[2];
+    for (int k = 0; k < 2; k++) {
+        pulse_setup(1, 100, 50, 100, k * 100, 0, 100, 0, 100, 1);
+        render(0, 44100 * 6);
+        ratio[k] = step_local(44100, 44100 * 5);
+    }
+    snprintf(what, sizeof what, "pulse: no click on a strike (step / the sound around it, struck against level 0)");
+    check(what, ratio[1] <= 1.5 * ratio[0], ratio[1] / ratio[0]);
+
+    /* as loud as without it: it shapes the fabric, it does not sink it (every factory scene, within 1 dB) */
+    double worst = 0;
+    for (int sc = 0; sc < 8; sc++) {
+        double lv[2];
+        for (int k = 0; k < 2; k++) {
+            morph_init(44100);
+            morph_scene(sc, 0);
+            if (!k) morph_set(70 + FX_PLEVEL, 0);
+            if (!morph_get(RUN)) morph_set(62, 0);
+            pul_force = -9;
+            render(0, 44100 * 12);
+            lv[k] = 20 * log10(rms(44100 * 3, 44100 * 9) + 1e-12);
+        }
+        if (fabs(lv[1] - lv[0]) > fabs(worst)) worst = lv[1] - lv[0];
+    }
+    check("pulse: the factory scenes as loud as without it (dB, the farthest)", fabs(worst) <= 1, worst);
+
+    /* the same twice; and the pictures hear the strikes */
+    pulse_setup(3, 60, 50, 70, 60, 2, 60, 40, 50, -9);
+    render(0, 44100 * 4);
+    uint32_t h1 = hash(44100 * 4);
+    pulse_setup(3, 60, 50, 70, 60, 2, 60, 40, 50, -9);
+    int notes0 = vis_nnote;
+    render(0, 44100 * 4);
+    check("pulse: the same twice", h1 == hash(44100 * 4), 0);
+    snprintf(what, sizeof what, "pulse: the pictures hear each strike (%d strikes)", strikes());
+    check(what, strikes() > 0 && vis_nnote - notes0 >= strikes(), vis_nnote - notes0);
+}
 /* ns a sample of the whole engine: 8 ensemble voices in timbre t, and k keys held */
 static double now_ns(void)
 {
@@ -319,8 +540,10 @@ int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "cost"))
         cost_test();
-    else
+    else {
         keys_test();
+        pulse_test();
+    }
     printf(fails ? "fabric: %d FAILED\n" : "fabric: all ok\n", fails);
     return fails != 0;
 }
