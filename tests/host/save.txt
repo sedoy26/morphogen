@@ -9,7 +9,7 @@ turn SELECT 1
 wait 50
 turn K1 5
 wait 100
-expect act 72
+expect act 69
 press HOME
 turn ALGO 2
 release HOME
@@ -23,7 +23,7 @@ expect save_rc 0
 reboot
 wait 800
 expect scene 2
-expect act 72
+expect act 69
 expect world 11
 # while playing: the save waits for the stop (a flash write stalls the sound)
 tap PLAY
@@ -46,7 +46,7 @@ expect save_rc <0
 flash_fail 0
 reboot
 wait 800
-expect act 72
+expect act 69
 # a start that failed: the saved session is left alone, factory scenes come up
 badstart
 reboot
@@ -57,4 +57,4 @@ expect act 58
 reboot
 wait 800
 expect scene 2
-expect act 72
+expect act 69

@@ -14,10 +14,10 @@ turn K2 1
 turn K3 1
 turn K4 1
 wait 100
-expect fx16 14
-expect fx17 47
-expect fx18 62
-expect fx19 57
+expect fx16 13
+expect fx17 46
+expect fx18 61
+expect fx19 56
 tap ENV
 wait 60
 expect page 12
@@ -30,10 +30,10 @@ turn K2 1
 turn K3 1
 turn K4 1
 wait 100
-expect fx20 27
-expect fx21 22
-expect fx22 57
-expect fx23 47
+expect fx20 26
+expect fx21 21
+expect fx22 56
+expect fx23 46
 tap SEQ
 wait 60
 expect page 21
@@ -43,9 +43,9 @@ turn K3 1
 turn K4 1
 wait 100
 expect fx24 1
-expect fx25 32
-expect fx26 17
-expect fx27 37
+expect fx25 31
+expect fx26 16
+expect fx27 36
 turn K1 9
 wait 100
 expect fx24 3
@@ -60,10 +60,10 @@ turn K2 1
 turn K3 1
 turn K4 1
 wait 100
-expect fx28 32
-expect fx29 42
-expect fx30 42
-expect fx31 62
+expect fx28 31
+expect fx29 41
+expect fx30 41
+expect fx31 61
 tap SEQ
 wait 60
 expect page 10
@@ -88,10 +88,10 @@ turn K2 1
 turn K3 1
 turn K4 1
 wait 100
-expect fx32 22
-expect fx33 57
-expect fx34 22
-expect fx35 47
+expect fx32 21
+expect fx33 56
+expect fx34 21
+expect fx35 46
 tap FX
 wait 60
 expect page 4

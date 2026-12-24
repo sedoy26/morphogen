@@ -17,4 +17,4 @@ wait 100
 expect save_rc 0
 reboot
 wait 800
-expect act 62
+expect act 60

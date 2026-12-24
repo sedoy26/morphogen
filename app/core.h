@@ -23,3 +23,8 @@ void morph_scene_set(int s, int field, int value);
 
 void morph_convergence_preset(void);
 const char *morph_preset_name(int s);
+/* what a grid layer's ATTACK, RELEASE (s), LFO RATE (Hz), GATE (beats) value means, 0 .. 200 */
+float morph_attack_s(int x);
+float morph_release_s(int x);
+float morph_lfo_hz(int x);
+float morph_gate_beats(int x);

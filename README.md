@@ -77,6 +77,12 @@ there, in MIXER, for anyone who wants them); instead:
   SEL + ARP steps the keyboard's layouts (NOTES, CHORDS, CHROMA), as ARP alone used to.
 - **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL.
 
+**The knobs.** Turned slowly, a detent moves a value by 1; turned fast, the steps grow (x2 from the 4th detent in
+quick succession, x4 from the 10th, x8 from the 24th), so one quick spin crosses the whole range and a slow one sets it
+exactly. A grid layer's ATTACK goes 1 ms to 4 s, RELEASE 6 ms to 8 s, LFO RATE 0.04 to 20 Hz, GATE half a step to 8
+steps (0 .. 200, shown as the time itself; 0 .. 100 as they always were, so scenes and saves sound the same).
+`tests/ranges_test.c` and `tests/host/knobs.txt` check them.
+
 Each button pages through its screens: ENV is BREATH (ENVELOPE on a grid layer) then KEYS; SEQ on the ensemble is
 PULSE, FIGURE, PHRASES, CYCLE (on a grid layer its SEQUENCE); FX is EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2,
 SENDS. Each scene has its own pulse, figure, phrase and key settings. When the FM-1 runs short of time, the pulse

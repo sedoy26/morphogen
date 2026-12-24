@@ -337,6 +337,34 @@ static void vis_note(int n, int l, float hv, int manual)
     }
     if ((l == 0 || n < 48) && hv > vis_bass) vis_bass = hv;
 }
+/* the grid layers' ATTACK, RELEASE, LFO RATE and GATE, 0 .. 200: 0 .. 100 the curves they always had (the factory
+ * scenes and saved sessions sound as they did), 100 .. 200 on to ATTACK 4 s, RELEASE 8 s, LFO 20 Hz, GATE 2 beats, each
+ * step the same ratio */
+static float cv_exp2(float x);
+static float further(float at100, float octaves, int x) /* at100, then up by octaves over 100 .. 200 */
+{
+    return at100 * cv_exp2(octaves * (x - 100) * .01f);
+}
+float morph_attack_s(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .001f + x * x * .000003f : further(.031f, 7.01159f, x);
+}
+float morph_release_s(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .006f + x * x * .000005f : further(.056f, 7.15843f, x);
+}
+float morph_lfo_hz(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .035f + x * .025f : further(2.535f, 2.97994f, x);
+}
+float morph_gate_beats(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? (30 + x) / 220.f : further(130 / 220.f, 1.75899f, x);
+}
 static void note(int n, int l, int vel, int dur, int manual)
 {
     if (l < 0 || l > 3) return;
@@ -554,6 +582,10 @@ void morph_layer_set(int l, int p, int val)
     case LFO_TARGET: hi = 3; break;
     case LOCK: hi = 1; break;
     case OCTAVE: hi = 4; break;
+    case ATTACK:
+    case RELEASE:
+    case LFO_RATE:
+    case GATE: hi = 200; break; /* (the ensemble reads them as 0 .. 100: ens_p) */
     }
     lp[l][p] = bound(val, lo, hi);
     if (p == MODE || p == MACHINE)
@@ -936,7 +968,7 @@ static void advance(void)
             d = counter_degree(l, d, k);
         cursor[l] = d;
         if (fxmask & (1 << 6)) d = 6 - d;
-        int machine = p[MACHINE] > 7 ? 7 : p[MACHINE], dur = beat * (30 + p[GATE]) / 220, bar = (pos / 16) % 8;
+        int machine = p[MACHINE] > 7 ? 7 : p[MACHINE], dur = (int)(beat * morph_gate_beats(p[GATE])), bar = (pos / 16) % 8;
         int vel = 68 + (int)(rv % 17) + (k % 4 == 0 ? 11 : 0);
         if (composition) { /* phrase arc: statement, answer, extension, return. */
             if (l == 2) {
@@ -1284,8 +1316,8 @@ void morph_render(float *out, int frames)
     const int rat_period = sr * 15 / cfg[BPM] / ((fxmask & 1) ? 4 : 2);
     for (int l = 0; l < 4; l++) {
         int *p = lp[l];
-        attack[l] = 1.f / (1 + sr * (.001f + p[ATTACK] * p[ATTACK] * .000003f));
-        rel[l] = 1.f / (1 + sr * (.006f + p[RELEASE] * p[RELEASE] * .000005f));
+        attack[l] = 1.f / (1 + sr * morph_attack_s(p[ATTACK]));
+        rel[l] = 1.f / (1 + sr * morph_release_s(p[RELEASE]));
     }
     float loud = 0;
     for (int i = 0; i < frames; i++) {
@@ -1314,7 +1346,7 @@ void morph_render(float *out, int frames)
             for (int l = 0; l < 4; l++) {
                 int *p = lp[l];
                 slows[l] = sn((float)(phase % (sr * 64)) * inv_sr * .078125f + l * .217f);
-                float x = sn((float)(phase % (sr * 64)) / sr * (.035f + p[LFO_RATE] * .025f));
+                float x = sn((float)(phase % (sr * 64)) / sr * morph_lfo_hz(p[LFO_RATE]));
                 if (p[LFO_SHAPE] == 1)
                     x = x > 0 ? 1 : -1;
                 else if (p[LFO_SHAPE] == 2)
@@ -1700,6 +1732,10 @@ void morph_scene_set(int s, int field, int value)
         case LFO_TARGET: hi = 3; break;
         case LOCK: hi = 1; break;
         case OCTAVE: hi = 4; break;
+        case ATTACK:
+        case RELEASE:
+        case LFO_RATE:
+        case GATE: hi = 200; break;
         }
         p->layer[field / LPARAMS][i] = bound(value, lo, hi);
     } else {

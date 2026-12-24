@@ -437,7 +437,8 @@ static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9,
                                       {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
 
 enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
-       F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV, F_FIGURE, F_PNOTES, F_HNOTES };
+       F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV, F_FIGURE, F_PNOTES, F_HNOTES,
+       F_ATT, F_REL, F_HZ, F_GATE }; /* (the last four: a grid layer's 0 .. 200, said as what they mean) */
 typedef struct {
     const char *label;
     uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter */
@@ -462,9 +463,9 @@ static const page_t PAGES[P_N] = {
                  {"SWING", 0, G_SWING, 2, F_NUM}, {"MUTATION", 1, L_MUTATION, 2, F_NUM}}},
     {"SOUND", {{"MACHINE", 1, L_MACHINE, 1, F_MACH}, {"INDEX", 1, L_INDEX, 2, F_NUM},
                {"RATIO", 1, L_RATIO, 1, F_NUM}, {"FEEDBACK", 1, L_FEEDBACK, 2, F_NUM}}},
-    {"ENVELOPE", {{"ATTACK", 1, L_ATTACK, 2, F_NUM}, {"RELEASE", 1, L_RELEASE, 2, F_NUM},
-                  {"GATE", 1, L_GATE, 2, F_NUM}, {"DETUNE", 1, L_DETUNE, 2, F_NUM}}},
-    {"LFO", {{"RATE", 1, L_LFO_RATE, 2, F_NUM}, {"DEPTH", 1, L_LFO_DEPTH, 2, F_NUM},
+    {"ENVELOPE", {{"ATTACK", 1, L_ATTACK, 2, F_ATT}, {"RELEASE", 1, L_RELEASE, 2, F_REL},
+                  {"GATE", 1, L_GATE, 2, F_GATE}, {"DETUNE", 1, L_DETUNE, 2, F_NUM}}},
+    {"LFO", {{"RATE", 1, L_LFO_RATE, 2, F_HZ}, {"DEPTH", 1, L_LFO_DEPTH, 2, F_NUM},
              {"SHAPE", 1, L_LFO_SHAPE, 1, F_SHAPE}, {"TARGET", 1, L_LFO_TARGET, 1, F_TARGET}}},
     {"MIXER", {{"LEVEL", 1, L_LEVEL, 2, F_NUM}, {"PAN", 1, L_PAN, 2, F_NUM},
                {"MODE", 1, L_MODE, 1, F_MODE}, {"RANGE", 1, L_RANGE, 1, F_NUM}}},
@@ -562,6 +563,34 @@ static int control_value(const control_t *c)
     return c->layer ? snap_l[focus()][c->id] : snap_g[c->id];
 }
 
+static void fixed_text(int n, int decimals, char *b) /* n / 10^decimals, as "1.4" or "0.06" */
+{
+    int d = decimals == 2 ? 100 : 10;
+    char f[8];
+    int_text(n / d, b);
+    text_cat(b, ".");
+    int r = n % d;
+    if (decimals == 2 && r < 10) text_cat(b, "0");
+    int_text(r, f);
+    text_cat(b, f);
+}
+/* a knob's speed: one detent turned slowly moves a value by 1; detents in quick succession the same way move it
+ * further, x2 from the 4th, x4 from the 10th, x8 from the 24th (a sweep across 0 .. 200 in a quick turn or two) */
+static struct {
+    uint32_t at;
+    int run, dir;
+} knob_run[4];
+static int knob_speed(int k, int32_t e)
+{
+    uint32_t now = plat_ms();
+    int dir = e > 0 ? 1 : -1, n = e > 0 ? (int)e : (int)-e;
+    if (now - knob_run[k].at > 150 || dir != knob_run[k].dir) knob_run[k].run = 0;
+    knob_run[k].run += n;
+    knob_run[k].at = now;
+    knob_run[k].dir = dir;
+    int r = knob_run[k].run;
+    return r < 4 ? 1 : r < 10 ? 2 : r < 24 ? 4 : 8;
+}
 static void value_text(const control_t *c, int v, char *b)
 {
     const char *s = 0;
@@ -601,6 +630,30 @@ static void value_text(const control_t *c, int v, char *b)
         text_cat(b, " NOTES");
         return;
     case F_CHAN: int_text(v + 1, b); return;
+    case F_ATT:
+    case F_REL: { /* "12 MS", "1.4 S" */
+        float t = c->fmt == F_ATT ? morph_attack_s(v) : morph_release_s(v);
+        if (t < .9995f) {
+            int_text((int)(t * 1000 + .5f), b);
+            text_cat(b, " MS");
+        } else {
+            fixed_text((int)(t * 10 + .5f), 1, b);
+            text_cat(b, " S");
+        }
+        return;
+    }
+    case F_HZ: { /* "0.06 HZ", "2.5 HZ", "20 HZ" */
+        float f = morph_lfo_hz(v);
+        if (f < 1) fixed_text((int)(f * 100 + .5f), 2, b);
+        else if (f < 10) fixed_text((int)(f * 10 + .5f), 1, b);
+        else int_text((int)(f + .5f), b);
+        text_cat(b, " HZ");
+        return;
+    }
+    case F_GATE: /* of a step (a sixteenth): "55%", "800%" */
+        int_text((int)(morph_gate_beats(v) * 400 + .5f), b);
+        text_cat(b, "%");
+        return;
     }
     if (s) {
         b[0] = 0;
@@ -627,9 +680,14 @@ void app_say(const char *a, const char *b)
     }
 }
 
-static void turn(const control_t *c, int32_t e)
+static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .. 3), or -1 */
 {
-    int v = control_value(c) + e * c->step;
+    /* (step 2 marks the 0 .. 100 kind: now by 1, faster with speed; step 1 the counted kind, a detent a value) */
+    int v = control_value(c) + (c->step == 2 && knob >= 0 ? (int)e * knob_speed(knob, e) : (int)e * c->step);
+    int further = c->fmt == F_ATT || c->fmt == F_REL || c->fmt == F_HZ || c->fmt == F_GATE;
+    if (further) v = clamp(v, 0, 200);
+    else if (c->layer && (c->id == L_ATTACK || c->id == L_RELEASE || c->id == L_LFO_RATE || c->id == L_GATE))
+        v = clamp(v, 0, 100); /* (the same values on the ensemble's pages: its own 0 .. 100) */
     char t[16];
     if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
     if (c->fmt == F_MACH) v = clamp(v, 0, 7);  /* a synth's eight machines (the engine takes 15 for the ensemble) */
@@ -862,12 +920,12 @@ static void input(void)
             app_say("WORLD", WORLDS[w]);
         } else {
             control_t c = {"GENERATOR", 1, L_GEN, 1, F_GEN};
-            turn(&c, e);
+            turn(&c, e, -1);
         }
     }
     if ((e = plat_enc(EN_PRESET)) != 0) scene_select(e);
     for (k = 0; k < 4; k++)
-        if ((e = plat_enc(EN_K1 + (int)k)) != 0) turn(&PAGES[page_now()].c[k], e);
+        if ((e = plat_enc(EN_K1 + (int)k)) != 0) turn(&PAGES[page_now()].c[k], e, (int)k);
     ui.btn = btn;
     ui.keys = keys;
 }
@@ -1102,6 +1160,10 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "level")) *got = snap_l[focus()][L_LEVEL];
     else if (!strcmp(what, "cutoff")) *got = snap_l[focus()][L_CUTOFF];
+    else if (!strcmp(what, "attack")) *got = snap_l[focus()][L_ATTACK];
+    else if (!strcmp(what, "release")) *got = snap_l[focus()][L_RELEASE];
+    else if (!strcmp(what, "lforate")) *got = snap_l[focus()][L_LFO_RATE];
+    else if (!strcmp(what, "gate")) *got = snap_l[focus()][L_GATE];
     else if (!strcmp(what, "hallsize")) *got = snap_g[G_FXP + FX_SIZE];
     else if (!strcmp(what, "echotime")) *got = snap_g[G_FXP + FX_TIME];
     else if (!strcmp(what, "dropped")) *got = (int)mg_dropped;

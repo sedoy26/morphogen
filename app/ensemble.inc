@@ -557,6 +557,8 @@ static float cv_psin(float ph) /* sin(2 pi ph) as a parabola (ph >= 0; about 3 %
     float u = ph - (float)(int)ph - .5f;
     return 16 * u * (absf(u) - .5f);
 }
+static int ens_p(const int *p, int i) { return p[i] > 100 ? 100 : p[i]; } /* (the grid's further 100 .. 200 not ours) */
+static float ens_breathe(int l) { return .5f + (ens_p(lp[l], ATTACK) + ens_p(lp[l], RELEASE)) * .01f; }
 static float cv_exp2(float x) /* 2^x, x within -30 .. 30 (no libm): the octave exact, the rest a cubic */
 {
     int k = (int)x - (x < 0);
@@ -1072,7 +1074,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         int pos = step - start;
         if (pos < 0) pos = 0;
         cv_phase = ((pos % (bars * 16)) + cv_fraction) / (bars * 16);
-        float hold = .08f + .0032f * p[GATE];
+        float hold = .08f + .0032f * ens_p(p, GATE);
         float arrival = .5f - hold * .5f, depart = .5f + hold * .5f;
         float coherent =
             cv_smooth((cv_phase - (arrival - .24f)) / .24f) * (1 - cv_smooth((cv_phase - depart) / .30f));
@@ -1097,11 +1099,11 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         /* the cycle's clock for the slow motions: wraps every 65536 sixteenths (2.2 h at 124 BPM; a float still
          * holds its fraction there), not every 32 bars, where every voice's breathing and sway jumped */
         float t = (float)(step % 65536) + cv_fraction;
-        float rate = .5f + p[LFO_RATE] * .03f;
+        float rate = .5f + ens_p(p, LFO_RATE) * .03f;
         float depth = .25f + p[LFO_DEPTH] * .043f;
         int beat = (int)(sr * 60.f / (cfg[BPM] * 32.f));
         float glide = clampf(32.f / (sr * (.05f + p[DETUNE] * .02f)), 0, 1);
-        float breathe = .5f + (p[ATTACK] + p[RELEASE]) * .01f;
+        float breathe = ens_breathe(cv_layer);
         int ill = illusion_active();
         if (ill) illusion_tick(voices, scatter);
         for (int j = j0; j < EN_N + KEY_N; j++) {

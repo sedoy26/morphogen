@@ -18,7 +18,7 @@ turn SELECT 1
 wait 50
 turn K1 5
 wait 100
-expect act 90
+expect act 87
 tap SAVE
 wait 200
 expect save_rc 0
@@ -26,7 +26,7 @@ expect store_writes 2
 reboot
 wait 800
 expect scene 12
-expect act 90
+expect act 87
 turn PRESET -12
 wait 100
 expect scene 0
