@@ -5,5 +5,5 @@ turn K1 4
 wait 100
 tap SAVE
 wait 100
-expect store_writes 1
+expect store_writes 2
 flash_dump out:saved.img

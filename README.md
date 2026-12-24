@@ -31,6 +31,27 @@ the ensemble's own timbre and tuning, on four voices of their own (see The sound
 | 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | MULTIBROT |
 | 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
 
+The first eight are the ensemble alone with its pulse and phrases. The second eight are genres, each with the grid
+parts its style needs switched on:
+
+| # | Scene | Key | Harmony | Layers playing | Ensemble |
+|---|---|---|---|---|---|
+| 9 | DUB TECHNO | C minor | 16-bar form | low thump on the beat, dub chords into a long echo, hats | STRING |
+| 10 | ACID LINE | A minor | chord walk | resonant acid bass (turing notes), glitch ticks | FOLD |
+| 11 | MINIMAL PULSE | E dorian | chord walk | two patterns of 12 and 13 steps phasing (Reich) | GLASS |
+| 12 | DARK AMBIENT | C# phrygian | 16-bar form | a drone under everything, an endless hall | ABYSS |
+| 13 | IDM GLITCH | F# minor | cinematic form | bass in 7, glitch in 11, noise in 9 steps | XENAKIS |
+| 14 | BEATING DRONES | D pentatonic | 16-bar form | the ensemble alone, held long, difference tones | PARTIALS |
+| 15 | LO-FI KEYS | F dorian | chord walk, swung | round bass, hats, soft chords | TABLE |
+| 16 | ARP RUSH | A minor | ascending form | offbeat bass, a fast climbing arpeggio | SHIMMER |
+
+PRESET goes 1 .. 16 and round; MIDI command notes 65 .. 72 pick scenes 1 .. 8 and 86 .. 93 scenes 9 .. 16, Program
+Change 0 .. 15 any. The tempo is the instrument's (or the MPC's clock), not the scene's. The session keeps scenes 1 .. 8
+in one store object and 9 .. 16 in a second (a session saved before them loads, the new eight from the factory).
+`tests/genres_test.c` checks each genre: named, selectable, its own layers playing, as loud as the first eight, no
+clipping, and the genres apart in how busy they are; `tests/host/scenes16.txt` and `v4load.txt` the PRESET walk and
+the save.
+
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.

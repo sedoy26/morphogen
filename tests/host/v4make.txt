@@ -1,0 +1,24 @@
+# makes tests/host/v4.img.gz: a session saved by MORPHOGEN before the sixteen scenes (session version 4, one store
+# object, eight scenes): scene 7 with ACTIVITY 80 and the MIRROR screen effect on, left on scene 7
+wait 600
+turn PRESET 6
+wait 100
+expect scene 6
+turn SELECT 1
+wait 50
+turn K1 5
+wait 100
+expect act 80
+press HOME
+tap FX
+release HOME
+wait 50
+expect screen 1
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 6
+expect act 80
+flash_dump out:v4.img

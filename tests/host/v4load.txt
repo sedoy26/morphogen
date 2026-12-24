@@ -1,0 +1,16 @@
+# a session saved before the sixteen scenes (version 4, one store object: tests/host/v4.img.gz, made by
+# tests/host/v4make.txt) loads: its scene, ACTIVITY and screen effect as saved; the eight new scenes as from the factory
+flash_load out:v4.img
+reboot
+wait 800
+expect scene 6
+expect act 80
+expect screen 1
+turn PRESET 2
+wait 100
+expect scene 8
+tap PLAY
+wait 1500
+expect run 1
+expect dropped 0
+expect sick 0

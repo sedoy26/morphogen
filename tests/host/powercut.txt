@@ -4,7 +4,7 @@ turn PRESET 1
 wait 100
 tap SAVE
 wait 100
-expect store_writes 1
+expect store_writes 2
 turn PRESET 1
 wait 100
 turn K1 3

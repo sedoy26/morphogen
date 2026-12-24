@@ -221,7 +221,8 @@ typedef struct {
     uint8_t layer[4][LPARAMS], pattern[4][32], fx[FXP_N];
     int valid;
 } Scene;
-static Scene scenes[8] MORPH_POOL;
+#define NSCENES 16 /* (a power of two: morph_preset_name) */
+static Scene scenes[NSCENES] MORPH_POOL;
 static int bound(int x, int a, int b)
 {
     return x < a ? a : x > b ? b : x;
@@ -404,7 +405,7 @@ static void scene_load(int s)
 }
 void morph_scene(int s, int save)
 {
-    s = bound(s, 0, 7);
+    s = bound(s, 0, NSCENES - 1);
     if (save)
         scene_store(s);
     else if (cfg[RUN])
@@ -632,7 +633,7 @@ void morph_set(int id, int val)
     case SEED: hi = 65535; break;
     case FOCUS: hi = 3; break;
     case CHAN: hi = 15; break;
-    case SCENE: hi = 7; break;
+    case SCENE: hi = NSCENES - 1; break;
     case EXT:
     case RUN:
     case FREEZE:
@@ -1135,6 +1136,8 @@ void morph_midi(int st, int a, int b)
                 morph_fx(a - 73, 1);
             else if (a == 84 || a == 85)
                 morph_set(34, a - 83);
+            else if (a >= 86 && a <= 93) /* (scenes 9 .. 16) */
+                morph_scene(a - 78, 0);
         } else {
             for (int l = 0; l < 4; l++)
                 if ((cfg[MASK] & (1 << l)) && lp[l][MODE] == 0) note(a, l, b, -1, 1);
@@ -1165,7 +1168,7 @@ void morph_midi(int st, int a, int b)
             keys_all_off();
         }
     } else if (kind == 0xc0)
-        morph_scene(a % 8, 0);
+        morph_scene(a % NSCENES, 0);
 }
 static float soft(float x)
 {
@@ -1634,7 +1637,7 @@ void morph_pattern_set(int l, int i, int d)
 }
 int morph_scene_get(int s, int field)
 {
-    if (s < 0 || s > 7 || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return 0;
+    if (s < 0 || s >= NSCENES || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return 0;
     Scene *p = &scenes[s];
     if (field < 32) return p->global[field];
     field -= 32;
@@ -1645,7 +1648,7 @@ int morph_scene_get(int s, int field)
 }
 void morph_scene_set(int s, int field, int value)
 {
-    if (s < 0 || s > 7 || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return;
+    if (s < 0 || s >= NSCENES || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return;
     Scene *p = &scenes[s];
     if (field >= 32 + 4 * LPARAMS + 128) {
         int i = field - (32 + 4 * LPARAMS + 128);

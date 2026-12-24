@@ -1,4 +1,5 @@
-/* The eight factory scenes. Included by core.c.
+/* The sixteen factory scenes: the first eight, the ensemble alone with its pulse and phrases; the second eight,
+ * genres, each with the grid parts its style needs on (scene_mask). Included by core.c.
  *
  * Every one is a progression, not a loop: at least three layers generate, the harmony is a 16-bar form or the
  * generative walk (harmony.inc), and the patterns mutate (EVOLVE, MUTATION). Layer lengths other than 16 run
@@ -19,17 +20,25 @@ typedef struct {
 } Preset;
 /* each scene's ensemble tone (cutoff, resonance, bloom, drive, octave, width) and its hall and delay (size, damping,
  * mix, delay time 0 1/8 .. 4 1/2, delay feedback, hall modulation) */
-static const uint8_t scene_tone[8][6] = {
+static const uint8_t scene_tone[NSCENES][6] = {
     {72, 22, 55, 10, 2, 70}, {80, 18, 35, 25, 2, 55}, {88, 35, 45, 0, 3, 75}, {65, 15, 70, 0, 2, 85},
-    {70, 30, 40, 30, 2, 50}, {60, 25, 60, 5, 2, 90},  {75, 40, 35, 20, 2, 65}, {55, 30, 80, 45, 1, 80}};
-static const uint8_t scene_fx[8][6] = {
+    {70, 30, 40, 30, 2, 50}, {60, 25, 60, 5, 2, 90},  {75, 40, 35, 20, 2, 65}, {55, 30, 80, 45, 1, 80},
+    /* DUB TECHNO .. ARP RUSH */
+    {48, 25, 40, 15, 1, 75}, {62, 30, 35, 30, 2, 55}, {82, 20, 45, 0, 3, 70}, {40, 20, 55, 25, 1, 95},
+    {75, 45, 35, 35, 2, 60}, {70, 10, 60, 0, 2, 80},  {52, 15, 40, 20, 2, 55}, {85, 25, 50, 10, 3, 85}};
+static const uint8_t scene_fx[NSCENES][6] = {
     {72, 45, 60, 2, 35, 50}, {55, 35, 45, 1, 45, 40}, {65, 25, 55, 3, 50, 70}, {90, 55, 70, 4, 30, 60},
-    {60, 40, 50, 1, 40, 45}, {85, 50, 65, 3, 45, 80}, {70, 60, 55, 2, 55, 55}, {95, 65, 75, 4, 35, 90}};
+    {60, 40, 50, 1, 40, 45}, {85, 50, 65, 3, 45, 80}, {70, 60, 55, 2, 55, 55}, {95, 65, 75, 4, 35, 90},
+    {80, 60, 55, 3, 72, 45}, {50, 35, 35, 1, 50, 30}, {60, 40, 45, 1, 35, 40}, {98, 70, 85, 4, 45, 85},
+    {55, 30, 40, 0, 55, 50}, {92, 50, 70, 4, 20, 70}, {65, 70, 45, 2, 30, 40}, {85, 40, 60, 3, 50, 60}};
+/* the layers playing (A bass, B, C, D the ensemble): the first eight the ensemble alone (its pulse and phrases the
+ * sequence, the grid parts kept, muted); the genres theirs */
+static const uint8_t scene_mask[NSCENES] = {8, 8, 8, 8, 8, 8, 8, 8, 15, 13, 14, 9, 15, 8, 13, 9};
 
 /* each scene's sound fabric (ensemble.inc): the keys' attack, decay, sustain, release; the pulse's rate, length,
  * density, level; its figure's shape (0 up, 1 down, 2 up-down, 3 walk), span, stray, accent; the phrases' how often,
  * length, range, answer; the sends (pulse echo, pulse hall, keys echo, keys hall) */
-static const uint8_t scene_fabric[8][20] = {
+static const uint8_t scene_fabric[NSCENES][20] = {
     {12, 45, 60, 55, 25, 20, 55, 45, 0, 30, 15, 35, 30, 40, 40, 60, 20, 55, 20, 45},
     {8, 40, 55, 45, 50, 60, 70, 50, 2, 50, 25, 45, 45, 55, 55, 75, 25, 45, 20, 40},
     {4, 35, 40, 50, 60, 40, 60, 55, 3, 60, 35, 50, 40, 45, 60, 60, 35, 50, 25, 45},
@@ -37,7 +46,26 @@ static const uint8_t scene_fabric[8][20] = {
     {10, 45, 55, 55, 40, 40, 60, 45, 3, 45, 30, 40, 40, 50, 50, 65, 25, 50, 20, 45},
     {15, 50, 60, 65, 30, 60, 50, 40, 2, 55, 10, 30, 35, 50, 55, 55, 20, 60, 20, 55},
     {5, 30, 45, 40, 75, 20, 80, 65, 1, 40, 40, 60, 35, 40, 45, 70, 35, 40, 25, 35},
-    {20, 55, 65, 70, 35, 80, 55, 50, 2, 65, 20, 40, 30, 55, 65, 60, 20, 65, 20, 55}};
+    {20, 55, 65, 70, 35, 80, 55, 50, 2, 65, 20, 40, 30, 55, 65, 60, 20, 65, 20, 55},
+    /* DUB TECHNO: chord stabs on the pulse, drowned in echo */
+    {10, 45, 60, 55, 30, 25, 45, 35, 3, 25, 10, 35, 10, 35, 25, 40, 75, 50, 45, 45},
+    /* ACID LINE: the line is the bass; the pulse a quiet tick */
+    {5, 35, 50, 40, 55, 15, 40, 18, 2, 30, 15, 60, 20, 40, 35, 45, 30, 20, 25, 30},
+    /* MINIMAL PULSE: a steady figure going up and down, few phrases */
+    {6, 40, 50, 45, 65, 35, 85, 50, 2, 40, 8, 45, 12, 40, 30, 35, 35, 35, 25, 35},
+    /* DARK AMBIENT: hardly a pulse; long keys */
+    {40, 70, 75, 90, 8, 60, 15, 10, 3, 30, 10, 15, 15, 70, 40, 60, 20, 80, 20, 75},
+    /* IDM GLITCH: a broken figure, strays and accents */
+    {2, 30, 40, 30, 72, 20, 65, 40, 3, 75, 80, 75, 45, 45, 70, 70, 45, 35, 30, 35},
+    /* BEATING DRONES: no pulse to speak of; held tones */
+    {50, 75, 85, 95, 5, 80, 10, 6, 0, 20, 5, 10, 10, 80, 30, 50, 10, 85, 15, 80},
+    /* LO-FI KEYS: soft chord stabs, a walking figure */
+    {8, 50, 55, 60, 35, 40, 55, 40, 3, 40, 20, 40, 25, 45, 40, 55, 30, 45, 30, 45},
+    /* ARP RUSH: a fast arpeggio climbing over two octaves */
+    {4, 35, 55, 45, 95, 70, 95, 65, 0, 75, 5, 50, 20, 45, 40, 40, 45, 50, 30, 45}};
+/* the genres' illusions (HAAS, TARTINI, DEUTSCH, DOPPLER, CONTINUITY): BEATING DRONES' difference tones and phantom
+ * melody; the others none */
+static const uint8_t scene_illusion[NSCENES][5] = {[13] = {20, 55, 35, 0, 30}};
 
 /* the building blocks: acid bass, dub stabs, fractal line */
 #define P_BASS 0, 0, 1, 62, 50, 16, 5, 0, 100, 2, 8, 42, 45, 2, 36, 6, 4, 3, 9, 18, 0, 0, 45, 12, 0
@@ -48,9 +76,10 @@ static const uint8_t scene_fabric[8][20] = {
 #define E(tim, lev, bars, vox, reach, prob, tun, att, rel, idx, span, wid, gl, dly, rev, rate, depth, hold, grain)     \
     tim, 9, 1, lev, 50, bars, vox, reach, prob, tun, att, rel, idx, span, wid, gl, dly, rev, rate, depth, 0, 0, hold, \
         grain, 0
-enum { CHOIR, GLASS, ORGAN, BOWED, VAPOR, SHIMMER, REED, ABYSS };
+enum { CHOIR, GLASS, ORGAN, BOWED, VAPOR, SHIMMER, REED, ABYSS, GRAIN, STRING, TUBE, TABLE, PARTIALS, XENAKIS, FOLD,
+       FM6 };
 
-static const Preset presets[8] = {
+static const Preset presets[NSCENES] = {
     /* the choir in just intonation over a dub bass; eight voices drift a quarter of a tone and more, meet on the chord */
     {"DEEP CURRENT", 2, 0, COMP_DEEP, 58, 30, 48, 62, 0, 3, 28,
      {{P_BASS},
@@ -99,14 +128,64 @@ static const Preset presets[8] = {
       {2, 8, 1, 30, 64, 16, 4, 0, 80, 2, 8, 42, 48, 3, 20, 6, 32, 40, 9, 18, 0, 0, 36, 15, 0},
       {2, 7, 3, 54, 64, 16, 5, 0, 90, 2, 8, 42, 52, 3, 20, 6, 29, 30, 9, 18, 0, 0, 33, 20, 0},
       {E(ABYSS, 88, 8, 8, 2, 40, 4, 55, 65, 45, 6, 50, 50, 20, 75, 25, 85, 30, 15)}}},
+    /* ----- the genres ----- */
+    /* DUB TECHNO: a low thump on every beat, dub chords off the beat into a long echo, hats, a dark string pad */
+    {"DUB TECHNO", 0, 2, COMP_DEEP, 52, 25, 40, 72, 0, 3, 836,
+     {{0, 0, 1, 60, 50, 16, 4, 0, 100, 1, 2, 22, 8, 1, 10, 4, 2, 3, 9, 10, 0, 0, 22, 4, 0},
+      {1, 4, 1, 44, 40, 16, 3, 2, 100, 2, 6, 58, 40, 2, 20, 20, 85, 55, 5, 18, 0, 0, 38, 10, 0},
+      {7, 0, 1, 24, 62, 16, 8, 1, 80, 2, 1, 14, 55, 2, 20, 6, 30, 25, 9, 18, 0, 0, 14, 15, 0},
+      {E(STRING, 50, 8, 5, 1, 25, 1, 60, 75, 30, 4, 40, 50, 55, 85, 20, 40, 40, 5)}}},
+    /* ACID LINE: a squelching resonant bass, turing-machine notes that mutate bar by bar, glitch ticks, a thin pad */
+    {"ACID LINE", 9, 2, COMP_WALK, 72, 55, 55, 42, 12, 0, 937,
+     {{0, 1, 1, 72, 50, 16, 11, 0, 95, 2, 2, 26, 45, 2, 88, 6, 12, 6, 7, 30, 0, 0, 38, 30, 0},
+      {P_DUB},
+      {4, 0, 1, 26, 64, 16, 5, 1, 85, 2, 2, 20, 45, 2, 20, 8, 25, 25, 11, 20, 0, 0, 22, 25, 0},
+      {E(FOLD, 42, 8, 4, 1, 25, 1, 60, 70, 35, 4, 40, 40, 30, 60, 20, 35, 40, 5)}}},
+    /* MINIMAL PULSE: two patterns of 12 and 13 steps against the bar, drifting apart and together (Reich), glass */
+    {"MINIMAL PULSE", 4, 0, COMP_WALK, 62, 20, 50, 55, 0, 3, 1038,
+     {{P_BASS},
+      {6, 3, 1, 40, 36, 12, 7, 0, 100, 2, 2, 30, 35, 2, 15, 10, 30, 35, 6, 15, 0, 0, 45, 4, 0},
+      {2, 7, 1, 38, 64, 13, 13, 0, 100, 2, 2, 32, 45, 3, 20, 6, 30, 35, 9, 18, 0, 0, 40, 4, 0},
+      {E(GLASS, 55, 8, 6, 1, 20, 1, 40, 60, 45, 4, 35, 45, 25, 60, 20, 35, 40, 10)}}},
+    /* DARK AMBIENT: a drone under everything, deep voices in phrygian, a hall that never ends */
+    {"DARK AMBIENT", 1, 3, COMP_DEEP, 30, 20, 30, 92, 0, 3, 1139,
+     {{3, 5, 1, 52, 50, 16, 1, 0, 100, 1, 60, 95, 30, 1, 20, 30, 20, 70, 3, 30, 0, 0, 95, 5, 0},
+      {P_DUB},
+      {5, 7, 1, 30, 62, 11, 5, 0, 85, 3, 6, 46, 46, 3, 20, 10, 40, 45, 7, 22, 0, 0, 32, 20, 0},
+      {E(ABYSS, 70, 16, 7, 1, 25, 1, 80, 90, 35, 5, 55, 60, 25, 95, 15, 45, 45, 15)}}},
+    /* IDM GLITCH: bass in 7, glitch in 11, cellular noise in 9 steps: rhythms that never line up, Xenakis clouds */
+    {"IDM GLITCH", 6, 2, COMP_CINEMATIC, 80, 70, 65, 45, 25, 3, 1240,
+     {{0, 0, 1, 62, 50, 7, 3, 0, 90, 2, 2, 20, 40, 2, 50, 6, 6, 3, 13, 30, 0, 0, 30, 40, 0},
+      {4, 1, 1, 34, 34, 11, 6, 2, 85, 3, 2, 22, 60, 3, 30, 10, 35, 30, 11, 26, 1, 0, 25, 45, 0},
+      {7, 6, 1, 26, 66, 9, 5, 1, 80, 2, 1, 12, 50, 2, 20, 6, 30, 25, 15, 22, 3, 0, 12, 40, 0},
+      {E(XENAKIS, 50, 4, 6, 3, 55, 3, 30, 45, 55, 5, 45, 40, 30, 55, 45, 60, 25, 30)}}},
+    /* BEATING DRONES: eight partials-voices held long in the harmonic series, beating against each other; difference
+     * tones and a phantom melody (the illusions) */
+    {"BEATING DRONES", 2, 5, COMP_DEEP, 35, 15, 45, 80, 0, 3, 1341,
+     {{P_BASS},
+      {P_DUB},
+      {2, 7, 1, 36, 64, 16, 4, 0, 85, 2, 8, 42, 52, 3, 20, 6, 29, 38, 9, 18, 0, 0, 33, 20, 0},
+      {E(PARTIALS, 88, 16, 8, 1, 15, 4, 80, 90, 40, 6, 60, 50, 15, 75, 10, 30, 85, 5)}}},
+    /* LO-FI KEYS: soft detuned string chords on a swung walk, a round bass, hats */
+    {"LO-FI KEYS", 5, 0, COMP_WALK, 55, 35, 38, 50, 35, 3, 1442,
+     {{0, 2, 1, 56, 50, 16, 5, 0, 90, 2, 6, 40, 15, 1, 10, 8, 6, 10, 5, 15, 0, 0, 55, 15, 0},
+      {P_DUB},
+      {7, 0, 1, 22, 62, 16, 7, 2, 80, 2, 1, 16, 45, 2, 20, 6, 10, 20, 9, 18, 0, 0, 16, 15, 0},
+      {E(TABLE, 70, 4, 4, 1, 20, 1, 35, 55, 30, 4, 45, 45, 25, 60, 25, 40, 50, 25)}}},
+    /* ARP RUSH: a fast arpeggio climbing over an ascending form, offbeat bass, a shimmer */
+    {"ARP RUSH", 9, 2, COMP_ASCENT, 85, 40, 70, 65, 0, 3, 1543,
+     {{0, 0, 1, 60, 50, 16, 8, 1, 100, 1, 2, 18, 25, 1, 30, 4, 4, 3, 9, 10, 0, 0, 24, 5, 0},
+      {P_DUB},
+      {2, 8, 1, 36, 64, 16, 6, 0, 92, 3, 8, 42, 50, 3, 20, 6, 29, 40, 9, 18, 0, 0, 36, 18, 0},
+      {E(SHIMMER, 66, 8, 7, 1, 20, 1, 40, 60, 50, 6, 40, 55, 30, 70, 20, 40, 35, 5)}}},
 };
 
-const char *morph_preset_name(int s) { return presets[s & 7].name; }
+const char *morph_preset_name(int s) { return presets[s & (NSCENES - 1)].name; }
 
 /* build the scenes from the table; the live state is then scene 0 */
 static void presets_build(void)
 {
-    for (int s = 0; s < 8; s++) {
+    for (int s = 0; s < NSCENES; s++) {
         const Preset *p = &presets[s];
         cfg[ROOT] = p->root;
         cfg[SCALE] = p->scale;
@@ -117,7 +196,7 @@ static void presets_build(void)
         cfg[SWING] = p->swing;
         cfg[FOCUS] = p->focus;
         cfg[SEED] = p->seed;
-        cfg[MASK] = 8; /* the ensemble alone: its pulse and phrases are the sequence (the grid parts kept, muted) */
+        cfg[MASK] = scene_mask[s];
         cfg[FREEZE] = 0;
         cfg[CHORD] = 0;
         cfg[NOTE_A] = 0;
@@ -129,6 +208,7 @@ static void presets_build(void)
         }
         for (int j = 0; j < 6; j++) fxp[j] = scene_fx[s][j];
         fx_extras();
+        for (int j = 0; j < 5; j++) fxp[FX_HAAS + j] = scene_illusion[s][j];
         for (int j = 0; j < 20; j++) fxp[FX_KA + j] = scene_fabric[s][j];
         reseed();
         composition = p->comp;

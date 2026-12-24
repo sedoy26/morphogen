@@ -35,6 +35,10 @@ echo "== the screen effects (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/screen_test.c -o "$OUT/screen_test" -lm
 "$OUT/screen_test" | tee "$OUT/screen.log" | tail -1
 grep -q "screen: all ok" "$OUT/screen.log" || { cat "$OUT/screen.log"; fail screen; }
+echo "== the sixteen scenes (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/genres_test.c -o "$OUT/genres_test" -lm
+"$OUT/genres_test" | tee "$OUT/genres.log" | tail -1
+grep -q "genres: all ok" "$OUT/genres.log" || { cat "$OUT/genres.log"; fail genres; }
 echo "== the deep zooms (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/deep_test.c -o "$OUT/deep_test" -lm
 "$OUT/deep_test" | tee "$OUT/deep.log" | tail -1
@@ -74,7 +78,7 @@ grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
 scenarios() {   # $1: the simulator
-    for t in play sync save governor powercut worlds scenes tone arp pages screen corrupt-a; do
+    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen corrupt-a; do
         "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
         echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"
@@ -82,7 +86,7 @@ scenarios() {   # $1: the simulator
     $PY - "$HO/saved.img" "$HO/damaged.img" <<'PYEOF'
 import sys
 d = bytearray(open(sys.argv[1], "rb").read())
-for base in (0xFC000, 0xFD000):            # both of the session's sectors: bit errors all through them
+for base in (0xFC000, 0xFD000, 0xDA000, 0xDB000):  # the session's sectors and the second eight's: bit errors all through
     for i in range(0x40, 0x400, 7):
         d[base + i] ^= 0x5A
 open(sys.argv[2], "wb").write(d)
@@ -95,6 +99,10 @@ PYEOF
     "$1" tests/host/v3load.txt "$HO" > "$HO/v3load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v3load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v3load.log" | head; fail "version-3 session"; }
     echo "  ok   a version-3 session loads"
+    gunzip -c tests/host/v4.img.gz > "$HO/v4.img"
+    "$1" tests/host/v4load.txt "$HO" > "$HO/v4load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v4load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v4load.log" | head; fail "version-4 session"; }
+    echo "  ok   a version-4 session (eight scenes) loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"
     echo "  ok   damaged flash: refused, factory scenes, saves again"

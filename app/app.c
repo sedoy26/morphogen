@@ -231,6 +231,22 @@ static union {
     session_v3_t v3;
 } ses_buf;
 #define ses ses_buf.s
+/* scenes 9 .. 16, in a store object of their own (one object holds at most PLAT_STORE_MAX bytes): saved with the
+ * session, loaded with it; missing (a session from before them) or bad, those scenes start from the factory */
+#define NSCENES 16
+#define BANK_MAGIC 0x3246524Du              /* "MRF2" */
+#define BANK_VERSION 1u
+typedef struct {
+    uint32_t magic;
+    uint16_t version, size;
+    uint16_t global[8][32];
+    uint8_t layer[8][4 * L_N];
+    uint8_t pattern[8][128];
+    uint8_t fx[8][FX_N];
+    uint32_t sum;
+} bank_t;
+static bank_t bank;
+_Static_assert(sizeof(session_t) <= PLAT_STORE_MAX && sizeof(bank_t) <= PLAT_STORE_MAX, "a store object too big");
 
 static uint32_t sum_of(const void *s, uint32_t n)
 {
@@ -260,6 +276,20 @@ static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE"
  * change the sound, HOME + ALGORITHM the picture */
 static int the_world(void) { return st.world[0] % NWORLDS; }
 
+static void bank_load(void) /* scenes 9 .. 16 as saved, if they are */
+{
+    int n = plat_store_load(OBJ_BANK2, &bank, sizeof bank);
+    if (n != (int)sizeof bank || bank.magic != BANK_MAGIC || bank.version != BANK_VERSION || bank.size != sizeof bank
+        || bank.sum != sum_of(&bank, (uint32_t)offsetof(bank_t, sum)))
+        return;
+    for (int s = 0; s < 8; s++) {
+        int t = s + 8;
+        for (int f = 0; f < 32; f++) morph_scene_set(t, f, bank.global[s][f]);
+        for (int f = 0; f < 4 * L_N; f++) morph_scene_set(t, 32 + f, bank.layer[s][f]);
+        for (int f = 0; f < 128; f++) morph_scene_set(t, 32 + 4 * L_N + f, bank.pattern[s][f]);
+        for (int f = 0; f < FX_N; f++) morph_scene_set(t, 32 + 4 * L_N + 128 + f, bank.fx[s][f]);
+    }
+}
 static int session_load(void)
 {
     int n = plat_store_load(OBJ_SESSION, &ses_buf, sizeof ses_buf);
@@ -303,7 +333,8 @@ static int session_load(void)
     morph_set(G_ARP, ses.rsv[0] & 1); /* (rsv[0]: ARP; 0 in sessions from before it) */
     st.screen = ses.rsv[1] & 63;      /* (rsv[1]: the screen effects; none in sessions from before them) */
     st.octave = clamp((int8_t)ses.octave, -2, 2);
-    morph_scene(ses.slot & 7, 0);
+    bank_load();
+    morph_scene(ses.slot % NSCENES, 0);
     return 1;
 }
 
@@ -316,7 +347,18 @@ static void session_build(void)            /* the engine's scenes into ses (the 
         for (int f = 0; f < 128; f++) ses.pattern[s][f] = (uint8_t)morph_scene_get(s, 32 + 4 * L_N + f);
         for (int f = 0; f < FX_N; f++) ses.fx[s][f] = (uint8_t)morph_scene_get(s, 32 + 4 * L_N + 128 + f);
     }
+    for (int s = 0; s < 8; s++) {
+        int t = s + 8;
+        for (int f = 0; f < 32; f++) bank.global[s][f] = (uint16_t)morph_scene_get(t, f);
+        for (int f = 0; f < 4 * L_N; f++) bank.layer[s][f] = (uint8_t)morph_scene_get(t, 32 + f);
+        for (int f = 0; f < 128; f++) bank.pattern[s][f] = (uint8_t)morph_scene_get(t, 32 + 4 * L_N + f);
+        for (int f = 0; f < FX_N; f++) bank.fx[s][f] = (uint8_t)morph_scene_get(t, 32 + 4 * L_N + 128 + f);
+    }
     plat_unlock(f);
+    bank.magic = BANK_MAGIC;
+    bank.version = BANK_VERSION;
+    bank.size = (uint16_t)sizeof bank;
+    bank.sum = sum_of(&bank, (uint32_t)offsetof(bank_t, sum));
     ses.magic = SES_MAGIC;
     ses.version = SES_VERSION;
     ses.size = (uint16_t)sizeof ses;
@@ -610,7 +652,7 @@ static void turn(const control_t *c, int32_t e)
 
 static void scene_select(int32_t e)
 {
-    int s = ((snap_g[G_SCENE] + e) % 8 + 8) % 8;
+    int s = ((snap_g[G_SCENE] + e) % NSCENES + NSCENES) % NSCENES;
     char t[24];
     post(C_SCENE, s, 0);
     int_text(s + 1, t);
@@ -634,7 +676,9 @@ static void save_run(void)                 /* main loop: the copy, then the flas
         if (snap_g[G_RUN]) app_say("SAVE", "AT STOP");
     }
     if (st.save_state == 2 && !snap_g[G_RUN]) { /* a flash write stalls the sound: never while it plays */
-        st.save_rc = plat_store_save(OBJ_SESSION, &ses, sizeof ses);
+        /* (the second eight first: a cut between the two leaves the old session, which still names its own scene) */
+        st.save_rc = plat_store_save(OBJ_BANK2, &bank, sizeof bank);
+        if (st.save_rc == 0) st.save_rc = plat_store_save(OBJ_SESSION, &ses, sizeof ses);
         st.save_state = 0;
         st.saves++;
         if (st.save_rc == 0) st.dirty = 0;
@@ -869,7 +913,7 @@ static void draw_header(uint32_t now)
         int32_t x = cv_text(6, 2, &FONT_XS, ui.msg[0], C_WHITE);
         cv_text(x + 8, 2, &FONT_XS, ui.msg[1], C_HI);
     } else {
-        int s = snap_g[G_SCENE] & 7;
+        int s = snap_g[G_SCENE] % NSCENES;
         int_text(s + 1, t);
         int32_t x = cv_text(6, 2, &FONT_XS, t, C_HI);
         cv_text(x + 5, 2, &FONT_XS, morph_preset_name(s), C_WHITE);
@@ -1011,7 +1055,7 @@ void app_frame(void)
     lights();
     if (ann_on() && ann_where()) {          /* a screen reader asks where it is: the scene and the page */
         char t[64] = "";
-        text_cat(t, morph_preset_name(snap_g[G_SCENE] & 7));
+        text_cat(t, morph_preset_name(snap_g[G_SCENE] % NSCENES));
         text_cat(t, ". ");
         text_cat(t, PAGES[page_now()].name);
         ann_say(t, 0, ANN_NOW);
