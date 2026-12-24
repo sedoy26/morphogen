@@ -422,6 +422,9 @@ static struct {
     int init, fig, seen, n, chord;
     uint32_t lastms; /* (real time: the rebuilds' pace and flight) */
     float drawdt;    /* (this picture's step, for the drawing) */
+    float march;     /* how far the blocks have marched along the path, in blocks */
+    int builds;      /* rebuilds so far: which figure next */
+    float cx[ST_B], cy[ST_B], cz[ST_B]; /* the figure's cells, in path order */
     float px[ST_B], py[ST_B], pz[ST_B];  /* the blocks now */
     float fx[ST_B], fy[ST_B], fz[ST_B];  /* where they flew from */
     float tx[ST_B], ty[ST_B], tz[ST_B];  /* where they go */
@@ -452,7 +455,7 @@ static ST_KEEP void st_rebuild(int f) /* the blocks fly to figure f: each from w
     for (int i = 0; i < ST_B; i++) {
         stc.fx[i] = stc.px[i], stc.fy[i] = stc.py[i], stc.fz[i] = stc.pz[i];
         int j = i < n ? i : n - 1; /* (a block too many folds into the last) */
-        stc.tx[i] = x[j], stc.ty[i] = y[j], stc.tz[i] = z[j];
+        stc.cx[i] = x[j], stc.cy[i] = y[j], stc.cz[i] = z[j];
         stc.szt[i] = i < n ? 1 : 0;
         stc.prog[i] = -.06f * i; /* (the stagger: a wave along the path) */
         uint32_t h = (uint32_t)(i * 2654435761u) ^ (uint32_t)(f * 40503u + stc.seen);
@@ -481,13 +484,14 @@ static ST_KEEP void structureprep(float t, float e)
         stc.n = st_cells(stc.fig, x, y, z);
         for (int i = 0; i < ST_B; i++) {
             int j = i < stc.n ? i : stc.n - 1;
-            stc.px[i] = stc.tx[i] = stc.fx[i] = x[j];
-            stc.py[i] = stc.ty[i] = stc.fy[i] = y[j];
-            stc.pz[i] = stc.tz[i] = stc.fz[i] = z[j];
+            stc.px[i] = stc.tx[i] = stc.fx[i] = stc.cx[i] = x[j];
+            stc.py[i] = stc.ty[i] = stc.fy[i] = stc.cy[i] = y[j];
+            stc.pz[i] = stc.tz[i] = stc.fz[i] = stc.cz[i] = z[j];
             stc.sz[i] = stc.szt[i] = i < stc.n ? 1 : 0;
             stc.prog[i] = 1;
         }
-        stc.spin = stc.drift = stc.tilt = stc.phi = stc.sinceb = 0;
+        stc.spin = stc.drift = stc.tilt = stc.phi = stc.sinceb = stc.march = 0;
+        stc.builds = 0;
         stc.scale = 0; /* (set at once, below) */
         stc.prevten = ten;
         stc.seen = vis_nnote;
@@ -501,14 +505,37 @@ static ST_KEEP void structureprep(float t, float e)
             stc.sd[i] = 40 + (float)(i * 1100 / ST_STARS);
         }
     }
-    /* a drift rebuilds it: the tension rising past a third, or a chord change after a long hold */
+    /* it never stands: a rebuild every 4 .. 7 s while the music plays (sooner as it moves), every 10 s in silence,
+     * and at once (4 s after the last) on a chord change or the tension rising past a third */
     stc.sinceb += rdt;
-    int ch = bound(cfg[CHORD], 0, 6), next = -1;
-    if (stc.sinceb > 8 && stc.prevten < .3f && ten >= .3f) next = ch % ST_FIGS;
-    if (ch != stc.chord && stc.sinceb > 16) next = ch % ST_FIGS;
+    int ch = bound(cfg[CHORD], 0, 6), go = 0;
+    float every = act > .05f ? 7 - 3 * sat(act) : 10;
+    if (stc.sinceb > every) go = 1;
+    if (stc.sinceb > 4 && ((stc.prevten < .3f && ten >= .3f) || ch != stc.chord)) go = 1;
     stc.chord = ch;
     stc.prevten = ten;
-    if (next >= 0) st_rebuild(next == stc.fig ? (next + 1 + (int)(stc.seen & 1)) % ST_FIGS : next);
+    if (go) {
+        int f = (ch + ++stc.builds) % ST_FIGS;
+        st_rebuild(f == stc.fig ? (f + 1) % ST_FIGS : f);
+    }
+    /* the march: the blocks travel the path for ever, as the steps of an endless stair (seen down the diagonal the
+     * last block's step to the first is a step like any other; off it, a leap across) */
+    stc.march += rdt * (.5f + 2.5f * sat(act));
+    while (stc.n > 0 && stc.march >= stc.n) stc.march -= stc.n;
+    for (int i = 0; i < ST_B; i++) {
+        if (i >= stc.n) {
+            stc.tx[i] = stc.cx[i], stc.ty[i] = stc.cy[i], stc.tz[i] = stc.cz[i];
+            continue;
+        }
+        float u = i + stc.march;
+        while (u >= stc.n) u -= stc.n;
+        int k = (int)u, k2 = (k + 1) % stc.n;
+        float fr = u - k;
+        if (k >= stc.n) k = stc.n - 1;
+        stc.tx[i] = stc.cx[k] + (stc.cx[k2] - stc.cx[k]) * fr;
+        stc.ty[i] = stc.cy[k] + (stc.cy[k2] - stc.cy[k]) * fr;
+        stc.tz[i] = stc.cz[k] + (stc.cz[k2] - stc.cz[k]) * fr;
+    }
     int flying = 0;
     for (int i = 0; i < ST_B; i++) {
         stc.prog[i] = minf(1, stc.prog[i] + rdt / 2.2f);
@@ -534,7 +561,7 @@ static ST_KEEP void structureprep(float t, float e)
         stc.wa[i] *= 1 - minf(1, dt / 1.2f);
     }
     /* the view: down the diagonal while the voices are together; off it as they drift, and while it rebuilds */
-    float want = .5f * (1 - coh) + .25f * sat(ten) + (flying ? .45f : 0);
+    float want = .5f * (1 - coh) + .25f * sat(ten) + (flying > ST_B / 3 ? .3f : 0);
     stc.drift += (want - stc.drift) * minf(1, dt / 1.5f);
     stc.phi += dt * (.25f + .5f * act);
     stc.spin += dt * (.06f + .25f * act);
@@ -563,7 +590,7 @@ static ST_KEEP void st_draw(V3 f, V3 R, V3 U, float e) /* the blocks, as faces i
     float gap = .06f + .32f * stc.drift; /* (loosened as it drifts: the blocks part) */
     float ext = 0;
     for (int i = 0; i < stc.n; i++) {
-        float X = stc.tx[i] * R.x + stc.ty[i] * R.y + stc.tz[i] * R.z, Y = stc.tx[i] * U.x + stc.ty[i] * U.y + stc.tz[i] * U.z;
+        float X = stc.cx[i] * R.x + stc.cy[i] * R.y + stc.cz[i] * R.z, Y = stc.cx[i] * U.x + stc.cy[i] * U.y + stc.cz[i] * U.z;
         ext = maxf(ext, maxf(vf(X) + .9f, vf(Y) * 1.25f + .9f));
     }
     if (stc.scale <= 0) stc.scale = 95 / maxf(ext, 2);

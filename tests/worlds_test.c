@@ -146,21 +146,22 @@ static void world_checks(int w)
     snprintf(what, sizeof what, "%s: a world of its own (below WORLD_N, %d)", NAME[w], WORLD_N);
     check(what, w < WORLD_N, (float)w);
 }
-/* STRUCTURE rebuilds itself as the music drifts: over three minutes in each of two scenes, several rebuilds, into at
- * least three different figures, each a while (no rebuild within 7 s of the last) */
+/* STRUCTURE never stands: over three minutes in each of two scenes a rebuild every few seconds, into at least three
+ * different figures, none within 3.5 s of the last; and in silence too */
 static void structure_rebuilds(void)
 {
     char what[96];
-    int changes = 0, seen = 0, soonest = 1 << 30;
-    for (int sc = 0; sc < 2; sc++) {
-        fresh(sc ? 3 : 13, 1);
+    int changes = 0, seen = 0, soonest = 1 << 30, quiet = 0;
+    for (int sc = 0; sc < 3; sc++) {
+        fresh(sc == 1 ? 3 : 13, sc < 2);
         int last = -1, lastfr = -1000;
         for (int fr = 0; fr < 1800; fr++) {
             blocks();
             draw(2, fr & 1);
             if (stc.fig != last) {
                 if (last >= 0) {
-                    changes++;
+                    if (sc == 2) quiet++;
+                    else changes++;
                     if (fr - lastfr < soonest) soonest = fr - lastfr;
                     lastfr = fr;
                 }
@@ -171,10 +172,11 @@ static void structure_rebuilds(void)
     }
     int kinds = 0;
     for (int f = 0; f < ST_FIGS; f++) kinds += seen >> f & 1;
-    check("STRUCTURE: rebuilds in 2 x 3 minutes", changes >= 4, (float)changes);
+    check("STRUCTURE: rebuilds in 2 x 3 minutes, playing (at least 40)", changes >= 40, (float)changes);
+    check("STRUCTURE: rebuilds in 3 minutes of silence (at least 12)", quiet >= 12, (float)quiet);
     check("STRUCTURE: different figures built", kinds >= 3, (float)kinds);
     snprintf(what, sizeof what, "STRUCTURE: each held a while (the shortest, s)");
-    check(what, changes == 0 || soonest >= 70, soonest / 10.f);
+    check(what, changes == 0 || soonest >= 35, soonest / 10.f);
 }
 static double picture_ms(int w)
 {
