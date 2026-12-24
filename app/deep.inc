@@ -1,4 +1,5 @@
-/* DIVE: the Mandelbrot set (z^2 + c) and the Multibrot (z^3 + c), an endless zoom, both ways, in plain floats.
+/* DIVE: the Mandelbrot set (z^2 + c), the Multibrot (z^3 + c) and the burning ship ((|x| + i|y|)^2 + c), an endless
+ * zoom, both ways, in plain floats.
  * Included by graphics.inc.
  *
  * The set holds small copies of itself (minibrots). A journey is a chain of dives: from the whole set, along a fixed
@@ -74,6 +75,25 @@ static const float dive_z3[][5] = {
     {-0.6888611f, 0.5220654f, -6.0364754e-03f, 2.9661783e-03f, 4},
     {-0.6726020f, 0.4794172f, -4.8016266e-04f, -3.2331639e-03f, 5},
 };
+/* the burning ship's copies (|x| + i|y|)^2 + c (found offline: a period-p nucleus, the size and turn that lay the whole
+ * ship over the copy best, kept when the two agree well: their insides 74 % alike or more; none mirrored) */
+static const float dive_ship[][5] = {
+    {-0.8944127f, -0.9616879f, 1.9282285e-03f, 1.9282285e-03f, 5},
+    {-0.7512860f, -1.0967363f, 2.1713238e-04f, 1.6661154e-04f, 7},
+    {-0.5932900f, -1.0051732f, 4.0492223e-03f, 5.2770493e-03f, 4},
+    {-0.5789290f, -1.0788994f, 4.5269995e-04f, 2.8293713e-04f, 5},
+    {-0.4500283f, -1.0105782f, 3.5241168e-04f, 2.0346498e-04f, 6},
+    {-0.4248607f, -1.0387817f, 7.3420742e-04f, -4.2389485e-04f, 5},
+    {-0.4166552f, -1.0008515f, 3.6103022e-04f, 3.6103022e-04f, 7},
+    {-0.3356648f, -1.0097852f, 1.4336278e-03f, 9.6738393e-04f, 5},
+    {-0.1980421f, -1.1002695f, 7.2931540e-04f, -1.9541947e-04f, 5},
+    {-0.1313254f, -1.0673048f, 3.8714703e-04f, -1.0373573e-04f, 7},
+    {-1.4717699f, -0.1775199f, 1.9456260e-04f, 1.7219926e-04f, 7},
+    {-1.4629272f, -0.1815137f, 2.5517114e-04f, 2.1038689e-04f, 7},
+    {-1.3513669f, -0.3230490f, 5.4420907e-04f, 2.8929589e-04f, 7},
+    {-1.2947154f, -0.3877214f, 2.5952978e-04f, 5.9891634e-05f, 7},
+};
+#define DIVE_NS (int)(sizeof dive_ship / sizeof dive_ship[0])
 #define DIVE_N2 (int)(sizeof dive_z2 / sizeof dive_z2[0])
 #define DIVE_N3 (int)(sizeof dive_z3 / sizeof dive_z3[0])
 #define DIVE_S0 1.5f    /* the whole set's view: its half-width */
@@ -131,9 +151,16 @@ static struct {
 } dl;
 #define deep_cache scratch.deepmu
 static void deep_cache_frame(void);
-static const float *dive_copy(int t) { return deep.power == 3 ? dive_z3[t] : dive_z2[t]; }
-static int dive_count(void) { return deep.power == 3 ? DIVE_N3 : DIVE_N2; }
-static float dive_home(void) { return deep.power == 3 ? 0 : -.6f; }
+static Ink fire(float u); /* (graphics.inc: the burning ship's colours) */
+/* the sets: 2 the Mandelbrot set, 3 the Multibrot, 4 the burning ship */
+static const float *dive_copy(int t)
+{
+    return deep.power == 3 ? dive_z3[t] : deep.power == 4 ? dive_ship[t] : dive_z2[t];
+}
+static int dive_count(void) { return deep.power == 3 ? DIVE_N3 : deep.power == 4 ? DIVE_NS : DIVE_N2; }
+static float dive_home(void) { return deep.power == 3 ? 0 : deep.power == 4 ? -.5f : -.6f; } /* (the middle: x) */
+static float dive_homey(void) { return deep.power == 4 ? -.45f : 0; }                        /* (... y) */
+static float dive_s0(void) { return deep.power == 4 ? 1.6f : DIVE_S0; } /* (the whole set's half-width) */
 static float dive_decades(int t) /* how deep a dive is: the copy's size, in decades */
 {
     const float *m = dive_copy(t);
@@ -148,7 +175,7 @@ static int dive_pick(int prev)
     float ang[64];
     for (int i = 0; i < n; i++) {
         const float *c = dive_copy(i);
-        float ax = c[0] - dive_home(), ay = c[1];
+        float ax = c[0] - dive_home(), ay = c[1] - dive_homey();
         float X = ax * deep.cr + ay * deep.sr, Y = -ax * deep.sr + ay * deep.cr, A = anglef(Y, X);
         int k = m++;
         while (k > 0 && ang[k - 1] > A) ang[k] = ang[k - 1], order[k] = order[k - 1], k--;
@@ -165,13 +192,13 @@ static int dive_pick(int prev)
 static void dive_view(void)
 {
     const float *m = dive_copy(deep.t);
-    float H = dive_home(), a = rootf(m[2] * m[2] + m[3] * m[3]);
+    float H = dive_home(), HY = dive_homey(), a = rootf(m[2] * m[2] + m[3] * m[3]);
     float g = cam_pow2(fract_log2(a) * deep.u); /* |S|^u */
-    float ex = m[0] + H * m[2], ey = m[1] + H * m[3]; /* the end: the copy's middle */
-    deep.s = DIVE_S0 * g;
+    float ex = m[0] + H * m[2] - HY * m[3], ey = m[1] + H * m[3] + HY * m[2]; /* the end: the copy's middle, N + S H */
+    deep.s = dive_s0() * g;
     float k = g * (1 - deep.u);
     deep.cx = ex + (H - ex) * k;
-    deep.cy = ey + (0 - ey) * k;
+    deep.cy = ey + (HY - ey) * k;
     deep.rot = deep.R; /* (no turn along a dive: the picture's rows and columns stay rows and columns) */
     deep.cr = vc(deep.rot);
     deep.sr = vs(deep.rot);
@@ -189,7 +216,7 @@ static void deep_init(int world)
 {
     deep.world = world;
     deep.scene = cfg[SCENE];
-    deep.power = world == 20 ? 3 : 2;
+    deep.power = world == 20 ? 3 : world == 12 ? 4 : 2;
     deep.t = (deep.scene * 5 + 3) % dive_count(); /* each scene its own start, halfway down a dive */
     deep.u = .45f;
     deep.sp = deep.lev = 0;
@@ -359,7 +386,7 @@ static float dive_mu(float X, float Y, int old)
     }
     float cx = deep.cx + deep.s * (X * deep.cr - Y * deep.sr), cy = deep.cy + deep.s * (X * deep.sr + Y * deep.cr);
     float zx = 0, zy = 0, r2 = 0, qx = 0, qy = 0, eps = deep.s * 1e-4f;
-    int n = 0, lim = deep.maxit, three = deep.power == 3, next = 8;
+    int n = 0, lim = deep.maxit, three = deep.power == 3, ship = deep.power == 4, next = 8;
     if (old) { /* as the level before: the copy's place in the set above (N + S c), or the copy's own ((c - N) / S) */
         float sx = deep.fsx, sy = deep.fsy;
         if (deep.fdir > 0) {
@@ -375,7 +402,7 @@ static float dive_mu(float X, float Y, int old)
         }
         lim = deep.fmaxit;
     }
-    if (!three) { /* the main cardioid and the period-2 disc: inside, at once */
+    if (deep.power == 2) { /* the main cardioid and the period-2 disc: inside, at once */
         float ax = cx - .25f, q = ax * ax + cy * cy;
         if (q * (q + ax) < .25f * cy * cy || (cx + 1) * (cx + 1) + cy * cy < .0625f) n = lim;
     }
@@ -385,6 +412,10 @@ static float dive_mu(float X, float Y, int old)
             float x2 = zx * zx, y2 = zy * zy;
             tx = zx * (x2 - 3 * y2) + cx;
             zy = zy * (3 * x2 - y2) + cy;
+        } else if (ship) {
+            float ax = vf(zx), ay = vf(zy);
+            tx = ax * ax - ay * ay + cx;
+            zy = 2 * ax * ay + cy;
         } else {
             tx = zx * zx - zy * zy + cx;
             zy = 2 * zx * zy + cy;
@@ -408,8 +439,8 @@ static uint16_t deep_cell(float a, float b)
 {
     float cx = a * deep.cr - b * deep.sr, cy = a * deep.sr + b * deep.cr;
     float zx = 0, zy = 0, r2 = 0, qx = 0, qy = 0, eps = deep.s * 1e-4f;
-    int n = 0, lim = deep.maxit, three = deep.power == 3, next = 8;
-    if (!three) { /* the main cardioid and the period-2 disc: inside, at once */
+    int n = 0, lim = deep.maxit, three = deep.power == 3, ship = deep.power == 4, next = 8;
+    if (deep.power == 2) { /* the main cardioid and the period-2 disc: inside, at once */
         float ax = cx - .25f, q = ax * ax + cy * cy;
         if (q * (q + ax) < .25f * cy * cy || (cx + 1) * (cx + 1) + cy * cy < .0625f) {
             deep.iters++;
@@ -422,6 +453,10 @@ static uint16_t deep_cell(float a, float b)
             float x2 = zx * zx, y2 = zy * zy;
             tx = zx * (x2 - 3 * y2) + cx;
             zy = zy * (3 * x2 - y2) + cy;
+        } else if (ship) {
+            float ax = vf(zx), ay = vf(zy);
+            tx = ax * ax - ay * ay + cx;
+            zy = 2 * ax * ay + cy;
         } else {
             tx = zx * zx - zy * zy + cx;
             zy = 2 * zx * zy + cy;
@@ -667,7 +702,9 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
          * close), flowing; the edge bright, the far field darker but never empty */
         float u = old ? maxf(0, (mu - deep.olo) / deep.ospan) : maxf(0, (mu - deep.lo) / deep.span);
         float v = fract_log2(1 + u) * 1.6f + .14f * c + deep.flow + .5f * (deep.scene & 2);
-        Ink col = fract_palette(v, deep.scene & 1);
+        if (deep.power == 4) v = .12f + .38f * sat(fract_log2(1 + u) * .7f) + .14f * c + .3f * deep.flow;
+        /* (the ship: one smooth gradient, no bands: its far field is noise, which bands would turn to confetti) */
+        Ink col = deep.power == 4 ? fire(v) : fract_palette(v, deep.scene & 1);
         float gain = .45f + .55f * sat(u * .8f);
         out[x] = pack(light(light(col, gain * (.88f + .12f * vc(u * 18.849556f))), f));
     }

@@ -189,6 +189,9 @@ static union {
     } hyperbolic;
     struct {
         float t, s, zoom, cx, cy, ct, st;
+        float dep, tx, ty, hx, hy;          /* the dive: decades down, toward (tx, ty), from the view at (hx, hy) */
+        float rf, ozoom, ocx, ocy, oct, ost; /* the old dive fading out under a new one: its share, its view */
+        int it, oit, relays;
     } apollonian;
     struct {
         uint8_t trail[180][240], hue[90][120];
@@ -717,7 +720,12 @@ static struct {
      * offset (the level, as a float), the scale, the turn and the level of the moves, the way, how far it goes */
     float qx, qy, ox, oy, coff, speed, sway, ca, cb, cchord;
     float ns, nrot, hx, hy, go, lv[4], bx, by, br, svx, svy; /* (sv: the move onto the edge, eased) */
-    int lev, ninit, arm, zworld, scene, bulbdeg;
+    int lev, ninit, arm, zworld, scene, bulbdeg, relays;
+    /* the journeys never stop at a depth: at the floor (or a flat place) a new dive fades in over the old, both still
+     * zooming; out past the whole set, a deep view the same way. The old view while it fades: centre, half-width, turn,
+     * iterations; rf its share of the pixels (1 .. 0); deepx, deepy where the last deep dive was (the way back in) */
+    float rf, rx, ry, rs, rcr, rsr, deepx, deepy, rspan; /* rspan: the new dive's length, decades (its fade: within half) */
+    int riter, niter;
     float dz;
     /* the instant links: scale (the pump, the punch) and angle (the voices' bend, the notes' nudges, chord turns) */
     float mscale, mangle, nudge, turn, turnto, prevcohere, cohv;
@@ -1271,6 +1279,7 @@ static void cam_endless(int world, float dt, float bx, float by)
             lost);
 #endif
 }
+static int cam_old; /* this pixel is the fading old view's (a relay) */
 static void cam_offset(int x, int y, float *wx, float *wy) /* a pixel's offset from the camera's point */
 {
     float X = (x + .5f - 120) / 120, Y = (y + .5f - 110) / 120;
@@ -1304,6 +1313,9 @@ static void cam_frame(int world)
         cam.last = now;
         cam.journey++;
         cam.target = -1;
+        cam.rf = 0;
+        cam.deepx = h->hx;
+        cam.deepy = h->hy;
     }
     float dt = now - cam.last;
     if (dt < 0 || dt > 2) dt = 0;
@@ -1328,7 +1340,7 @@ static void cam_frame(int world)
     }
     /* the journey fractals end (whole set, float precision); the endless ones never do */
     cam.dz = dz;
-    if (world == 9 || world == 20) { /* the deep zoom steers itself (deep.inc) */
+    if (world == 9 || world == 20 || world == 12) { /* the deep zoom steers itself (deep.inc) */
         deep_frame(world, rdt, dz);
         return;
     }
@@ -1390,12 +1402,54 @@ static void cam_frame(int world)
      * target is chosen as it leaves the whole set, and is new each time it comes back to it */
     (void)dt;
     float prevd = cam.depth;
-    int flat = h->mode == 2 && prevd > .6f && peak < .12f; /* flat: no deeper here */
+    int flat = h->mode == 2 && cam.rf <= 0 && prevd > .6f && peak < .12f; /* flat: no deeper here (a new dive
+                                                                           * fading in: on, while it steers) */
     /* deep enough: float precision */
     float floor = maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f;
     float maxd = minf(h->decades, fract_log2(h->hs / floor) * .30103f);
     float d = prevd + (flat ? minf(cam.dz, 0) : cam.dz);
+    /* never a stop: in at the floor (or a flat place), a new dive from a decade down; out past the whole set, a deep
+     * view. The old one fades out under it, zooming on */
+    int relay = 0;
+    if (h->mode != 0 && cam.rf <= 0) {
+        if (cam.dz > 0 && ((prevd > .8f && d >= maxd - .02f) || flat)) relay = 1; /* (flat: from .6 down) */
+        else if (cam.dz < 0 && d <= -.35f) relay = -1;
+    }
+    if (cam.rf > 0) { /* the old view zooms on as the new one does */
+        cam.rs *= cam_pow2(-3.3219f * cam.dz);
+        cam.rf -= maxf(rdt / 1.2f, vf(cam.dz) / (.45f * cam.rspan));
+    }
+    if (relay) {
+        cam.rx = cam.x;
+        cam.ry = cam.y;
+        cam.rs = cam.s;
+        cam.rcr = cam.cr;
+        cam.rsr = cam.sr;
+        cam.riter = cam.iter;
+        cam.rf = 1;
+        cam.relays++;
+        cam.journey++;
+        if (h->mode == 1) {
+            cam.chord = music_chord();
+            cam_seek(world, h->hx, h->hy, h->hs * .9f, 128, 56);
+        } else if (h->mode == 3) {
+            const float(*spots)[2] = world == 16 ? tricorn_spots : ship_spots;
+            cam.gx = spots[cam.journey % 5][0];
+            cam.gy = spots[cam.journey % 5][1];
+        } else {
+            cam.gx = relay > 0 ? h->hx : cam.deepx;
+            cam.gy = relay > 0 ? h->hy : cam.deepy;
+        }
+        cam.tx = cam.x = cam.gx;
+        cam.ty = cam.y = cam.gy;
+        maxd = minf(h->decades, fract_log2(h->hs / (maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f)) * .30103f);
+        d = relay > 0 ? minf(1, maxd * .4f) : maxd * .7f;
+        cam.rspan = maxf(.2f, relay > 0 ? maxd - d : d + .35f);
+        cam.refined = d;
+        prevd = d;
+    }
     d = clampf(d, -.7f, maxd); /* below 0: further out than the whole set, it shrinks into the dark */
+    if (h->mode == 2 && d > 1.2f) cam.deepx = cam.x, cam.deepy = cam.y;
     if (prevd <= .02f && d > .02f) { /* the dive starts: where to */
         cam.journey++;
         cam.refined = 0;
@@ -1417,6 +1471,7 @@ static void cam_frame(int world)
     cam.u = .08f * sat(d / .3f); /* for cam_calm: the whole set (0) or a dive */
     cam.depth = d;
     cam.iter = (int)(26 * d);
+    cam.niter = cam.iter; /* (the old view's pixels, while it fades: its own depth's, cam.riter) */
     if (h->rot > 0) cam.spin += (6.2831853f * music_chord() - cam.spin) * minf(1, dt * .8f); /* a chord turns the view */
     cam.rot = h->rot > 0 ? .3f * h->rot * now + .9f * cam.journey + cam.spin : 0;
     cam.rot += cam.mangle;
@@ -1457,6 +1512,11 @@ static void cam_frame(int world)
 static void cam_map(int x, int y, float *wx, float *wy)
 {
     float X = (x + .5f - 120) / 120, Y = (y + .5f - 110) / 120;
+    if (cam_old) {
+        *wx = cam.rx + cam.rs * (X * cam.rcr - Y * cam.rsr);
+        *wy = cam.ry + cam.rs * (X * cam.rsr + Y * cam.rcr);
+        return;
+    }
     *wx = cam.x + cam.s * (X * cam.cr - Y * cam.sr);
     *wy = cam.y + cam.s * (X * cam.sr + Y * cam.cr);
 }
@@ -1752,7 +1812,7 @@ static Ink phoenix(int x, int y, float t, float e, float c)
     cam_map(x, y, &X, &Y);
     phoenix_p(t, &ca, &p);
     float zx = Y, zy = X, px = 0, py = 0, m = 0;
-    int n = 0, limit = 64 + cam.iter;
+    int n = 0, limit = 64 + cam.iter / 2; /* (deeper, a little more: a dive never stops, the cost must hold) */
     for (; n < limit && m < 16; n++) {
         float nx = zx * zx - zy * zy + ca + p * px;
         float ny = 2 * zx * zy + p * py;
@@ -1949,7 +2009,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     if (world == 2 || world == 7) {
         clearrow(ink(5, 8, 10));
         for (int i = 0; i < nq; i++) polygonrow(y, &quads[i]);
-    } else if (world == 9 || world == 20) /* the deep zooms: a row at once (deep.inc) */
+    } else if (world == 9 || world == 20 || world == 12) /* the deep zooms: a row at once (deep.inc) */
         deep_row(y, ti, c, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom, row);
     else
         for (int x = 0; x < 240; x++) {
@@ -1965,10 +2025,25 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 10: a = ifspixel(x, y, c); break;
             case 12: a = burningship(x, y, t, e, c); break;
             case 13: a = newton(x, y, t, e, c); break;
-            case 14: a = phoenix(x, y, t, e, c); break;
-            case 15: a = lyapunov(x, y, t, e, c); break;
-            case 16: a = tricorn(x, y, t, e, c); break;
-            case 17: a = kaleido(x, y, t, e, c); break;
+            case 14:
+            case 15:
+            case 16:
+            case 17:
+                /* a relay: the old view's share of the pixels, dithered, shrinking */
+                cam_old = cam.rf > 0 && ((x & 3) * 4 + (y & 3) * 7 + ((x >> 2) ^ (y >> 2)) * 5) % 16 < cam.rf * 16;
+                cam.iter = cam_old ? cam.riter : cam.niter;
+                a = world == 14 ? phoenix(x, y, t, e, c)
+                    : world == 15 ? lyapunov(x, y, t, e, c)
+                    : world == 16 ? tricorn(x, y, t, e, c)
+                                  : kaleido(x, y, t, e, c);
+                if (cam_old) {
+                    cam_old = 0;
+                    cam.iter = cam.niter;
+                    a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
+                    row[x] = pack(a);
+                    continue;
+                }
+                break;
             case 18:
                 if (x == 0) clifford_plot(cl.per);
                 a = cliffordpixel(x, y, c);

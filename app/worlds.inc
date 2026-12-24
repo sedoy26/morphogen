@@ -842,28 +842,85 @@ static Ink hyper_px(int x, int y, float c)
 
 /* ----------------------------------------------------------------------------------------------- APOLLONIAN --- */
 /* 24: an Apollonian packing: space folded into a cell and inverted in a sphere, over and over, so circles nest in
- * the gaps between circles without end. Tension changes the inversion's strength (the packing's shape), busy music
- * drifts and turns the view; the light rides the deepest circles */
+ * the gaps between circles without end. The view dives without end: in toward a point of the packing's limit set
+ * (where the circles keep shrinking: found by probing), more folds the deeper; ~2.6 decades down a new dive fades in
+ * over the old (dithered, both zooming on), from a fresh point. Busy music dives faster and turns the view, silence
+ * drifts slowly in; tension changes the inversion's strength (the packing's shape) near the top of a dive */
 #define apo scratch.apollonian
+#define APO_D 2.6f
+static float apo_scale(float px, float py, int n) /* how strongly a point is inverted: large on the limit set */
+{
+    float scale = 1;
+    for (int i = 0; i < n; i++) {
+        px = -1 + 2 * fract(.5f * px + .5f);
+        py = -1 + 2 * fract(.5f * py + .5f);
+        float k = apo.s / maxf(px * px + py * py, 1e-4f);
+        px *= k, py *= k, scale *= k;
+        if (scale > 1e12f) break;
+    }
+    return scale;
+}
+static void apo_target(void) /* a new dive: from the view's centre now, toward the most inverted point near it */
+{
+    apo.hx = .3f * vs(apo.t * .37f);
+    apo.hy = .3f * vc(apo.t * .29f);
+    float bx = apo.hx, by = apo.hy, best = -1, r = 1.2f;
+    for (int round = 0; round < 4; round++) {
+        float cx = bx, cy = by;
+        for (int k = 0; k < (round ? 14 : 32); k++) {
+            float x = cx + r * (2 * wl_randf() - 1), y = cy + .75f * r * (2 * wl_randf() - 1);
+            float sc = apo_scale(x, y, 18);
+            if (sc > best) best = sc, bx = x, by = y;
+        }
+        r *= .12f;
+    }
+    apo.tx = bx;
+    apo.ty = by;
+}
 static void apollonian_prep(int world, float e, float c)
 {
     (void)e;
     (void)c;
-    if (wl_enter(world)) apo.t = 0, apo.s = 1.2f;
+    if (wl_enter(world)) {
+        apo.t = 0, apo.s = 1.2f;
+        apo.dep = apo.rf = 0;
+        apo_target();
+    }
     float dt = wl_dt(), act = vis_activity, ten = wl_t01();
     apo.t += dt * (.03f + .2f * act);
     if (apo.t > 6283.185f) apo.t -= 6283.185f;
-    apo.s += (1.08f + .22f * ten - apo.s) * minf(1, dt / 2);
-    apo.zoom = 1.4f + .5f * vs(apo.t * .5f);
-    apo.cx = .3f * vs(apo.t * .37f), apo.cy = .3f * vc(apo.t * .29f);
+    /* (the shape: only near the top, so a deep dive's point stays on the packing) */
+    apo.s += (1.08f + .22f * ten - apo.s) * minf(1, dt / 2) * sat(1 - apo.dep);
+    float step = (.04f + .22f * act) * dt; /* decades */
+    apo.dep += step;
+    if (apo.rf > 0) {
+        apo.ozoom *= cam_pow2(-3.3219f * step);
+        apo.rf -= maxf(dt / 1.2f, step / (.45f * (APO_D - .3f)));
+    }
+    if (apo.dep >= APO_D && apo.rf <= 0) { /* deep enough: a new dive fades in */
+        apo.ozoom = apo.zoom, apo.ocx = apo.cx, apo.ocy = apo.cy, apo.oct = apo.ct, apo.ost = apo.st;
+        apo.oit = apo.it;
+        apo.rf = 1;
+        apo.relays++;
+        apo.dep = .3f;
+        apo_target();
+    }
+    float g = cam_pow2(-3.3219f * apo.dep), k = g * (1 - apo.dep / APO_D);
+    apo.zoom = 1.4f * g;
+    /* the point keeps its place on the screen at first, then comes to the middle */
+    apo.cx = apo.tx + (apo.hx - apo.tx) * k;
+    apo.cy = apo.ty + (apo.hy - apo.ty) * k;
     apo.ct = vc(apo.t * .2f), apo.st = vs(apo.t * .2f);
+    apo.it = 8 + (int)(2.6f * apo.dep);
 }
 static Ink apollonian_px(int x, int y, float c)
 {
-    float X = (x + .5f - 120) / 90 * apo.zoom, Y = (y + .5f - 110) / 90 * apo.zoom;
-    float px = X * apo.ct - Y * apo.st + apo.cx, py = X * apo.st + Y * apo.ct + apo.cy;
+    int old = apo.rf > 0 && ((x & 3) * 4 + (y & 3) * 7 + ((x >> 2) ^ (y >> 2)) * 5) % 16 < apo.rf * 16;
+    float zoom = old ? apo.ozoom : apo.zoom, ct = old ? apo.oct : apo.ct, st = old ? apo.ost : apo.st;
+    float X = (x + .5f - 120) / 90 * zoom, Y = (y + .5f - 110) / 90 * zoom;
+    float px = X * ct - Y * st + (old ? apo.ocx : apo.cx), py = X * st + Y * ct + (old ? apo.ocy : apo.cy);
     float scale = 1, orb = 1e9f;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0, n = old ? apo.oit : apo.it; i < n; i++) {
         px = -1 + 2 * fract(.5f * px + .5f);
         py = -1 + 2 * fract(.5f * py + .5f);
         float r2 = px * px + py * py;
@@ -872,7 +929,7 @@ static Ink apollonian_px(int x, int y, float c)
         px *= k, py *= k, scale *= k;
     }
     float d = .25f * vf(py) / scale; /* (the distance to the packing's circles) */
-    float edge = sat(1 - d * 260);
+    float edge = sat(1 - d / (zoom * .00275f)); /* (a line a pixel's fraction wide, at any depth) */
     Ink col = fract_palette(.2f + .5f * sat(rootf(orb)) + .2f * c, cfg[SCENE] & 1);
     Ink fill = light(col, .25f + .8f * sat(rootf(orb) * 1.2f));
     return mix(fill, ink(255, 246, 228), edge * .85f);

@@ -27,6 +27,10 @@ echo "== the notes navigate the fractals (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/nav_test.c -o "$OUT/nav_test" -lm
 "$OUT/nav_test" | tee "$OUT/nav.log" | tail -1
 grep -q "nav: all ok" "$OUT/nav.log" || { cat "$OUT/nav.log"; fail nav; }
+echo "== the journey fractals never stop at a depth (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/relay_test.c -o "$OUT/relay_test" -lm
+"$OUT/relay_test" | tee "$OUT/relay.log" | tail -1
+grep -q "relay: all ok" "$OUT/relay.log" || { cat "$OUT/relay.log"; fail relay; }
 echo "== the deep zooms (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/deep_test.c -o "$OUT/deep_test" -lm
 "$OUT/deep_test" | tee "$OUT/deep.log" | tail -1

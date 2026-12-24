@@ -1,4 +1,4 @@
-/* tests/deep_test.c: the dives (MANDELBROT, world 9; MULTIBROT, world 20). It includes core.c itself, to read the
+/* tests/deep_test.c: the dives (MANDELBROT, world 9; MULTIBROT, world 20; BURNING SHIP, world 12). It includes core.c itself, to read the
  * camera.
  *   - repeatable: the same notes, the same pictures, to the pixel;
  *   - reversible: a climb and the same steps back down end where they started;
@@ -83,6 +83,13 @@ static void detail(float *edge, float *inside)
                     ey = 3 * (qx * dy + qy * dx);
                     nx = qx * zx - qy * zy + cx;
                     ny = qx * zy + qy * zx + cy;
+                } else if (deep.power == 4) { /* the burning ship: the fold's signs on the derivative */
+                    double ax = zx < 0 ? -zx : zx, ay = zy < 0 ? -zy : zy;
+                    double fx = zx < 0 ? -dx : dx, fy = zy < 0 ? -dy : dy;
+                    ex = 2 * (ax * fx - ay * fy) + 1;
+                    ey = 2 * (ax * fy + ay * fx);
+                    nx = ax * ax - ay * ay + cx;
+                    ny = 2 * ax * ay + cy;
                 } else {
                     ex = 2 * (zx * dx - zy * dy) + 1;
                     ey = 2 * (zx * dy + zy * dx);
@@ -141,7 +148,7 @@ static void session(int world, int scene)
     fresh(world, scene);
     static float c[900];
     int n = 900, k = 64, next = 30, off = -1, plain = 0, full = 0, bad = 0;
-    uint32_t seed = 7 + scene, worst = 0, over = 0, budget = world == 9 ? DEEP_BUDGET9 : DEEP_BUDGET20;
+    uint32_t seed = 7 + scene, worst = 0, over = 0, budget = world == 20 ? DEEP_BUDGET20 : DEEP_BUDGET9;
     double iters = 0;
     float esum = 0;
     for (int fr = 0; fr < n; fr++) {
@@ -361,11 +368,19 @@ static void sharpen(int world)
         deep_frame(world, 0, 0);
         for (int y = 20; y < 200; y++) deep_row(y, tick, .5f, 1, fb[0][0]);
     }
+    /* each pixel's stored count computed anew at its line's own coordinate, and that line where the pixel should be
+     * (the burning ship's counts are noise: at a hundredth of a pixel off, others; so not against the pixel's own) */
     int same = 0;
+    float worstoff = 0;
     for (int y = 0; y < 180; y++)
-        for (int x = 0; x < 240; x++) same += deep_cache[dl.cb[y]][dl.ca[x]] == deep_cell(deep_icol(x), deep_irow(y));
+        for (int x = 0; x < 240; x++) {
+            same += deep_cache[dl.cb[y]][dl.ca[x]] == deep_cell(dl.a[dl.ca[x]], dl.b[dl.cb[y]]);
+            worstoff = maxf(worstoff, maxf(vf(dl.a[dl.ca[x]] - deep_icol(x)), vf(dl.b[dl.cb[y]] - deep_irow(y))) / (deep.s / 120));
+        }
     snprintf(what, sizeof what, "world %d: a held view, after 1 s the full render's (share of pixels)", world);
     check(what, same >= .99f * 180 * 240, same / (180.f * 240));
+    snprintf(what, sizeof what, "world %d: ... each line where it should be (the worst, pixels)", world);
+    check(what, worstoff <= .05f, worstoff);
 }
 static void silence(int world)
 {
@@ -441,7 +456,8 @@ static void glides(int world)
     char what[112];
     snprintf(what, sizeof what, "world %d: swaps down while gliding (%d): the worst move, half-widths (at most %.2f)",
              world, seen[0], lim);
-    check(what, seen[0] > 0 && worst[0] <= lim, worst[0]);
+    check(what, (seen[0] > 0 || world == 12) && worst[0] <= lim, worst[0]); /* (the ship's copies are deep: no swap
+                                                                              * comes within a glide) */
     snprintf(what, sizeof what, "world %d: swaps up while gliding (%d): the worst move, half-widths (at most %.2f)",
              world, seen[1], lim);
     check(what, seen[1] > 0 && worst[1] <= lim, worst[1]);
@@ -449,8 +465,8 @@ static void glides(int world)
 }
 int main(void)
 {
-    static const int worlds[2] = {9, 20};
-    for (int i = 0; i < 2; i++) {
+    static const int worlds[3] = {9, 20, 12};
+    for (int i = 0; i < 3; i++) {
         for (int sc = 0; sc < 8; sc += 3) session(worlds[i], sc);
         repeat(worlds[i]);
         steer(worlds[i]);

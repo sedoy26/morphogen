@@ -119,7 +119,8 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
 - **HYPERBOLIC**: the Poincaré disc tiled by triangles {p, q} (the chord's), every point folded by three mirrors;
   busy music glides the disc through itself.
 - **APOLLONIAN**: an Apollonian packing by repeated folding and inversion: circles in the gaps between circles;
-  tension changes its shape, the music drifts and turns the view.
+  an endless dive toward the packing's limit set (a new dive fading in every ~2.6 decades), faster with busy music;
+  tension changes its shape, the music turns the view.
 - **FLOW**: 2000 particles in a curl-noise current leaving fading trails; tension makes it turbulent, notes release
   bursts.
 - **HARMONOGRAPH**: four damped pendulums drawing at the ensemble's own ratios, each interval snapped to its
@@ -132,9 +133,11 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
 - **FEEDBACK**: video feedback, each picture the last one zoomed, turned and fading, its colours drifting; the notes
   mark the rim by pitch class, a figure turns in the middle as loud as the music.
 
-The dives, MANDELBROT (z² + c) and MULTIBROT (z³ + c), are an endless zoom both ways, in plain floats.
+The dives, MANDELBROT (z² + c), MULTIBROT (z³ + c) and BURNING SHIP ((|x| + i|y|)² + c), are an endless zoom both
+ways, in plain floats.
 
-The set holds small copies of itself (minibrots). The journey is a chain of dives: from the whole set into one copy;
+The set holds small copies of itself (minibrots; the burning ship's mini ships, found offline and kept where a copy's
+inside matches the whole ship's). The journey is a chain of dives: from the whole set into one copy;
 when the copy fills the view it is the whole set, in its own coordinates, and the next dive starts; out past the
 whole set, the set is a copy in a set above, and the view is at the end of that dive. There is no first size and no
 last: it goes down and up for ever, at the same cost.
@@ -157,8 +160,10 @@ same at every depth, and the sound never waits for the picture.
 CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
 when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
 the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits in the chord's bulb of
-the Mandelbrot set; NEWTON relaxes as the voices scatter. The other fractals dive into their known detail as you
-climb and come back out as you fall.
+the Mandelbrot set; NEWTON relaxes as the voices scatter. PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive into their
+detail as you climb and back out as you fall, and never stop at a depth: at float precision's floor (or a flat place)
+a new dive fades in over the old one, both still zooming, and out past the whole set a deep view fades in the same
+way. `tests/relay_test.c` checks they keep moving the way they are pushed.
 
 `tests/deep_test.c` checks the dives: the same notes give the same pictures; voices apart dive through copy after
 copy, settled voices rise back out through the same copies, silence barely moves; busy playing moves faster than

@@ -960,7 +960,7 @@ static int draw_rows(int n)
 #ifdef PLAT_HOST
 /* in quarter rows a millisecond (11: 2.75, the Julia sets and the like: 65 ms a picture, at least 15 a second) */
 static const uint8_t HOST_ROWS4[NWORLDS] = {24, 28, 48, 24, 28, 24, 28, 48, 24, 12, 24, 12, 12, 11,
-                                            12, 11, 12, 24, 48, 11, 11, 48, 48, 48, 12, 24, 24, 48,
+                                            11, 11, 12, 24, 48, 11, 11, 48, 48, 48, 12, 24, 24, 48,
                                             24, 24, 24};
 static int host_rows(int world)
 {

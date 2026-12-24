@@ -188,7 +188,8 @@ int main(int argc, char **argv)
         double most = 0;
         int mw = 0;
         for (int w = 0; w <= 20; w++) {
-            if (w == 9 || w == 20 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11) continue; /* (the deep zooms; the new worlds) */
+            if (w == 9 || w == 20 || w == 12 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11)
+                continue; /* (the deep zooms; the new worlds) */
             double m = picture_ms(w);
             if (m > most) most = m, mw = w;
         }
