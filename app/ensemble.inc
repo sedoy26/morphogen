@@ -100,7 +100,8 @@ static struct {
     int voice, last;        /* the voice singing (-1: none), the one last sung (gliding back) */
     int n, i, wait;         /* its notes, the one now, sixteenths to the next */
     float notes[7], cur;    /* the notes (as the voices' targets), the one sung now */
-    float lift;             /* how far it stands out (0 .. 1) */
+    float lift[EN_N];       /* how far each voice stands out (0 .. 1): its own, so one still sinking back when
+                             * the next phrase starts keeps sinking */
     uint32_t rng;
 } phr = {-1, -1, 0, 0, 0, {0}, 0, 0, 1};
 static float phr_force = -9; /* (the tests: the activity forced, 0 .. 1; else vis_activity) */
@@ -172,7 +173,7 @@ static void convergence_reset(void)
     arp_n = arp_six = 0;
     arp_count = 0;
     phr.voice = phr.last = -1;
-    phr.lift = 0;
+    for (int j = 0; j < EN_N; j++) phr.lift[j] = 0;
     phr.rng = 1;
     cv_timbre_reset();
     illusion_reset();
@@ -1093,7 +1094,9 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         }
         cv_cohere += (coherent - cv_cohere) * clampf(32.f / (sr * .10f), 0, 1);
         scatter = 1 - cv_cohere;
-        float t = (float)(step % (32 * 16)) + cv_fraction;
+        /* the cycle's clock for the slow motions: wraps every 65536 sixteenths (2.2 h at 124 BPM; a float still
+         * holds its fraction there), not every 32 bars, where every voice's breathing and sway jumped */
+        float t = (float)(step % 65536) + cv_fraction;
         float rate = .5f + p[LFO_RATE] * .03f;
         float depth = .25f + p[LFO_DEPTH] * .043f;
         int beat = (int)(sr * 60.f / (cfg[BPM] * 32.f));
@@ -1150,7 +1153,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             if (ill && !key) illusion_voice(w, j, scatter, depth);
             if (timbre == 9 || timbre == 10) { /* the octave a low voice's line plays, from its home and its widest
                                                    * wander (with DOPPLER's bend), so it holds while the voice moves */
-                float lowest = 1 / (cv_frequency(w->target + oct - 6.5f) / sr) * (timbre == 10 ? .5f : 1);
+                float lowest = 1 / (cv_frequency(w->target + oct - (key ? .1f : 6.5f)) / sr) * (timbre == 10 ? .5f : 1);
                 float f = 1;
                 while (lowest / f > cv_lnn(j) - 4) f *= 2;
                 w->fold = f;
@@ -1218,12 +1221,16 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 w->panv = w->pan;
             } else {
                 w->amp = (.55f + .45f * cv_cohere) * (1 - .55f * scatter * own);
-                if (j == phr.voice || j == phr.last) { /* the phrase's voice stands out, then sinks back */
-                    phr.lift += ((j == phr.voice) - phr.lift) * (j == phr.voice ? .03f : .006f);
-                    if (j != phr.voice && phr.lift < .0005f) phr.lift = 0, phr.last = -1;
-                    w->amp *= 1 + .4f * phr.lift;
+                if (j == phr.voice || phr.lift[j] > 0) { /* the phrase's voice stands out, then sinks back */
+                    int up = j == phr.voice;
+                    phr.lift[j] += (up - phr.lift[j]) * (up ? .03f : .006f);
+                    if (!up && phr.lift[j] < .0005f) {
+                        phr.lift[j] = 0;
+                        if (j == phr.last) phr.last = -1;
+                    }
+                    w->amp *= 1 + .4f * phr.lift[j];
 #ifdef PUL_LOG
-                    phr_lift_dbg = phr.lift;
+                    if (up || j == phr.last) phr_lift_dbg = phr.lift[j];
 #endif
                 }
                 w->panv = clampf(w->pan * (1 + .5f * scatter) + .18f * scatter * sn(t * .007f + j * .29f), -.9f, .9f);
@@ -1269,7 +1276,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         int key = j >= EN_N;
         if (key && !w->kgate && w->kenv == 0 && w->kstage != 1) continue; /* (an idle key voice: nothing to do) */
         float bright = bright_all, pa = 0; /* pa: how much a strike lifts the voice now */
-        if (j == phr.voice || (j == phr.last && phr.lift > 0)) bright += .2f * phr.lift;
+        if (!key && phr.lift[j] > 0) bright += .2f * phr.lift[j];
         if (pon && !key && (pul.atk[j] || pul.art[j] > 0)) {
             if (pul.atk[j]) {
                 pul.art[j] += pul.ainc[j];

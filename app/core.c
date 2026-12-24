@@ -1015,11 +1015,10 @@ static void keys_off(int n);
 static void keys_all_off(void);
 void morph_local(int n, int vel)
 {
+    if (!vel) /* a key let go: wherever it went down (the ensemble may have come or gone since), it goes up */
+        keys_off(n);
     if (keys_fabric()) { /* the keys' own voices, in the ensemble's sound */
-        if (vel)
-            keys_on(n, vel);
-        else
-            keys_off(n);
+        if (vel) keys_on(n, vel);
         for (int i = 0; i < 16; i++) /* (a key held from before the ensemble came in: let go) */
             if (!vel && v[i].manual == 2 && v[i].note == n) v[i].gate = 0;
         return;

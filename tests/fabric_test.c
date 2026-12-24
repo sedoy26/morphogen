@@ -780,6 +780,70 @@ static void cost_test(void) /* the device's worst load: the costliest timbre wit
     snprintf(what, sizeof what, "cost: the costliest with 4 keys (%d) against the costliest alone", wt);
     check(what, worst_all <= 1.4 * worst_ens, worst_all / worst_ens);
 }
+/* the final review's findings: a key let go after the ensemble went away, the voices' level from one control tick
+ * to the next (overlapping phrases; the cycle's clock wrapping), STRING keys' octave */
+static float worst_drop(int scene, int often, int seconds)
+{
+    phrase_setup(scene, often, 60, 60, 50, -9, 45);
+    phr_force = -9;
+    morph_set(61, 8); /* (the governor's caps, left low by its test: all the voices) */
+    morph_set(60, 16);
+    float last[EN_N], worst = 0;
+    for (int j = 0; j < EN_N; j++) last[j] = -1;
+    for (long i = 0; i < 44100L * seconds / 32; i++) {
+        morph_block(32);
+        for (int j = 0; j < cv_cap && j < EN_N; j++) {
+            float a = cv[j].amp;
+            if (last[j] > .05f && a > .05f) worst = maxf(worst, maxf(1 - a / last[j], 1 - last[j] / a));
+            last[j] = a;
+        }
+    }
+    return worst;
+}
+static void review_test(void)
+{
+    /* no voice's level jumps more than a sixth in one control tick: the cycle's clock past its wrap (62 s at
+     * 124 BPM), and phrases overlapping */
+    float d = worst_drop(0, 0, 70);
+    check("review: no phrases, 70 s: the worst one-tick level jump of a voice", d < .17f, d);
+    float dp = 0;
+    for (int sc = 0; sc < 8; sc += 5) dp = maxf(dp, worst_drop(sc, 100, 100));
+    check("review: phrases often, 100 s: the worst one-tick level jump of a voice", dp < .17f, dp);
+    /* a key held, the ensemble muted, the key let go: no key voice left sounding */
+    int l = setup(0, 0, 0, 50, 70, 30);
+    morph_local(60, 100);
+    render(0, 44100 / 4);
+    cfg[MASK] &= ~(1 << l);
+    morph_local(60, 0);
+    render(0, 44100 * 2);
+    int live = 0;
+    for (int k = 0; k < KEY_N; k++) live += cv[EN_N + k].kgate || cv[EN_N + k].kenv > .001f;
+    check("review: a key let go after the ensemble is muted stops sounding", live == 0, live);
+    l = setup(0, 0, 0, 50, 70, 30);
+    morph_set(65, 1);
+    morph_local(60, 100);
+    morph_local(64, 100);
+    render(0, 44100 / 2);
+    cfg[MASK] &= ~(1 << l);
+    morph_local(60, 0);
+    morph_local(64, 0);
+    check("review: ... and under ARP leaves no note to strike", arp_n == 0, arp_n);
+    morph_set(65, 0);
+
+    /* STRING and TUBE keys keep their octave down to where the key line cannot hold the note */
+    int bad = -1;
+    for (int t = 9; t <= 10; t++)
+        for (int n = t == 9 ? 47 : 36; n >= (t == 9 ? 42 : 30); n--) {
+            setup(0, t, 0, 50, 70, 30);
+            morph_local(n, 100);
+            render(0, 2048);
+            for (int k = 0; k < KEY_N; k++)
+                if (cv[EN_N + k].kgate && cv[EN_N + k].fold != 1) bad = n;
+        }
+    check("review: STRING keys from 42 and TUBE keys from 30 up sound in their octave (the lowest folded)", bad < 0,
+          bad);
+
+}
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "cost"))
@@ -790,6 +854,7 @@ int main(int argc, char **argv)
         arp_test();
         phrase_test();
         governor_test();
+        review_test();
     }
     printf(fails ? "fabric: %d FAILED\n" : "fabric: all ok\n", fails);
     return fails != 0;
