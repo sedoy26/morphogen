@@ -91,6 +91,12 @@ grep -q "fabric: all ok" "$OUT/fabric.log" || { cat "$OUT/fabric.log"; fail fabr
 cc -O2 -ffp-contract=off tests/fabric_test.c -o "$OUT/fabric_cost" -lm
 "$OUT/fabric_cost" cost | tee "$OUT/fabric-cost.log" | tail -1
 grep -q "fabric: all ok" "$OUT/fabric-cost.log" || { cat "$OUT/fabric-cost.log"; fail "fabric cost"; }
+echo "== the pipeline: the ensemble on the second core, the same sound a block later (ASan, UBSan)"
+# the pipeline (the device's second core): the same sound a block later
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/pipe_test.c \
+   -o "$OUT/pipe_test" -lm
+"$OUT/pipe_test" | tee "$OUT/pipe.log" | tail -1
+grep -q "pipe: all ok" "$OUT/pipe.log" || { cat "$OUT/pipe.log"; fail pipe; }
 
 echo "== the emulator page's help"
 $PY tests/help_check.py > "$OUT/help.log" 2>&1 || { cat "$OUT/help.log"; fail "emulator help"; }

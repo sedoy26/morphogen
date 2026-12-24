@@ -69,10 +69,24 @@ static volatile int gov_bypass;
 static uint32_t gov_calm, gov_floor_hits;
 static int gov_cap = 16, gov_cvcap = 6;
 
+extern volatile uint32_t morph_cost[2];
+#ifndef PLAT_HOST
+static uint32_t gov_grace; /* blocks left after a shed before the next overload counts: the shed voice fading out */
+#endif
 void app_overload(void)                    /* audio interrupt, right after the render */
 {
     gov_overloads = gov_overloads + 1u;
     gov_calm = 0;
+#ifndef PLAT_HOST
+    if (gov_grace) return;
+    gov_grace = 40u * 44100u / 1000u / APP_BLOCK + 1u; /* 40 ms */
+    /* the ensemble renders on the second core beside the synth voices: shed whichever took longer */
+    if (morph_cost[1] > morph_cost[0] && gov_cvcap > 3) {
+        gov_cvcap--;
+        morph_set(G_CVCAP_SET, gov_cvcap);
+        return;
+    }
+#endif
     if (gov_cap > 4) {
         gov_cap = gov_cap - 2 < 4 ? 4 : gov_cap - 2;
         morph_set(G_CAP, gov_cap);
@@ -81,6 +95,7 @@ void app_overload(void)                    /* audio interrupt, right after the r
         morph_set(G_CVCAP_SET, gov_cvcap);
     } else if (!gov_bypass && ++gov_floor_hits >= GOV_BYPASS_AFTER) {
         gov_bypass = 1;
+        morph_sync();
         if (morph_get(G_RUN)) morph_set(G_TOGGLE, 1);   /* stopped: nothing plays on unheard */
         morph_panic();
     }
@@ -88,6 +103,9 @@ void app_overload(void)                    /* audio interrupt, right after the r
 
 static void governor_calm(void)            /* audio interrupt: one step back after 2 s under half load */
 {
+#ifndef PLAT_HOST
+    if (gov_grace) gov_grace--;
+#endif
     if (gov_bypass || (gov_cap == 16 && gov_cvcap == 6)) return;
     if (plat_cpu_pct() >= 50u) {
         gov_calm = 0;
@@ -143,6 +161,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t pkt;
     int port;
+    morph_sync(); /* (the last block's ensemble back from the second core before any command touches the engine) */
     while (mg_rd != mg_wr) {
         __asm__ volatile("" ::: "memory");
         mg_cmd_t c = mg_q[mg_rd & (MG_Q - 1u)];
@@ -182,6 +201,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)                       /* silence now (before an update rewrites the flash) */
 {
     uint32_t f = plat_lock();
+    morph_sync();
     morph_panic();
     plat_unlock(f);
 }
@@ -412,12 +432,28 @@ static int last_start_failed(void)
 static int last_start_failed(void) { return bootguard.failed != 0; }
 #endif
 
+/* the second core's hooks in the engine (core.c) */
+extern int (*morph_par_run)(void (*fn)(uint32_t), uint32_t arg);
+extern int (*morph_par_busy)(void);
+extern int morph_pipe;
+extern uint32_t (*morph_clock)(void);
+extern int (*morph_par_wait)(void);
 void app_init(void)
 {
     morph_init(44100);
     morph_set(G_CHAN, 15);                 /* channel 16: an MPC's pads on other channels pass by */
     if (!last_start_failed()) session_load();
     publish();
+#ifndef PLAT_HOST
+    if (plat_cpu2_set(1) == 0) { /* the second core: the ensemble's block each render (core.c morph_render) */
+        morph_par_run = plat_cpu2_run;
+        morph_par_wait = plat_cpu2_wait;
+        morph_par_busy = plat_cpu2_busy;
+        morph_pipe = 1;
+    }
+    morph_clock = plat_ticks24;        /* (the governor weighs the block's parts by it) */
+    morph_set(G_CVCAP_SET, gov_cvcap); /* 6 ensemble voices to start: 8 of the heavier timbres outrun a block */
+#endif
 }
 
 /* -------------------------------------------------------------------------------- the UI --- */
@@ -985,11 +1021,20 @@ static void lights(void)
 }
 
 static void draw_world(uint32_t budget_ms);
+static int draw_rows(int n);
 void app_input_only(void)
 {
     input();
 #ifdef PLAT_HOST
     if (ui.drawn) draw_world(0); /* (one strip a millisecond: see draw_world) */
+#else
+    /* the time between frames to the picture too: a row at a time for ~2 ms, then back to the loop (the keys and
+     * buttons read at least that often) */
+    if (ui.drawn) {
+        uint32_t t0 = plat_ms();
+        while (plat_ms() - t0 < 2u)
+            if (draw_rows(1)) break;
+    }
 #endif
 }
 
@@ -1080,13 +1125,53 @@ static uint32_t bars_hash(uint32_t now)
 /* the visual world, a strip of 12 rows at a time, shown whole when its last row is drawn. draw_rows(n): the next
  * n rows at most, to the strip's end; 1 at the picture's end */
 static uint16_t strip_px[12 * 240];
+/* the worlds drawn at half the resolution each way, the pixels between them their neighbours' mean (measured on the
+ * FM-1: those under ~10 pictures a second at full resolution); the deep zooms (9, 12, 20) and the drawn figures (2, 7)
+ * draw their own rows */
+static const uint8_t HALF[NWORLDS] = {1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+                                      1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1};
+static uint16_t half_row[2][120]; /* two computed rows (every other row of the picture), by their number */
+static int half_k[2] = {-1, -1};
+static uint32_t half_tick;
+static uint16_t mean565(uint16_t a, uint16_t b) { return (uint16_t)(((a & 0xF7DEu) + (b & 0xF7DEu)) >> 1); }
+static const uint16_t *half_get(int k, int world)
+{
+    for (int i = 0; i < 2; i++)
+        if (half_k[i] == k) return half_row[i];
+    int i = half_k[0] < half_k[1] ? 0 : 1; /* (the older) */
+    morph_step = 2;
+    const uint16_t *p = morph_row(VIS_Y0 + 2 * k, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
+                                  snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
+    morph_step = 1;
+    for (int x = 0; x < 120; x++) half_row[i][x] = p[x];
+    half_k[i] = k;
+    return half_row[i];
+}
+static const uint16_t *half_line(int y, int world) /* the picture's row y, whole, from the computed rows */
+{
+    static uint16_t out[240];
+    if (half_tick != ui.tick || y == VIS_Y0) half_k[0] = half_k[1] = -1, half_tick = ui.tick;
+    int r = y - VIS_Y0, k = r >> 1;
+    const uint16_t *a = half_get(k, world);
+    uint16_t m[120];
+    if (r & 1) { /* between two computed rows */
+        const uint16_t *b = half_get(k + 1 < 90 ? k + 1 : k, world);
+        for (int x = 0; x < 120; x++) m[x] = mean565(a[x], b[x]);
+        a = m;
+    }
+    for (int x = 0; x < 119; x++) out[2 * x] = a[x], out[2 * x + 1] = mean565(a[x], a[x + 1]);
+    out[238] = out[239] = a[119];
+    morph_post(y, snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, out);
+    return out;
+}
 static int draw_rows(int n)
 {
     int world = the_world();
     int y0 = VIS_Y0 + ui.strip * 12;
     for (; n > 0 && ui.row < 12; n--, ui.row++) {
-        const uint16_t *p = morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
-                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
+        const uint16_t *p = HALF[world] ? half_line(y0 + ui.row, world)
+                                        : morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
+                                                    snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
         uint16_t *d = &strip_px[ui.row * 240];
         for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
     }
@@ -1139,6 +1224,143 @@ void app_ui_init(void)
     ui.bar_hash = 0;
 }
 
+/* the SETUP page's load readout, to a screen reader every 2 s: the audio load, the voices the governor kept, and each
+ * block's time in its parts (core.c morph_prof), microseconds; the engine is timed only while the page is open */
+extern uint32_t (*morph_clock)(void);
+extern uint32_t (*morph_eclock)(void);
+extern volatile uint32_t morph_prof[8];
+extern volatile uint32_t morph_eprof[5];
+extern volatile uint32_t morph_emax[4];
+extern volatile uint32_t morph_ewst[5];
+extern uint32_t morph_bench_r[9];
+void morph_bench(void);
+static void load_readout(uint32_t now)
+{
+#ifndef PLAT_HOST
+    static uint32_t last, base[4], ebase[4];
+    if (page_now() == P_VISUALS) { /* the VISUALS page: the world on screen and its pictures a second (x10), 4 s */
+        static uint32_t vlast, vtick;
+        static int vworld = -1;
+        if (the_world() != vworld) vworld = the_world(), vlast = now, vtick = ui.tick;
+        if (now - vlast >= 4000u) {
+            char w[40] = "W", m[12];
+            int_text(vworld + 1, m);
+            text_cat(w, m);
+            text_cat(w, " PIC10 ");
+            int_text((int32_t)((ui.tick - vtick) * 10000u / (now - vlast)), m);
+            text_cat(w, m);
+            if (ann_on()) ann_say(w, 0, ANN_NOW);
+            vlast = now, vtick = ui.tick;
+        }
+    }
+    if (page_now() != P_SETUP) {
+        morph_eclock = 0;
+        return;
+    }
+    if (!morph_eclock) {
+        for (int i = 0; i < 4; i++) base[i] = morph_prof[i], ebase[i] = morph_eprof[i];
+        last = now;
+        morph_eclock = plat_ticks24;
+        return;
+    }
+    if (now - last < 2000u) return;
+    {
+        static int benched;
+        if (!(benched++ % 3)) { /* (every third readout: beside the second core's load or not) */
+            void (*bf)(void) = PLAT_FAR(morph_bench);
+            bf();
+            char b[160] = "BENCH", m[12];
+            static const char *const BW[9] = {" LOOP ", " ADD ", " MUL ", " DIV ", " CVT ", " MUL4 ", " LDST ", " BR ", " TAB "};
+            for (int i = 0; i < 9; i++) {
+                text_cat(b, BW[i]);
+                int_text((int32_t)(morph_bench_r[i] * 100u / 1024u), m); /* ticks x100 an iteration (24 ticks a us) */
+                text_cat(b, m);
+            }
+            if (ann_on()) ann_say(b, 0, ANN_NOW);
+            last = now;
+            return;
+        }
+    }
+    uint32_t d[4];
+    uint32_t ed[4];
+    for (int i = 0; i < 4; i++) d[i] = morph_prof[i] - base[i], base[i] = morph_prof[i];
+    for (int i = 0; i < 4; i++) ed[i] = morph_eprof[i] - ebase[i], ebase[i] = morph_eprof[i];
+    last = now;
+    if (!d[3]) return;
+    static const char *const W[3] = {" SYN ", " ENS ", " FX "};
+    char t[380] = "LOAD CPU ", n[12];
+    int_text((int32_t)plat_cpu_pct(), n);
+    text_cat(t, n);
+    text_cat(t, " V");
+    int_text(snap_g[G_CAP], n);
+    text_cat(t, n);
+    for (int i = 0; i < 3; i++) {
+        text_cat(t, W[i]);
+        int_text((int32_t)(d[i] / d[3] / PLAT_TICKS_PER_US), n);
+        text_cat(t, n);
+    }
+    text_cat(t, " MAX ");
+    int_text((int32_t)(morph_prof[4] / PLAT_TICKS_PER_US), n);
+    text_cat(t, n);
+    text_cat(t, " STEP ");
+    int_text((int32_t)(morph_prof[5] / PLAT_TICKS_PER_US), n);
+    text_cat(t, n);
+    text_cat(t, " SEQMAX ");
+    int_text((int32_t)(morph_prof[6] / PLAT_TICKS_PER_US), n);
+    text_cat(t, n);
+    text_cat(t, " ENSMAX ");
+    int_text((int32_t)(morph_prof[7] / PLAT_TICKS_PER_US), n);
+    text_cat(t, n);
+    {
+        static const char *const MW[4] = {" MSTEP ", " MCTL ", " MASN ", " MRST "};
+        for (int i = 0; i < 4; i++) {
+            text_cat(t, MW[i]);
+            int_text((int32_t)(morph_emax[i] / PLAT_TICKS_PER_US), n);
+            text_cat(t, n);
+            morph_emax[i] = 0;
+        }
+    }
+    {
+        static const char *const WW[5] = {" WPRE ", " WV ", " WPOST ", " WNV ", " WTIM "};
+        for (int i = 0; i < 5; i++) {
+            text_cat(t, WW[i]);
+            int_text((int32_t)(i < 3 ? morph_ewst[i] / PLAT_TICKS_PER_US : morph_ewst[i]), n);
+            text_cat(t, n);
+        }
+    }
+    morph_prof[4] = morph_prof[5] = morph_prof[6] = morph_prof[7] = 0;
+    if (d[3]) {
+        static const char *const EW[3] = {" EPRE ", " EV ", " EPOST "};
+        for (int i = 0; i < 3; i++) {
+            text_cat(t, EW[i]);
+            int_text((int32_t)(ed[i] / d[3] / PLAT_TICKS_PER_US), n);
+            text_cat(t, n);
+        }
+        text_cat(t, " NV10 ");
+        int_text((int32_t)(ed[3] * 10u / (d[3] * APP_BLOCK)), n);
+        text_cat(t, n);
+    }
+    text_cat(t, plat_cpu2_on() ? " C2 ON" : " C2 OFF ");
+    if (!plat_cpu2_on()) {
+        int_text((int32_t)plat_cpu2_gave_up(), n);
+        text_cat(t, n);
+    }
+    {
+        static uint32_t tick0;
+        text_cat(t, " PIC10 "); /* pictures in 10 s */
+        int_text((int32_t)((ui.tick - tick0) * 5u), n);
+        text_cat(t, n);
+        tick0 = ui.tick;
+    }
+    text_cat(t, " US OV ");
+    int_text((int32_t)gov_overloads, n);
+    text_cat(t, n);
+    if (ann_on()) ann_say(t, 0, ANN_NOW);
+#else
+    (void)now;
+#endif
+}
+
 void app_frame(void)
 {
     uint32_t now = plat_ms();
@@ -1153,6 +1375,7 @@ void app_frame(void)
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(now);
+    load_readout(now);
     uint32_t h = bars_hash(now);
     if (h != ui.bar_hash || now - ui.bar_at > 500u) {
         ui.bar_hash = h;
@@ -1160,6 +1383,8 @@ void app_frame(void)
         draw_header(now);
         draw_footer();
     }
+#ifndef PLAT_HOST
+#endif
     draw_world(6u);
     ui.drawn = 1;
 }

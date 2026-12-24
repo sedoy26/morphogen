@@ -1,4 +1,29 @@
 #include "core.h"
+/* the ensemble's render in RAM, out of the way of the instruction cache's misses (it runs on the second core, beside
+ * the main loop's pictures: fm1-base docs/SECOND-CORE.md, .c1_text) */
+#if defined(MORPH_DEVICE) && !defined(PLAT_HOST)
+#define ENS_RAM __attribute__((section(".c1_text")))
+#define ENS_DATA __attribute__((section(".data.ens"))) /* (a table in RAM, not flash: never written, kept there) */
+#define ENS_INL __attribute__((always_inline)) inline /* (a helper both sides call: a copy in each caller) */
+static inline __attribute__((always_inline)) void *ens_far(void *fn) /* (flash code reaches RAM code by a pointer) */
+{
+    void *volatile held = fn;
+    return held;
+}
+#define ENS_FAR(fn) ((__typeof__(&(fn)))ens_far((void *)&(fn)))
+#else
+#define ENS_RAM
+#define ENS_INL
+#define ENS_DATA
+#define ENS_FAR(fn) (&(fn))
+#endif
+uint32_t (*morph_clock)(void);  /* the block's clock (the device's: the governor weighs the parts by it) */
+uint32_t (*morph_eclock)(void); /* the ensemble's inner clock: only while the load readout is open */
+volatile uint32_t morph_cost[2]; /* the last block: the synth voices', the ensemble's time (ticks) */
+static int ens_pending, ens_pframes, pipe_prev, fxprev[7]; /* the pipeline: morph_render */
+static int ens_held, ens_sick;     /* a synth voice held by a key as the ensemble's block began; it found a voice sick */
+static float ens_tension, ens_activity; /* the music's tension and activity as the ensemble's block began (the render
+                                         * takes them where the block renders without the pipeline) */
 #include "tables.h"
 /* the big buffers (the delay lines, the reverb, the scenes) in the FM-1's pool, not its 96 KB of RAM
  * (fm1.toml o2_cflags MORPH_DEVICE; the host simulator and the tests keep them in .bss) */
@@ -113,11 +138,11 @@ static int fx_hi(int i)
     return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i == FX_FSHAPE ? 3 : i < FXP_N && (i <= FX_T3 || i >= FX_KA) ? 100 : 0;
 }
 /* what the visual worlds hear: loudness, note hits, bass hits, the ensemble meeting (decaying 0..1) */
-static float minf(float a, float b)
+ENS_INL static float minf(float a, float b)
 {
     return a < b ? a : b;
 }
-static float maxf(float a, float b)
+ENS_INL static float maxf(float a, float b)
 {
     return a > b ? a : b;
 }
@@ -181,11 +206,11 @@ static int stat_notes[4], stat_pcs[4];
 static int stat_sick; /* blocks whose state went bad and was reset (morph_get 67) */
 static float fxaccL, fxaccR, fxrev, wetL, wetR, prevWetL, prevWetR, dampL, dampR, dampRev, delayTapL, delayTapR, dcL,
     dcR, prevL, prevR;
-static float clampf(float x, float a, float b)
+ENS_INL static float clampf(float x, float a, float b)
 {
     return x < a ? a : x > b ? b : x;
 }
-static float absf(float x)
+ENS_INL static float absf(float x)
 {
     return x < 0 ? -x : x;
 }
@@ -224,7 +249,7 @@ typedef struct {
 } Scene;
 #define NSCENES 16 /* (a power of two: morph_preset_name) */
 static Scene scenes[NSCENES] MORPH_POOL;
-static int bound(int x, int a, int b)
+ENS_INL static int bound(int x, int a, int b)
 {
     return x < a ? a : x > b ? b : x;
 }
@@ -232,7 +257,7 @@ static int ab(int x)
 {
     return x < 0 ? -x : x;
 }
-static float sn(float p)
+ENS_INL static float sn(float p)
 {
     p -= (int)p;
     if (p < 0) p += 1;
@@ -284,7 +309,7 @@ static void reseed(void)
 }
 static const int scales[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
                                  {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
-static int degree(int d)
+ENS_INL static int degree(int d)
 {
     int count = cfg[SCALE] == 5 ? 5 : 7;
     int q = d / count, r = d % count;
@@ -301,7 +326,7 @@ static int motif_hit[4];
 static int vis_sing; /* the note is a phrase's: it steers the zoom as a melody does */
 static int cv_arp;
 /* what the pictures hear of a note: its pitch class and onset, and (a key, or a melody's line) the zoom's steering */
-static void vis_note(int n, int l, float hv, int manual)
+ENS_INL static void vis_note(int n, int l, float hv, int manual)
 {
     vis_notes++;
     vis_pcw[n % 12] += hv;
@@ -374,9 +399,37 @@ float morph_gate_beats(int x)
     x = bound(x, 0, 200);
     return x <= 100 ? (30 + x) / 220.f : further(130 / 220.f, 1.75899f, x);
 }
+/* the block's sequencer pass (morph_render) runs ahead of the voices: a note's voice starts, and a release lands, at
+ * its own sample in the voices' pass, from this queue; the rest of a note (what it tells the harmony, the pictures)
+ * at once */
+typedef struct {
+    int16_t at;
+    int8_t kind, l, manual; /* kind 0 a note, 1 a release */
+    uint8_t n, vel;
+    int dur;
+} VEvent;
+static VEvent vq[64];
+static int vqn, seq_defer, seq_at;
+/* the step as the ensemble hears it: the sequencer's, at its own sample (the block's step changes, queued) */
+static int ens_step, ens_step0, stqn, stq_step[8];
+static int16_t stq_at[8];
+static int voice_start(int n, int l, int vel, int dur, int manual);
 static void note(int n, int l, int vel, int dur, int manual)
 {
     if (l < 0 || l > 3) return;
+    n = bound(n, 0, 127);
+    if (seq_defer && vqn < 64)
+        vq[vqn++] = (VEvent){(int16_t)seq_at, 0, (int8_t)l, (int8_t)manual, (uint8_t)n, (uint8_t)bound(vel, 0, 127), dur};
+    else
+        voice_start(n, l, vel, dur, manual);
+    if (l == 0) bass_before = lastnote[0];
+    vis_note(n, l, vel / 127.f, manual);
+    lastnote[l] = n;
+    stat_notes[l]++;
+    stat_pcs[l] |= 1 << (n % 12);
+}
+static int voice_start(int n, int l, int vel, int dur, int manual) /* the voice the note takes: k */
+{
     int k = 0;
     float best = 100;
     for (int i = 0; i < voice_cap; i++) {
@@ -387,7 +440,6 @@ static void note(int n, int l, int vel, int dur, int manual)
             k = i;
         }
     }
-    n = bound(n, 0, 127);
     v[k] = (Voice){
         .inc = hz[n] / sr,
         .vel = (vel / 127.f) * (.55f + .45f * vel / 127.f),
@@ -397,14 +449,14 @@ static void note(int n, int l, int vel, int dur, int manual)
         .layer = l,
         .gate = dur,
         .manual = manual};
-    if (l == 0) bass_before = lastnote[0];
-    vis_note(n, l, vel / 127.f, manual);
-    lastnote[l] = n;
-    stat_notes[l]++;
-    stat_pcs[l] |= 1 << (n % 12);
+    return k;
 }
 static void release(void)
 {
+    if (seq_defer && vqn < 64) {
+        vq[vqn++] = (VEvent){(int16_t)seq_at, 1, 0, 0, 0, 0, 0};
+        return;
+    }
     for (int i = 0; i < 16; i++)
         if (!v[i].manual) v[i].gate = 0;
 }
@@ -1077,6 +1129,7 @@ void morph_local(int n, int vel)
 }
 void morph_panic(void)
 {
+    pipe_prev = 0; /* (the block behind it not heard: the next starts the pipeline again) */
     convergence_reset();
     for (int i = 0; i < 16; i++) v[i] = (Voice){0};
     fxclear();
@@ -1215,16 +1268,16 @@ void morph_midi(int st, int a, int b)
     } else if (kind == 0xc0)
         morph_scene(a % NSCENES, 0);
 }
-static float soft(float x)
+ENS_INL static float soft(float x)
 {
     return x / (1 + .40f * absf(x));
 }
-static float wrap(float x)
+ENS_INL static float wrap(float x)
 {
     return x - (int)x;
 }
 /* PolyBLEP suppresses discontinuity aliasing on the saw oscillator. */
-static float blep(float p, float dt)
+ENS_INL static float blep(float p, float dt)
 {
     dt = clampf(dt, .000001f, .48f);
     if (p < dt) {
@@ -1237,7 +1290,7 @@ static float blep(float p, float dt)
     }
     return 0;
 }
-static float saw(float p, float dt)
+ENS_INL static float saw(float p, float dt)
 {
     return 2 * p - 1 - blep(p, dt);
 }
@@ -1322,8 +1375,114 @@ static void hall_tick(float in, float space, int freeze)
     hallL = .5f * (hallz[0] - hallz[2] + hallz[4] + hallz[6]);
     hallR = .5f * (hallz[1] + hallz[3] - hallz[5] + hallz[7]);
 }
+/* the load readout (the SETUP page, for the device's first runs): with a clock set, each block's time in its three
+ * parts, summed in ticks: the synth voices, the ensemble (with the keys' voices and the illusions), the effects */
+volatile uint32_t morph_prof[8]; /* [6] the longest sequencer pass, [7] the longest ensemble block */
+volatile uint32_t morph_prof_[1]; /* voices, ensemble, effects, blocks; the longest block, its rest (the steps) */
+/* the second core (app.c sets these when it runs): the ensemble's block handed to it, done here when it cannot */
+int (*morph_par_run)(void (*fn)(uint32_t), uint32_t arg);
+int (*morph_par_wait)(void);
+int (*morph_par_busy)(void);
+int morph_pipe; /* 1: the ensemble a block behind, on the second core (the device: app_init) */
+/* a block in four passes: the sequencer (its notes queued at their samples), the synth voices, the ensemble (on the
+ * second core meanwhile, when there is one: it shares nothing the voices write), then the effects over both. The
+ * ensemble hears what the sequencer did in the block from the block's start (at most 5.8 ms early) */
+static float vbuf[2][5][256], ebuf[2][5][256]; /* the voices' and the ensemble's L, R, delay sends, reverb send: this
+                                                 * block's, and (the pipeline) the last */
+static int vcur, ecur;
+static float (*eb)[256] = ebuf[0]; /* the ensemble's block writes here */
+
+/* the pipeline (a second core, whole blocks): the ensemble's block N renders on the second core from the moment the
+ * sequencer's pass of N is done, beside the synth voices, the effects and then the main loop; the render of N+1 takes
+ * it back first (morph_sync), then mixes the synth voices' N and the ensemble's N into its output: the sound a block
+ * later, the first core free while the ensemble renders. What the ensemble reads of the rest is taken as its block
+ * begins (ens_held, ens_tension, ens_activity), what it writes is its own (ebuf, ens_sick) */
+/* (ens_pending, ens_pframes, pipe_prev: at the top) */
+/* the chip's arithmetic, measured (the load readout's bench, once): ticks of 1024 iterations each */
+uint32_t morph_bench_r[9];
+static volatile float bench_y = .9999f;
+ENS_RAM void morph_bench(void)
+{
+    uint32_t (*const clk)(void) = morph_clock;
+    if (!clk) return;
+    float x = 1.0001f, a = 1.f, b = 2.f, c = 3.f, d = 4.f, y;
+    int n = 1024;
+    uint32_t t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = y; } morph_bench_r[0] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = x + y; } morph_bench_r[1] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = x * y; } morph_bench_r[2] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = y / x; } morph_bench_r[3] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = (float)(int)x + y; } morph_bench_r[4] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; a = a * y; b = b * y; c = c * y; d = d * y; } morph_bench_r[5] = clk() - t;
+    static float st[64];
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; st[i & 63] = st[(i + 7) & 63] * y + x; } morph_bench_r[6] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = x < y ? x + y : x - y; } morph_bench_r[7] = clk() - t;
+    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = msin[i & 255] * y + x; } morph_bench_r[8] = clk() - t;
+    bench_y = a + b + c + d + x + st[3];
+    bench_y = .9999f;
+}
+volatile uint32_t morph_ewst[5]; /* the longest ensemble block: before, voices, after, voice-samples; its timbre */
+ENS_RAM static void ens_block(uint32_t frames)
+{
+    uint32_t (*const clk)(void) = morph_clock;
+    uint32_t t0 = clk ? clk() : 0, e0[4];
+    for (int k = 0; k < 4; k++) e0[k] = morph_eprof[k];
+    int q = 0;
+    ens_step = ens_step0;
+    for (int i = 0; i < (int)frames; i++) {
+        for (; q < stqn && stq_at[q] <= i; q++) ens_step = stq_step[q];
+        float L = 0, R = 0, sl = 0, sr_ = 0, rev = 0;
+        convergence_render(&L, &R, &sl, &sr_, &rev);
+        eb[0][i] = L, eb[1][i] = R, eb[2][i] = sl, eb[3][i] = sr_, eb[4][i] = rev;
+    }
+    ens_step = step;
+    /* (its voices' states sane, decaying ones flushed: see morph_render's own check) */
+    for (int k = 0; k < EN_N; k++) {
+        CVoice *w = &cv[k];
+        float m = absf(w->lo1) + absf(w->bp1) + absf(w->lo2) + absf(w->bp2) + absf(w->lp) + absf(w->t1) + absf(w->t2) +
+                  absf(w->pitch) + absf(w->wander);
+        if (!(m < 1e4f)) {
+            uint32_t keep = w->rng;
+            *w = (CVoice){0};
+            w->rng = keep | 1;
+            cv_key = -1;
+            ens_sick = 1;
+        } else if (absf(w->t1) + absf(w->t2) < 1e-20f)
+            w->t1 = w->t2 = 0;
+    }
+    if (clk) {
+        uint32_t d = clk() - t0;
+        morph_prof[1] += d;
+        morph_cost[1] = d;
+        if (d > morph_prof[7]) {
+            morph_prof[7] = d;
+            for (int k = 0; k < 4; k++) morph_ewst[k] = morph_eprof[k] - e0[k];
+            morph_ewst[4] = (uint32_t)cv_play;
+        }
+    }
+}
+/* the ensemble's pending block back (from the second core, or rendered here if it dropped it): before anything
+ * touches the engine (the render's commands, a panic) */
+void morph_sync(void)
+{
+    if (!ens_pending) return;
+    if (morph_par_busy)
+        while (morph_par_busy()) {
+        }
+    if (morph_par_wait() != 0) ENS_FAR(ens_block)((uint32_t)ens_pframes);
+    ens_pending = 0;
+}
 void morph_render(float *out, int frames)
 {
+    uint32_t (*const clk)(void) = morph_clock;
+    uint32_t t0 = clk ? clk() : 0, tb = t0, pv = 0, pf = 0;
+    if (frames > 256) frames = 256;
+    morph_sync();
+    const int pipe = morph_pipe && morph_par_run && frames == 256;
+    int esick = 0;
+    if (pipe) esick = ens_sick, ens_sick = 0;
+    if (!pipe) pipe_prev = 0;
+    float (*const vb)[256] = vbuf[vcur];
     float attack[4], rel[4], lfos[4] = {0}, slows[4] = {0};
     const float inv_sr = 1.f / sr, rate_k = 44100.f / sr;
     const int rat_period = sr * 15 / cfg[BPM] / ((fxmask & 1) ? 4 : 2);
@@ -1332,8 +1491,13 @@ void morph_render(float *out, int frames)
         attack[l] = 1.f / (1 + sr * morph_attack_s(p[ATTACK]));
         rel[l] = 1.f / (1 + sr * morph_release_s(p[RELEASE]));
     }
-    float loud = 0;
+    /* 1. the sequencer, sample by sample: its voices' starts and releases queued */
+    const int ph0 = phase;
+    seq_defer = 1;
+    vqn = stqn = 0;
+    ens_step0 = step;
     for (int i = 0; i < frames; i++) {
+        seq_at = i;
         if (clockage < sr) clockage++; /* (in every mode: PLAY asks whether a clock is running) */
         if (cfg[EXT] && clockage == sr / 2 && clockseen) {
             cfg[RUN] = 0;
@@ -1343,6 +1507,7 @@ void morph_render(float *out, int frames)
         if (cfg[RUN] && !cfg[EXT]) {
             if (countdown <= 0) {
                 advance();
+                if (stqn < 8) stq_at[stqn] = (int16_t)i, stq_step[stqn++] = step;
                 countdown += sr * 15.f / cfg[BPM] * (1 + (step % 2 ? -.003f : .003f) * cfg[SWING]);
             }
             countdown -= 1;
@@ -1354,21 +1519,62 @@ void morph_render(float *out, int frames)
             if (lp[l][GEN] != 9 && lastnote[l] > 0 && (cfg[MASK] & (1 << l)) && !(fxmask & (1 << 10)))
                 note(lastnote[l], l, 65, sr / 20, 0);
         }
+    }
+    seq_defer = 0;
+    if (clk) {
+        uint32_t d = clk() - tb;
+        if (d > morph_prof[6]) morph_prof[6] = d;
+    }
+    /* 2. the ensemble to the second core: what it reads of the rest, as its block begins */
+    {
+        int held = 0;
+        for (int k = 0; k < 16; k++) held |= v[k].manual && v[k].gate;
+        for (int k = 0; k < vqn; k++) held |= vq[k].kind == 0 && vq[k].manual;
+        ens_held = held;
+    }
+    ens_tension = vis_tension, ens_activity = vis_activity;
+    eb = ebuf[pipe ? ecur : 0];
+    int par = morph_par_run && morph_par_run(ens_block, (uint32_t)frames);
+    if (pipe) {
+        ens_pending = par;
+        if (!par) ENS_FAR(ens_block)((uint32_t)frames);
+        ens_pframes = frames;
+    }
+    /* 3. the synth voices: only those sounding, and those the queue starts */
+    if (clk) t0 = clk();
+    int act[16], na = 0, q = 0;
+    for (int k = 0; k < 16; k++) {
+        if (v[k].gate == 0 && v[k].env < .00005f) v[k].env = 0; /* (no denormal tail) */
+        else act[na++] = k;
+    }
+    for (int i = 0; i < frames; i++) {
+        const int ph = (ph0 + i + 1) & 0x3fffffff;
+        for (; q < vqn && vq[q].at <= i; q++) {
+            if (vq[q].kind == 1) {
+                for (int k = 0; k < 16; k++)
+                    if (!v[k].manual) v[k].gate = 0;
+                continue;
+            }
+            int k = voice_start(vq[q].n, vq[q].l, vq[q].vel, vq[q].dur, vq[q].manual), in = 0;
+            for (int a = 0; a < na; a++) in |= act[a] == k;
+            if (!in) act[na++] = k;
+        }
         float L = 0, R = 0, sendL = 0, sendR = 0, rev = 0;
         if (i % 16 == 0)
             for (int l = 0; l < 4; l++) {
                 int *p = lp[l];
-                slows[l] = sn((float)(phase % (sr * 64)) * inv_sr * .078125f + l * .217f);
-                float x = sn((float)(phase % (sr * 64)) / sr * morph_lfo_hz(p[LFO_RATE]));
+                slows[l] = sn((float)(ph % (sr * 64)) * inv_sr * .078125f + l * .217f);
+                float x = sn((float)(ph % (sr * 64)) / sr * morph_lfo_hz(p[LFO_RATE]));
                 if (p[LFO_SHAPE] == 1)
                     x = x > 0 ? 1 : -1;
                 else if (p[LFO_SHAPE] == 2)
                     x = x < 0 ? -1 - 2 * x : 1 - 2 * x;
                 else if (p[LFO_SHAPE] == 3)
-                    x = sn((float)((phase / (sr / 8)) % 37) * .618f);
+                    x = sn((float)((ph / (sr / 8)) % 37) * .618f);
                 lfos[l] = x * p[LFO_DEPTH] * .01f;
             }
-        for (int k = 0; k < 16; k++) {
+        for (int a = 0; a < na; a++) {
+            int k = act[a];
             Voice *w = &v[k];
             if (w->gate > 0) w->gate--;
             if (w->gate == 0 && w->env < .00005f) {
@@ -1452,7 +1658,7 @@ void morph_render(float *out, int frames)
                 break;
             }
             default: {
-                uint32_t h = (uint32_t)phase * 1664525u + (uint32_t)k * 1013904223u;
+                uint32_t h = (uint32_t)ph * 1664525u + (uint32_t)k * 1013904223u;
                 h ^= h >> 13;
                 float noise = (float)(h & 65535) / 32768.f - 1;
                 w->noise += (noise - w->noise) * (.015f + idx * .065f);
@@ -1464,7 +1670,7 @@ void morph_render(float *out, int frames)
             if (!w->manual && (m == 1 || m == 2 || m == 4 || m == 5)) z *= .38f + .62f * tr;
             z *= w->env * p[LEVEL] * .01f * (m == 0 ? .33f : m == 1 || m == 6 ? .13f : m == 3 ? .115f : .20f);
             if (p[LFO_TARGET] == 2) z *= 1 - .4f * lfo;
-            if (fxmask & (1 << 7)) z *= (phase / (sr / 16)) % 2 ? .18f : 1;
+            if (fxmask & (1 << 7)) z *= (ph / (sr / 16)) % 2 ? .18f : 1;
             float pan = clampf(w->pan + (p[LFO_TARGET] == 3 ? .3f * lfo : 0) + (m == 3 ? slow * .13f : 0), -.9f, .9f);
             float zl = z * (1 - pan), zr = z * (1 + pan);
             L += zl;
@@ -1473,11 +1679,32 @@ void morph_render(float *out, int frames)
             sendR += zr * p[DELAY] * .01f;
             rev += z * p[REVERB] * .01f;
         }
-        convergence_render(&L, &R, &sendL, &sendR, &rev);
+        vb[0][i] = L, vb[1][i] = R, vb[2][i] = sendL, vb[3][i] = sendR, vb[4][i] = rev;
+    }
+    for (; q < vqn; q++) /* (none left: each lands within the block) */
+        if (vq[q].kind == 0) voice_start(vq[q].n, vq[q].l, vq[q].vel, vq[q].dur, vq[q].manual);
+    if (clk) pv = clk() - t0;
+    /* the ensemble back from the second core (or here, if it did not take it) */
+    if (!pipe && (!par || morph_par_wait() != 0)) ENS_FAR(ens_block)((uint32_t)frames);
+    if (!pipe) esick = ens_sick, ens_sick = 0;
+    /* 4. the effects over both: this block's, or (the pipeline) the last block's synth voices and ensemble */
+    /* what the effects play by: this block's, or (the pipeline) the last block's settings, as they were then */
+    int fxnow[7] = {cfg[SPACE], fxp[DLY_FDBK], fxmask, cfg[BPM], fxp[DLY_TIME], cfg[VOL], fxp[HALL_MIX]};
+    const int *const fxs = pipe && pipe_prev ? fxprev : fxnow;
+    const float(*const fv)[256] = pipe ? (const float(*)[256])vbuf[vcur ^ 1] : (const float(*)[256])vb;
+    const float(*const fe)[256] = pipe ? (const float(*)[256])ebuf[ecur ^ 1] : (const float(*)[256])ebuf[0];
+    /* (the pipeline's first block: nothing behind it yet, silence, the effects' own time not moved on) */
+    const int fxn = pipe && !pipe_prev ? 0 : frames;
+    for (int i = fxn; i < frames; i++) out[2 * i] = out[2 * i + 1] = 0;
+    if (clk) t0 = clk();
+    float loud = 0;
+    for (int i = 0; i < fxn; i++) {
+        float L = fv[0][i] + fe[0][i], R = fv[1][i] + fe[1][i], sendL = fv[2][i] + fe[2][i], sendR = fv[3][i] + fe[3][i],
+              rev = fv[4][i] + fe[4][i];
         /* Clock-synced stereo delay with independent 3/16 and 1/4 taps, cross feedback,
          * low-pass damping and two Schroeder-style allpass stages. */
-        float space = cfg[SPACE] * .01f, feedback = fxp[DLY_FDBK] * .0088f;
-        if (fxmask & (1 << 9)) {
+        float space = fxs[0] * .01f, feedback = fxs[1] * .0088f;
+        if (fxs[2] & (1 << 9)) {
             space = .95f;
             feedback = .76f;
         }
@@ -1486,9 +1713,9 @@ void morph_render(float *out, int frames)
         fxrev += rev;
         if (++fxphase == 4) {
             fxphase = 0;
-            float quarter = sr * 15.f / cfg[BPM];
+            float quarter = sr * 15.f / fxs[3];
             static const float div[5] = {.5f, .75f, 1.f, 1.5f, 2.f};
-            float dt = div[bound(fxp[DLY_TIME], 0, 4)];
+            float dt = div[bound(fxs[4], 0, 4)];
             float targetL = clampf(quarter * .75f * dt, 40, 8190), targetR = clampf(quarter * dt, 40, 8190);
             if (delayTapL < 1) {
                 delayTapL = targetL;
@@ -1511,13 +1738,13 @@ void morph_render(float *out, int frames)
         hallacc += rev + (dampL + dampR) * .06f;
         if (++hallphase == 2) {
             hallphase = 0;
-            hall_tick(hallacc * .5f, space, (fxmask & (1 << 9)) != 0);
+            hall_tick(hallacc * .5f, space, (fxs[2] & (1 << 9)) != 0);
             hallacc = 0;
         }
         float blend = fxphase * .25f;
         duck += (1 - duck) * .0004f;
-        volume += (cfg[VOL] * .01f - volume) * .003f;
-        float hb = hallphase * .5f, hallmix = fxp[HALL_MIX] * .0125f * (.45f + .55f * space);
+        volume += (fxs[5] * .01f - volume) * .003f;
+        float hb = hallphase * .5f, hallmix = fxs[6] * .0125f * (.45f + .55f * space);
         L = (L * duck + (prevWetL + (wetL - prevWetL) * blend) * space + (hallPL + (hallL - hallPL) * hb) * hallmix) *
             volume;
         R = (R * duck + (prevWetR + (wetR - prevWetR) * blend) * space + (hallPR + (hallR - hallPR) * hb) * hallmix) *
@@ -1531,6 +1758,13 @@ void morph_render(float *out, int frames)
         out[2 * i] = clampf(soft(hl * 2.15f), -.98f, .98f);
         out[2 * i + 1] = clampf(soft(hr * 2.15f), -.98f, .98f);
         loud += absf(out[2 * i]) + absf(out[2 * i + 1]);
+    }
+    if (clk) {
+        pf = clk() - t0;
+        morph_prof[0] += pv, morph_prof[2] += pf, morph_prof[3]++;
+        morph_cost[0] = pv;
+        uint32_t all = clk() - tb;
+        if (all > morph_prof[4]) morph_prof[4] = all, morph_prof[5] = all - pv - pf;
     }
     /* what the visual worlds hear */
     float lev = clampf(loud / (frames + 1) * 4.f, 0, 1);
@@ -1646,23 +1880,17 @@ void morph_render(float *out, int frames)
         }
         if (w->env == 0) w->filter = w->filter2 = w->filter3 = w->noise = w->fb = 0;
     }
-    for (int k = 0; k < EN_N; k++) {
-        CVoice *w = &cv[k];
-        float m = absf(w->lo1) + absf(w->bp1) + absf(w->lo2) + absf(w->bp2) + absf(w->lp) + absf(w->t1) + absf(w->t2) +
-                  absf(w->pitch) + absf(w->wander);
-        if (!(m < 1e4f)) {
-            uint32_t keep = w->rng;
-            *w = (CVoice){0};
-            w->rng = keep | 1;
-            cv_key = -1;
-            sick = 1;
-        } else if (absf(w->t1) + absf(w->t2) < 1e-20f)
-            w->t1 = w->t2 = 0;
-    }
+    if (esick) sick = 1; /* (the ensemble's block heard here) */
     if (sick) {
         fxclear();
         stat_sick++;
         for (int i = 0; i < frames * 2; i++) out[i] = 0;
+    }
+    if (pipe) { /* (the ensemble's block renders on: the render of the next takes it back, morph_sync) */
+        fxprev[0] = cfg[SPACE], fxprev[1] = fxp[DLY_FDBK], fxprev[2] = fxmask, fxprev[3] = cfg[BPM];
+        fxprev[4] = fxp[DLY_TIME], fxprev[5] = cfg[VOL], fxprev[6] = fxp[HALL_MIX];
+        vcur ^= 1, ecur ^= 1;
+        pipe_prev = 1;
     }
 }
 float *morph_audio(void)

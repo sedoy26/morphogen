@@ -90,12 +90,12 @@ static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0)
 /* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
  * keys on their own voices, the rest bit for bit the same without them) */
 /* (4 and 8 since their COSMIC form) */
-static const uint32_t GOLDEN_NOPULSE[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0x60888b5eu,
-                                            0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xfb46ca7du};
+/* (since the block in passes, the ensemble on the second core: it hears the steps at their samples, the rest of what
+ * the sequencer did in the block from its start) */
+static const uint32_t GOLDEN_NOPULSE[8] = {0x12d4199fu, 0xac3e9f87u, 0x130e7d6bu, 0x2d3cfdb5u, 0x04a11d55u, 0x1e6597eeu, 0xf1365376u, 0xd9dcecbcu};
 /* (and with the pulse, each scene's own) */
 /* (since the motif phrases and the stars) */
-static const uint32_t GOLDEN[8] = {0xb8ffbe75u, 0x440cb729u, 0xe541d703u, 0x4674f1a5u,
-                                    0x2ff4195cu, 0x7faa7f5bu, 0xffa29027u, 0x3a86cd23u};
+static const uint32_t GOLDEN[8] = {0xeaeedc1fu, 0x0b0e065cu, 0xc69294c3u, 0xb9c02dd2u, 0xf8c98365u, 0x7faa7f5bu, 0xfc523e1eu, 0x70f06fd3u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */

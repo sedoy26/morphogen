@@ -67,8 +67,8 @@ static CVoice cv[EN_N + KEY_N];
 #define KSTR_N 512
 static int16_t cv_line[EN_N][2][STR_N];
 static int16_t cv_kline[KEY_N][2][KSTR_N];
-static int16_t *cv_ln(int j, int k) { return j < EN_N ? cv_line[j][k] : cv_kline[j - EN_N][k]; }
-static int cv_lnn(int j) { return j < EN_N ? STR_N : KSTR_N; }
+ENS_INL static int16_t *cv_ln(int j, int k) { return j < EN_N ? cv_line[j][k] : cv_kline[j - EN_N][k]; }
+ENS_INL static int cv_lnn(int j) { return j < EN_N ? STR_N : KSTR_N; }
 static int cv_key_timbre = -1; /* the timbre the key voices last played (the tests' look inside) */
 static int cv_arp;             /* ARP: held keys feed the pulse (they do not pull the voices together) */
 static int arp_note[8], arp_n; /* ... the keys held under ARP, in the order pressed */
@@ -78,7 +78,7 @@ static uint32_t cv_korder;
 static int cv_keys_on; /* a key voice may sound (set as one wakes; cleared at control rate when all are quiet) */
 /* the last notes heard in the fabric (keys, the pulse's strikes), newest first: what the phrases answer */
 static int heard[4], heard_n;
-static void heard_push(int n)
+ENS_INL static void heard_push(int n)
 {
     for (int i = 3; i > 0; i--) heard[i] = heard[i - 1];
     heard[0] = n;
@@ -94,7 +94,7 @@ static struct {
     float bend[EN_N], bendv[EN_N]; /* a stray: the scale step it bends to, gliding there and back */
     float bdec[EN_N];              /* ... its fall back, a control tick */
 } pul;
-static float pul_force = -9; /* (the tests: the tension forced, -1 .. 1; else the music's own, vis_tension) */
+static float pul_force = -9; /* (the tests: the tension forced, -1 .. 1; else the music's own, vis_tension as its block began: ens_tension) */
 /* the phrases: now and then one voice sings a few notes out of the drift, answering the last heard, and sinks back */
 static struct {
     int voice, last;        /* the voice singing (-1: none), the one last sung (gliding back) */
@@ -204,12 +204,12 @@ static void convergence_reset(void)
     cv_timbre_reset();
     illusion_reset();
 }
-static float cv_smooth(float x)
+ENS_RAM static float cv_smooth(float x)
 {
     x = clampf(x, 0, 1);
     return x * x * (3 - 2 * x);
 }
-static uint32_t cv_bits(CVoice *w)
+ENS_RAM static uint32_t cv_bits(CVoice *w)
 {
     uint32_t x = w->rng;
     x ^= x << 13;
@@ -217,11 +217,11 @@ static uint32_t cv_bits(CVoice *w)
     x ^= x << 5;
     return w->rng = x ? x : 1;
 }
-static float cv_random(CVoice *w) /* -1 .. 1 */
+ENS_RAM static float cv_random(CVoice *w) /* -1 .. 1 */
 {
     return (float)(cv_bits(w) & 65535) / 32768.f - 1.f;
 }
-static float cv_frequency(float n)
+ENS_INL static float cv_frequency(float n)
 {
     n = clampf(n, 0, 126.99f);
     int k = (int)n;
@@ -229,12 +229,12 @@ static float cv_frequency(float n)
     return hz[k] * (1 + x * (.057762265f + x * (.00166824f + x * .00003212f)));
 }
 /* the pitch of an absolute scale degree (0: the key's root, two octaves under middle C's octave) */
-static float cv_degpitch(int d)
+ENS_RAM static float cv_degpitch(int d)
 {
     return 36 + cfg[ROOT] + degree(d);
 }
 /* just intonation: cents off equal temperament for each interval above the chord's root, in semitones */
-static float cv_just(int d)
+ENS_RAM static float cv_just(int d)
 {
     static const float ji[12] = {0,      .1173f, .0391f, .1564f,  -.1369f, -.0196f,
                                  -.0978f, .0196f, .1369f, -.1564f, -.0391f, -.1173f};
@@ -243,7 +243,7 @@ static float cv_just(int d)
 }
 /* voice leading: each voice takes the chord tone near where it is and near its own register, the chord's tones
  * shared out so that each sounds before any doubles */
-static void cv_assign(int voices, int span, int low)
+ENS_RAM static void cv_assign(int voices, int span, int low)
 {
     static const int tones[6] = {0, 2, 4, 6, 8, 10}; /* triad, 7th, 9th, 11th */
     int ntones = 4 + (cfg[COLOR] > 40) + (cfg[COLOR] > 75);
@@ -280,7 +280,7 @@ static void cv_assign(int voices, int span, int low)
     cv_assigned = 1;
 }
 /* a voice's next wander: an excursion to another scale tone, or a microtonal offset on the tuning's grid */
-static void cv_wander(CVoice *w, const int *p, float depth)
+ENS_RAM static void cv_wander(CVoice *w, const int *p, float depth)
 {
     float r = cv_random(w) * .5f + .5f;
     if (r * 100 < p[PROB]) {
@@ -335,17 +335,17 @@ static void illusion_reset(void)
     for (uint32_t i = 0; i < sizeof il; i++) b[i] = 0;
     il.rng = 0x2545f491u;
 }
-static int illusion_active(void)
+ENS_RAM static int illusion_active(void)
 {
     return il.haas + il.tart + il.deut + il.dop + il.cont + il.hd + il.gm > 0 || fxp[FX_HAAS] || fxp[FX_TARTINI] ||
            fxp[FX_DEUTSCH] || fxp[FX_DOPPLER] || fxp[FX_CONT];
 }
-static float il_ease(float x, float target) /* a control's glide (control rate, ~25 ms), landing on exactly 0 */
+ENS_RAM static float il_ease(float x, float target) /* a control's glide (control rate, ~25 ms), landing on exactly 0 */
 {
     x += (target - x) * .03f;
     return target == 0 && x < .0005f ? 0 : x;
 }
-static uint32_t il_bits(void)
+ENS_RAM static uint32_t il_bits(void)
 {
     uint32_t x = il.rng;
     x ^= x << 13;
@@ -354,7 +354,7 @@ static uint32_t il_bits(void)
     return il.rng = x ? x : 1;
 }
 /* control rate: the controls glide, TARTINI's tones follow the voices, CONTINUITY's gaps are scheduled */
-static void illusion_tick(int voices, float scatter)
+ENS_RAM static void illusion_tick(int voices, float scatter)
 {
     il.haas = il_ease(il.haas, fxp[FX_HAAS] * .01f);
     il.tart = il_ease(il.tart, fxp[FX_TARTINI] * .01f);
@@ -408,10 +408,10 @@ static void illusion_tick(int voices, float scatter)
     }
 }
 /* a voice's own illusions, at control rate: its ear (DEUTSCH), its flight (DOPPLER) */
-static void illusion_voice(CVoice *w, int j, float scatter, float depth)
+ENS_RAM static void illusion_voice(CVoice *w, int j, float scatter, float depth)
 {
     if (il.deut > 0) {
-        int rank = (int)w->side, beat = step / 4;
+        int rank = (int)w->side, beat = ens_step / 4;
         w->ear += ((((rank + beat) & 1) ? .95f : -.95f) - w->ear) * .15f; /* the swap over ~6 ms */
     }
     if (il.dop > 0) {
@@ -431,7 +431,7 @@ static void illusion_voice(CVoice *w, int j, float scatter, float depth)
     }
 }
 /* this sample's voices through the bus: the lagging ears delayed, the combination tones, the gaps */
-static void illusion_bus(float *L, float *R)
+ENS_RAM static void illusion_bus(float *L, float *R)
 {
     il.line[0][il.hw] = il.xL;
     il.line[1][il.hw] = il.xR;
@@ -482,12 +482,12 @@ static void illusion_bus(float *L, float *R)
 
 /* a new timbre's state, cleared (its old contents would be another timbre's) */
 static void cv_voice_clear(CVoice *w, int j);
-static void cv_timbre_reset(void)
+ENS_INL static void cv_timbre_reset(void)
 {
     for (int j = 0; j < EN_N + KEY_N; j++) cv_voice_clear(&cv[j], j);
     cv_tables();
 }
-static void cv_voice_clear(CVoice *w, int j)
+ENS_INL static void cv_voice_clear(CVoice *w, int j)
 {
     {
         for (int k = 0; k < 5; k++) w->gr[k].wp = 1;
@@ -520,7 +520,7 @@ static void cv_voice_clear(CVoice *w, int j)
         w->dop = 1;
     }
 }
-static void cv_tables(void)
+ENS_INL static void cv_tables(void)
 {
     if (!cv_tab_built) { /* TABLE: harmonic recipes, each shape scaled to a peak of 1 */
         static const float H[8][16] = {
@@ -548,7 +548,7 @@ static void cv_tables(void)
         cv_tab_built = 1;
     }
 }
-static float cv_table(int t, float ph) /* a shape read between its samples */
+ENS_RAM static float cv_table(int t, float ph) /* a shape read between its samples */
 {
     float x = ph * 256;
     int i = (int)x;
@@ -556,7 +556,7 @@ static float cv_table(int t, float ph) /* a shape read between its samples */
 }
 /* XENAKIS (GENDY): a new cycle: each breakpoint's level and length take a random step, bounded by mirrors; the
  * lengths shared out so that the cycle keeps the voice's pitch; walk: the step (SPREAD, more apart) */
-static void cv_gendy(CVoice *w, float walk, int n)
+ENS_RAM static void cv_gendy(CVoice *w, float walk, int n)
 {
     w->xn = n;
     float total = 0;
@@ -578,14 +578,14 @@ static void cv_gendy(CVoice *w, float walk, int n)
     w->xe[n - 1] = 1;
     w->xk = 0;
 }
-static float cv_psin(float ph) /* sin(2 pi ph) as a parabola (ph >= 0; about 3 % harmonics): cheap and branchless */
+ENS_RAM static float cv_psin(float ph) /* sin(2 pi ph) as a parabola (ph >= 0; about 3 % harmonics): cheap and branchless */
 {
     float u = ph - (float)(int)ph - .5f;
     return 16 * u * (absf(u) - .5f);
 }
-static int ens_p(const int *p, int i) { return p[i] > 100 ? 100 : p[i]; } /* (the grid's further 100 .. 200 not ours) */
-static float ens_breathe(int l) { return .5f + (ens_p(lp[l], ATTACK) + ens_p(lp[l], RELEASE)) * .01f; }
-static float cv_exp2(float x) /* 2^x, x within -30 .. 30 (no libm): the octave exact, the rest a cubic */
+ENS_RAM static int ens_p(const int *p, int i) { return p[i] > 100 ? 100 : p[i]; } /* (the grid's further 100 .. 200 not ours) */
+ENS_RAM static float ens_breathe(int l) { return .5f + (ens_p(lp[l], ATTACK) + ens_p(lp[l], RELEASE)) * .01f; }
+ENS_INL static float cv_exp2(float x) /* 2^x, x within -30 .. 30 (no libm): the octave exact, the rest a cubic */
 {
     int k = (int)x - (x < 0);
     float f = x - k, y = 1 + f * (.6960656f + f * (.2244033f + f * .0790209f));
@@ -596,13 +596,13 @@ static float cv_exp2(float x) /* 2^x, x within -30 .. 30 (no libm): the octave e
     u.u += (uint32_t)k << 23;
     return u.f;
 }
-static float cv_noise1(CVoice *w)
+ENS_RAM static float cv_noise1(CVoice *w)
 {
     return (float)(cv_bits(w) & 65535) / 32768.f - 1;
 }
 /* STRING, at control rate: string k's delay for a pitch of inc (lower than the line holds: an octave up), its loss
  * a period to ring t60 seconds, the loop filter's pole b (BRIGHT) */
-static void cv_string_tune(CVoice *w, int k, float inc, float b, float t60)
+ENS_RAM static void cv_string_tune(CVoice *w, int k, float inc, float b, float t60)
 {
     float n = minf(1 / maxf(inc, 1e-5f) / w->fold, cv_lnn((int)(w - cv)) - 4);
     w->sd[k] = n - b;
@@ -610,7 +610,7 @@ static void cv_string_tune(CVoice *w, int k, float inc, float b, float t60)
     w->sb = b;
 }
 /* one Karplus-Strong string: the delay line read between samples, the loop filter, the loss, e exciting it */
-static float cv_string(CVoice *w, int k, float e)
+ENS_RAM static float cv_string(CVoice *w, int k, float e)
 {
     float d = w->sd[k], b = w->sb;
     int di = (int)d;
@@ -627,7 +627,7 @@ static float cv_string(CVoice *w, int k, float e)
 }
 /* GRAIN: the voice's own waveform in short windowed grains, in phase while the voices are together (a tone), apart
  * a cloud of them, each a little off the pitch (SPREAD) and an octave up now and then. DENSITY: how many. */
-static float cv_grain(CVoice *w, float inc, float i1, float scatter, float bright, int slots)
+ENS_RAM static float cv_grain(CVoice *w, float inc, float i1, float scatter, float bright, int slots)
 {
     float dens = fxp[FX_T1] * .01f, spread = fxp[FX_T3] * .01f;
     if (--w->gnext <= 0) {
@@ -667,7 +667,7 @@ static int keys_fabric(void)
 }
 /* a key's pitch: the note, in just intonation against the chord's root when the scene's tuning is JUST or HARMONIC
  * (the ensemble's voices sit there as they meet), equal otherwise */
-static float key_pitch(int n)
+ENS_INL static float key_pitch(int n)
 {
     int l = cv_layer >= 0 ? cv_layer : 3, r = lp[l][RANGE];
     static const float ji[12] = {0,      .1173f, .0391f, .1564f,  -.1369f, -.0196f,
@@ -755,13 +755,13 @@ static void keys_arp(int on)
         for (int i = 0; i < n; i++) keys_on(notes[i], 100);
     }
 }
-static int keys_held(void)
+ENS_RAM static int keys_held(void)
 {
     for (int i = 0; i < KEY_N; i++)
         if (cv[EN_N + i].kgate) return 1;
     return 0;
 }
-static int keys_live(void)
+ENS_RAM static int keys_live(void)
 {
     for (int i = 0; i < KEY_N; i++)
         if (cv[EN_N + i].kgate || cv[EN_N + i].kenv > 0) return 1;
@@ -769,7 +769,7 @@ static int keys_live(void)
 }
 /* ---------------------------------------------------------------------------------------------- the pulse --- */
 /* the figure's notes: the sounding ensemble voices' pitches, low to high, and which voice holds each */
-static int pulse_notes(float *pitches, int *who, int voices)
+ENS_RAM static int pulse_notes(float *pitches, int *who, int voices)
 {
     int n = 0;
     if (cv_arp && arp_n) { /* ARP: the held keys, tuned, low to high (who: none, a key voice is found) */
@@ -800,9 +800,9 @@ static int pulse_notes(float *pitches, int *who, int voices)
 }
 /* a sixteenth: does the pulse strike, and which voice? Tension (settled .. apart) quickens the division (half notes
  * .. sixteenths, with RATE), strikes harder, lets STRAY bend a note a scale step off the chord */
-static void pulse_step(int voices, const int *p, int step)
+ENS_RAM static void pulse_step(int voices, const int *p, int step)
 {
-    float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1), tp = .5f + .5f * ten;
+    float ten = pul_force >= -1 ? pul_force : clampf(ens_tension, -1, 1), tp = .5f + .5f * ten;
     float r = fxp[FX_PRATE] * .01f * .6f + tp * .4f;
     int d = 1 << bound((int)(3.5f - 3 * r), 0, 3); /* (r 0 .. 1: no floor needed) */
     if (step % d) return;
@@ -913,22 +913,22 @@ static void pulse_step(int voices, const int *p, int step)
 #endif
 }
 /* --------------------------------------------------------------------------------------------- phrases --- */
-static uint32_t phr_next(void)
+ENS_RAM static uint32_t phr_next(void)
 {
     phr.rng ^= phr.rng << 13;
     phr.rng ^= phr.rng >> 17;
     phr.rng ^= phr.rng << 5;
     return phr.rng;
 }
-static float phr_pitch(int d) { return (float)(36 + cfg[ROOT] + degree(d)); }
-static uint32_t mot_next(void)
+ENS_RAM static float phr_pitch(int d) { return (float)(36 + cfg[ROOT] + degree(d)); }
+ENS_INL static uint32_t mot_next(void)
 {
     mot.rng ^= mot.rng << 13;
     mot.rng ^= mot.rng >> 17;
     mot.rng ^= mot.rng << 5;
     return mot.rng;
 }
-static int mot_draw(int dir) /* a step: mostly on in its direction, by a step or two, now and then a leap */
+ENS_INL static int mot_draw(int dir) /* a step: mostly on in its direction, by a step or two, now and then a leap */
 {
     uint32_t r = mot_next() % 100u;
     if (r < 28) dir = -dir;
@@ -936,7 +936,7 @@ static int mot_draw(int dir) /* a step: mostly on in its direction, by a step or
     return dir * size;
 }
 static int mot_rise(int n);
-static void mot_make(void)
+ENS_INL static void mot_make(void)
 {
     static const uint8_t RHYTHM[4][7] = {{4, 2, 2, 4, 2, 2, 8}, {2, 2, 4, 2, 2, 4, 8},
                                          {6, 2, 4, 4, 2, 2, 8}, {4, 4, 2, 2, 4, 2, 6}};
@@ -954,13 +954,13 @@ static void mot_make(void)
     mot.seed = cfg[SEED];
     mot.epoch = step / 512;
 }
-static int mot_rise(int n) /* the motif's net steps over a phrase of n notes */
+ENS_INL static int mot_rise(int n) /* the motif's net steps over a phrase of n notes */
 {
     int r = 0;
     for (int i = 0; i < n - 1 && i < 6; i++) r += mot.step[i];
     return r;
 }
-static void mot_evolve(void) /* every 32 bars, EVOLVE's chance: a step redrawn */
+ENS_RAM static void mot_evolve(void) /* every 32 bars, EVOLVE's chance: a step redrawn */
 {
     int e = step / 512;
     if (e == mot.epoch) return;
@@ -973,12 +973,12 @@ static void mot_evolve(void) /* every 32 bars, EVOLVE's chance: a step redrawn *
 }
 /* the nearest degree to d on a tone of the chord (root, third, fifth: the scale's steps 0, 2, 4 from it), arrived at
  * from prev the way the melody was going (dir), never on prev itself */
-static int is_chord_tone(int e)
+ENS_RAM static int is_chord_tone(int e)
 {
     int cnt = cfg[SCALE] == 5 ? 5 : 7, m = ((e - cfg[CHORD]) % cnt + cnt) % cnt;
     return m == 0 || m == 2 || m == 4;
 }
-static int chord_tone(int d, int prev, int dir)
+ENS_RAM static int chord_tone(int d, int prev, int dir)
 {
     for (int r = 0; r < 4; r++)
         for (int k = 0; k < 2; k++) {
@@ -991,7 +991,7 @@ static int chord_tone(int d, int prev, int dir)
     return d;
 }
 /* a sixteenth: the star's hold; at a bar whose chord is new, perhaps a star */
-static void star_step(int voices)
+ENS_RAM static void star_step(int voices)
 {
     if (star.voice >= 0) {
         if (--star.wait <= 0) star.voice = -1; /* (it sinks back: the drift's own glide takes it home) */
@@ -1043,7 +1043,7 @@ static int mot_degree(int i, int bar, int strong)
     return d;
 }
 /* a sixteenth: the phrase's next note; at a bar, perhaps a new phrase (OFTEN, more when the music is busy) */
-static void phrase_step(int voices, const int *p)
+ENS_RAM static void phrase_step(int voices, const int *p)
 {
     float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
     if (phr.voice >= 0) {
@@ -1059,7 +1059,7 @@ static void phrase_step(int voices, const int *p)
         return;
     }
     if (step % 16 || fxp[FX_HOFTEN] == 0) return;
-    float act = phr_force >= 0 ? phr_force : clampf(vis_activity, 0, 1);
+    float act = phr_force >= 0 ? phr_force : clampf(ens_activity, 0, 1);
     uint32_t h = (uint32_t)cfg[SEED] * 0x5bd1e995u ^ (uint32_t)step * 0x27d4eb2fu;
     h ^= h >> 15;
     h *= 0x2c1b3c6du;
@@ -1124,7 +1124,7 @@ static void phrase_step(int voices, const int *p)
         hi = maxf(hi, phr.notes[q]);
     }
     /* the rhythm: the motif's, the last note held; settled music (low tension) a little slower */
-    float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1);
+    float ten = pul_force >= -1 ? pul_force : clampf(ens_tension, -1, 1);
     for (int q = 0; q < n; q++) {
         int L = q == n - 1 ? mot.len[6] : mot.len[q];
         phr.lens[q] = (uint8_t)(ten < -.3f && L < 8 ? L + 2 : L);
@@ -1150,8 +1150,13 @@ static void phrase_step(int voices, const int *p)
     phr_logn++;
 #endif
 }
-static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
+volatile uint32_t morph_eprof[5];
+volatile uint32_t morph_emax[4]; /* the longest: a step's work, a control tick, a voice reassignment, a timbre reset */
+#define EMAX(k, t) do { if (eclk) { uint32_t d_ = eclk() - (t); if (d_ > morph_emax[k]) morph_emax[k] = d_; } } while (0) /* the load readout's look inside: before the voices, the voices, after; voice-samples */
+ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
 {
+    uint32_t (*const eclk)(void) = morph_eclock;
+    uint32_t et0 = eclk ? eclk() : 0;
 #ifdef PUL_LOG
     pul_t++;
 #endif
@@ -1191,12 +1196,16 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         if (cv_tfade <= 0) {
             cv_tfade = 0;
             cv_play = timbre;
+            uint32_t er = eclk ? eclk() : 0;
             cv_timbre_reset();
+            EMAX(3, er);
             cv_tick = 0; /* this sample a control tick: the new timbre on its own values from its first sample */
         }
     } else if (cv_tfade < 1)
         cv_tfade = minf(1, cv_tfade + 1.f / (.006f * sr));
     timbre = cv_play;
+    const int step = ens_step; /* (the sequencer's step at this sample: core.c ens_block) */
+    uint32_t es = eclk ? eclk() : 0;
     if (step != cv_step) {
         cv_step = step;
         cv_fraction = 0;
@@ -1208,6 +1217,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         if (room && on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || phr.voice >= 0)) phrase_step(voices, p);
         if (room && on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || star.voice >= 0)) star_step(voices);
         if (!room && phr.voice >= 0) phr.last = phr.voice, phr.voice = -1;
+        EMAX(0, es);
     } else if (cfg[RUN])
         cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
     if (cv_arp && arp_n && !cfg[RUN]) { /* ARP, the transport stopped: the held keys pulse on its own sixteenths */
@@ -1223,6 +1233,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     }
     float scatter = 1 - cv_cohere;
     float bright = clampf((p[INDEX] + cfg[COLOR]) * .005f + .3f * cv_cohere, 0, 1.2f);
+    uint32_t ec = eclk ? eclk() : 0;
     if ((cv_tick++ & 31) == 0) { /* control rate: every 32 samples */
         if (cv_keys_on) {
             int any = 0;
@@ -1239,7 +1250,9 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                   (cfg[COLOR] > 75) * 32 + span * 65536;
         if (key != cv_key) {
             cv_key = key;
+            uint32_t ea = eclk ? eclk() : 0;
             cv_assign(voices, span, low);
+            EMAX(2, ea);
         }
         int bars = cap_end ? cap_bars : bound(p[LENGTH], 1, 32);
         int start = cap_end ? cap_end - cap_bars * 16 : 0;
@@ -1259,11 +1272,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         }
         /* a held key pulls the voices together onto the chord it plays */
         if (!cap_end) {
-            for (int i = 0; i < 16; i++)
-                if (v[i].manual && v[i].gate) {
-                    coherent = maxf(coherent, .95f);
-                    break;
-                }
+            if (ens_held) coherent = maxf(coherent, .95f); /* (core.c: taken as the block began) */
             if (!cv_arp && keys_held()) coherent = maxf(coherent, .95f);
         }
         cv_cohere += (coherent - cv_cohere) * clampf(32.f / (sr * .10f), 0, 1);
@@ -1430,6 +1439,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             float chance = (.0006f + p[MUTATION] * .0001f) * scatter * scatter * 44100.f / sr;
             if (!key && cv_random(w) * .5f + .5f < chance) w->burst = .4f + .6f * absf(cv_random(w));
         }
+        EMAX(1, ec);
     }
     float grit = p[MUTATION] * .01f;
     float width = p[FEEDBACK] * .00055f * (.35f + .65f * scatter);
@@ -1453,6 +1463,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float pmk = 1 / (1 - .95f * pduck); /* (made up: the fabric as loud as without the pulse, the strikes above it) */
     float pg0 = (1 - pduck) * pmk, psl = 0, psr = 0, psv = 0; /* (the unstruck gain; the strikes' sends, summed) */
     const float bright_all = bright;
+    uint32_t et1 = eclk ? eclk() : 0;
+    if (eclk) morph_eprof[0] += et1 - et0;
     for (int j = j0, jend = cv_keys_on ? EN_N + KEY_N : EN_N; j < jend; j++) {
         CVoice *w = &cv[j];
         int key = j >= EN_N;
@@ -1493,13 +1505,15 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             cv_key_timbre = timbre;
         } else {
             float target = j < voices ? 1.f : 0.f;
-            w->env += (target - w->env) / (1 + sr * .12f);
+            /* (a voice the governor shed goes in 10 ms: its time is what was short) */
+            w->env += (target - w->env) / (1 + sr * (j >= cv_cap ? .01f : .12f));
             if (w->env < .00001f) {
                 w->env = 0;
                 w->quiet = j >= voices; /* (shed: the next time it is let in, it starts clean) */
                 continue;
             }
         }
+        if (eclk) morph_eprof[3]++;
         float inc = w->inc, i1 = inc * (1 + width), i2 = inc * (1 - width * .93f);
         w->p = wrap(w->p + inc);
         w->q = wrap(w->q + i1);
@@ -1723,6 +1737,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         *srout += r * p[DELAY] * .01f;
         *rev += z * p[REVERB] * .01f;
     }
+    uint32_t et2 = eclk ? eclk() : 0;
+    if (eclk) morph_eprof[1] += et2 - et1;
     if (psv != 0) {
         *sl += psl * pse;
         *srout += psr * pse;
@@ -1738,4 +1754,5 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         *rev += .5f * (l + r) * p[REVERB] * .01f;
     }
     cv_noise += (clampf(noise_sum, 0, 1) - cv_noise) * .001f;
+    if (eclk) morph_eprof[2] += eclk() - et2;
 }

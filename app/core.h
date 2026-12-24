@@ -13,9 +13,12 @@ void morph_local(int n, int vel);
 void morph_fx(int key, int down);
 void morph_panic(void);
 void morph_render(float *out, int frames);
+void morph_sync(void); /* the second core's pending ensemble block back: before anything touches the engine */
 float *morph_audio(void);
 void morph_block(int frames);
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int step, int effect);
+extern int morph_step; /* 2: every other pixel, compact, no screen effects (then morph_post on the whole row) */
+void morph_post(int y, int st, int effect, uint16_t *row);
 int morph_pattern_get(int l, int i);
 void morph_pattern_set(int l, int i, int d);
 int morph_scene_get(int s, int field);

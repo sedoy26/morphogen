@@ -86,7 +86,7 @@ static float randf(int x, int y)
 }
 static float bayer(int x, int y)
 {
-    static const uint8_t m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    static uint8_t m[16] ENS_DATA = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
     return (m[(y & 3) * 4 + (x & 3)] + .5f) / 16;
 }
 /* Periodic square wave integrated over a pixel footprint (box filter).
@@ -806,7 +806,7 @@ static Ink signal(int x, int y, float t, float e, float c, int step)
  * contour lines, instead of unrelated RGB sine channels. */
 static Ink palette(float v)
 {
-    static const Ink p[7] = {{8, 12, 31},    {33, 26, 92},    {73, 42, 158}, {32, 131, 179},
+    static Ink p[7] ENS_DATA = {{8, 12, 31},    {33, 26, 92},    {73, 42, 158}, {32, 131, 179},
                              {45, 215, 171}, {225, 225, 105}, {254, 113, 68}};
     float x = sat(v) * 5.999f;
     int i = (int)x;
@@ -1792,9 +1792,9 @@ static void cam_measure(int x, int y, Ink a)
 }
 static Ink fract_palette(float u, int julia)
 {
-    static const Ink j[8] = {{8, 9, 24},      {28, 25, 76},    {47, 65, 136}, {37, 151, 167},
+    static Ink j[8] ENS_DATA = {{8, 9, 24},      {28, 25, 76},    {47, 65, 136}, {37, 151, 167},
                              {154, 223, 203}, {253, 224, 153}, {202, 82, 53}, {8, 9, 24}};
-    static const Ink m[8] = {{10, 7, 24},    {57, 20, 77},    {131, 36, 101}, {212, 78, 62},
+    static Ink m[8] ENS_DATA = {{10, 7, 24},    {57, 20, 77},    {131, 36, 101}, {212, 78, 62},
                              {255, 160, 63}, {255, 232, 169}, {42, 107, 125}, {10, 7, 24}};
     float q = fract(u + vis_pal) * 7;
     int k = (int)q;
@@ -1986,7 +1986,7 @@ static float music_chord(void) /* the chord as an angle, 0 .. 1 */
 }
 static Ink fire(float u)
 {
-    static const Ink f[8] = {{6, 4, 10},     {48, 10, 30},   {130, 22, 30},  {214, 70, 22},
+    static Ink f[8] ENS_DATA = {{6, 4, 10},     {48, 10, 30},   {130, 22, 30},  {214, 70, 22},
                              {250, 160, 40}, {255, 236, 160}, {120, 200, 220}, {6, 4, 10}};
     float q = fract(u + vis_pal) * 7;
     int k = (int)q;
@@ -1995,7 +1995,7 @@ static Ink fire(float u)
 }
 static Ink aurora(float u)
 {
-    static const Ink f[8] = {{4, 10, 20},   {10, 60, 80},  {30, 150, 130}, {170, 240, 170},
+    static Ink f[8] ENS_DATA = {{4, 10, 20},   {10, 60, 80},  {30, 150, 130}, {170, 240, 170},
                              {250, 250, 220}, {200, 120, 240}, {60, 30, 120}, {4, 10, 20}};
     float q = fract(u + vis_pal) * 7;
     int k = (int)q;
@@ -2051,7 +2051,7 @@ static Ink newton(int x, int y, float t, float e, float c)
     (void)t;
     float ang = anglef(zy, zx);              /* which root: the three thirds of the circle */
     int root = ang > 1.0472f ? 1 : ang < -1.0472f ? 2 : 0;
-    static const Ink col[3][2] = {{{30, 40, 110}, {120, 210, 255}},
+    static Ink col[3][2] ENS_DATA = {{{30, 40, 110}, {120, 210, 255}},
                                   {{90, 20, 60}, {255, 140, 120}},
                                   {{20, 70, 50}, {190, 255, 170}}};
     float shade = n >= limit ? 0 : .5f + .5f * vc((n + cam.coff) * 1.0471976f); /* bands of 6, flowing inward */
@@ -2082,7 +2082,7 @@ static Ink phoenix(int x, int y, float t, float e, float c)
 /* LYAPUNOV: the logistic map driven by a sequence of A and B taken from the chord; a and b kept under 4 */
 static Ink lyapunov(int x, int y, float t, float e, float c)
 {
-    static const uint8_t SEQ[7] = {0x2a, 0x0f, 0x36, 0x19, 0x0d, 0x33, 0x2d}; /* six-step patterns of A and B */
+    static uint8_t SEQ[7] ENS_DATA = {0x2a, 0x0f, 0x36, 0x19, 0x0d, 0x33, 0x2d}; /* six-step patterns of A and B */
     int bits = SEQ[bound(cfg[CHORD], 0, 6)];
     float a, b;
     cam_map(x, 220 - y, &a, &b);
@@ -2283,6 +2283,21 @@ static void screen_fx(int y, int fx, uint16_t *row) /* fx: the effects' bits, CO
         for (int x = 0; x < 240; x++) sfx.top[x] = row[x];
 }
 
+/* morph_step 2: every other pixel of the row (x 0, 2, .. 238) into row[0 .. 119], and no screen effects: the caller
+ * fills the pixels between and then gives the whole row to morph_post (app.c draw_rows: the heavier worlds at half
+ * the resolution each way) */
+int morph_step = 1;
+void morph_post(int y, int st, int effect, uint16_t *row)
+{
+    /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
+    if ((effect >> 16 & 63 || effect >> 24 & 127) && y >= 20 && y < 200)
+        screen_fx(y, (effect >> 16 & 63) | (effect >> 24 & 127) << 8, row);
+    for (int x = 0; x < 240; x++) {
+        if (effect & (1 << 10)) row[x] = pack(light(unpack(row[x]), .12f));
+        if (effect & (1 << 6)) row[x] ^= 0xffff;
+        if (st >= 0 && y >= 238 && x / 15 == st % 16) row[x] = 0xf9a4;
+    }
+}
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
     y = bound(y, 0, 239);
@@ -2336,7 +2351,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     } else if (world == 9 || world == 20 || world == 12) /* the deep zooms: a row at once (deep.inc) */
         deep_row(y, ti, c, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom, row);
     else
-        for (int x = 0; x < 240; x++) {
+        for (int x = 0, o = 0, dx = morph_step; x < 240; x += dx, o++) {
             Ink a;
             switch (world) {
             case 0: a = tunnel(x + .5f, y + .5f, t, e, c); break;
@@ -2364,7 +2379,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
                     cam_old = 0;
                     cam.iter = cam.niter;
                     a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
-                    row[x] = pack(a);
+                    row[o] = pack(a);
                     continue;
                 }
                 break;
@@ -2387,15 +2402,8 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             }
             if (cam.depth > 0 || cam_home[world].decades > 0) cam_measure(x, y, a);
             a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
-            row[x] = pack(a);
+            row[o] = pack(a);
         }
-    /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
-    if ((effect >> 16 & 63 || effect >> 24 & 127) && y >= 20 && y < 200)
-        screen_fx(y, (effect >> 16 & 63) | (effect >> 24 & 127) << 8, row);
-    for (int x = 0; x < 240; x++) {
-        if (effect & (1 << 10)) row[x] = pack(light(unpack(row[x]), .12f));
-        if (effect & (1 << 6)) row[x] ^= 0xffff;
-        if (st >= 0 && y >= 238 && x / 15 == st % 16) row[x] = 0xf9a4;
-    }
+    if (morph_step == 1) morph_post(y, st, effect, row);
     return row;
 }
