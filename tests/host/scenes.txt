@@ -9,7 +9,7 @@ expect fx17 45
 expect fx18 60
 expect fx19 55
 expect fx20 25
-expect fx21 4
+expect fx21 20
 expect fx22 55
 expect fx23 45
 expect fx24 0
@@ -34,7 +34,7 @@ expect fx17 40
 expect fx18 55
 expect fx19 45
 expect fx20 50
-expect fx21 6
+expect fx21 60
 expect fx22 70
 expect fx23 50
 expect fx24 2
@@ -58,7 +58,7 @@ expect fx17 35
 expect fx18 40
 expect fx19 50
 expect fx20 60
-expect fx21 5
+expect fx21 40
 expect fx22 60
 expect fx23 55
 expect fx24 3
@@ -82,7 +82,7 @@ expect fx17 60
 expect fx18 70
 expect fx19 75
 expect fx20 15
-expect fx21 8
+expect fx21 100
 expect fx22 35
 expect fx23 35
 expect fx24 0
@@ -106,7 +106,7 @@ expect fx17 45
 expect fx18 55
 expect fx19 55
 expect fx20 40
-expect fx21 5
+expect fx21 40
 expect fx22 60
 expect fx23 45
 expect fx24 3
@@ -130,7 +130,7 @@ expect fx17 50
 expect fx18 60
 expect fx19 65
 expect fx20 30
-expect fx21 6
+expect fx21 60
 expect fx22 50
 expect fx23 40
 expect fx24 2
@@ -154,7 +154,7 @@ expect fx17 30
 expect fx18 45
 expect fx19 40
 expect fx20 75
-expect fx21 4
+expect fx21 20
 expect fx22 80
 expect fx23 65
 expect fx24 1
@@ -179,7 +179,7 @@ expect fx17 55
 expect fx18 65
 expect fx19 70
 expect fx20 35
-expect fx21 7
+expect fx21 80
 expect fx22 55
 expect fx23 50
 expect fx24 2

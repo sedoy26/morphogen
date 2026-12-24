@@ -17,7 +17,8 @@ between the chords they pass through harmonies of their own, and meet again on t
 the other three layers generate bass, lines and rhythms over the same harmony, and everything goes into THE HALL, an
 eight-line feedback delay network reverb (up to ~15 s). Every voice has its own tone filter (a state-variable
 low-pass with resonance that BLOOMs open as the voices meet, and tracks their pitch), drive, octave and stereo width.
-Holding a key pulls the voices together onto the chord it plays; letting go lets them drift again.
+Holding a key pulls the voices together onto the chord it plays; letting go lets them drift again. The keys play in
+the ensemble's own timbre and tuning, on four voices of their own (see The sound fabric).
 
 | # | Scene | Key | Harmony | Ensemble | Tuning | Visual world |
 |---|---|---|---|---|---|---|
@@ -33,6 +34,35 @@ Holding a key pulls the voices together onto the chord it plays; letting go lets
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
+
+## The sound fabric
+
+Everything plays from the ensemble, as one fabric. The factory scenes leave the grid layers muted (they are still
+there, in MIXER, for anyone who wants them); instead:
+
+- **The pulse** (SEQ: PULSE, FIGURE): a short figure made of the notes the ensemble holds, struck on its own voices.
+  Tension (voices apart, dissonance: what the pictures follow too) quickens it from half notes to sixteenths, strikes
+  harder and lets notes STRAY a scale step off the chord; settled voices slow it to long notes that sink into the
+  hall. PULSE: RATE, LENGTH (3–8 notes), DENSITY, LEVEL (0: off). FIGURE: SHAPE (UP, DOWN, UPDOWN, WALK), SPAN (how
+  many of the voices), STRAY, ACCENT. It follows the tempo or the MPC's clock and stops with the transport.
+- **Phrases** (SEQ: PHRASES): now and then one voice rises out of the drift and sings 3–7 notes of the scale, starting
+  near the last thing heard and, with ANSWER, moving against its contour; then it sinks back. OFTEN (more when the
+  music is busy), LENGTH, RANGE, ANSWER.
+- **Keys** (ENV: KEYS): the keys and MIDI notes on the scene's channel play in the ensemble's timbre and tuning, with
+  their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
+  keep the focused layer's own voice.
+- **ARP**: on (lit), the held keys become the pulse's notes, shaped by tension (and running, at the tempo, with the
+  transport stopped); they no longer pull the voices together. Let go, the pulse returns to the ensemble.
+  SEL + ARP steps the keyboard's layouts (NOTES, CHORDS, CHROMA), as ARP alone used to.
+- **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL.
+
+Each button pages through its screens: ENV is BREATH (ENVELOPE on a grid layer) then KEYS; SEQ on the ensemble is
+PULSE, FIGURE, PHRASES, CYCLE (on a grid layer its SEQUENCE); FX is EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2,
+SENDS. Each scene has its own pulse, figure, phrase and key settings. When the FM-1 runs short of time, the pulse
+and phrases give way before any key voice.
+
+A session saved before the fabric loads with each scene's factory fabric settings, and a scene saved with every
+layer on now plays the ensemble alone (other layer choices are kept).
 
 ## Timbres and illusions
 
@@ -147,7 +177,10 @@ eight, the illusions at most half a timbre); the FM-1 build with all its checks;
 `tests/host/` with and without sanitizers (play, sync with an MPC's clock, save and reboot, governor and bypass,
 power cut in a save, damaged flash, a session saved by the older MORPHOGEN (version 2: it still loads), four
 forged sessions); the browser emulator under node (all scenes sound and
-draw, clock follow, save and reload).
+draw, clock follow, save and reload; the fabric's pages reached, named and sounding). `tests/fabric_test.c` (ASan,
+and an optimised cost build) checks the fabric: the keys' ADSR, tuning, no clicks, MIDI alike, voice stealing and
+cost; the pulse following the ensemble, shaped by tension, its SHAPE, LENGTH, SPAN, STRAY, DENSITY, keeping time
+(40 and 240 BPM, an outside clock), as loud as without it; ARP; the phrases; the governor's order.
 
 ## First flash checklist
 

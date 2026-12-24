@@ -13,7 +13,7 @@ expect fx17 35
 expect fx18 40
 expect fx19 50
 expect fx20 60
-expect fx21 5
+expect fx21 40
 expect fx22 60
 expect fx23 55
 expect fx24 3
@@ -37,7 +37,7 @@ expect fx17 50
 expect fx18 60
 expect fx19 65
 expect fx20 30
-expect fx21 6
+expect fx21 60
 expect fx22 50
 expect fx23 40
 expect fx24 2

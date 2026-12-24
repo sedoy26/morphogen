@@ -92,8 +92,8 @@ static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0)
 static const uint32_t GOLDEN_NOPULSE[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0xcee8a3afu,
                                             0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xf4ee0395u};
 /* (and with the pulse, each scene's own) */
-static const uint32_t GOLDEN[8] = {0x469ab98eu, 0x1ef90273u, 0x08ebf797u, 0x81b1b354u,
-                                    0x21cdc2ceu, 0xa3bb5911u, 0x1fd25b6au, 0x954874dau};
+static const uint32_t GOLDEN[8] = {0x9d209992u, 0x03d7f5f5u, 0xc2d2285du, 0x460639ecu,
+                                    0x02581dc7u, 0xdf98c1b5u, 0xd14d2874u, 0x04bd46e0u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */

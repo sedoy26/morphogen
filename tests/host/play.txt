@@ -84,6 +84,11 @@ expect page 9
 shot page-converge.png
 tap SEQ
 wait 60
+expect page 20
+tap SEQ
+tap SEQ
+tap SEQ
+wait 60
 expect page 10
 tap HOME
 # focus A: the plain HOME page

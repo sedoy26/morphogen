@@ -717,6 +717,23 @@ static void phrase_test(void)
     render(0, 44100 * 8);
     check("phrases: the same twice", h1 == hash(44100 * 8), 0);
 }
+/* the governor short of time: the pulse and the phrases give way first; the keys are never shed */
+static void governor_test(void)
+{
+    phrase_setup(0, 100, 50, 50, 50, 1, 80);
+    morph_set(61, 2); /* (cv_cap 2: two ensemble voices) */
+    morph_set(60, 4); /* (voice_cap 4) */
+    for (int k = 0; k < 4; k++) morph_local(60 + 3 * k, 100);
+    pul_logn = 0;
+    for (int b = 0; b < 3; b++) render(0, 44100 * 10);
+    int kv = 0;
+    for (int k = 0; k < KEY_N; k++) kv += cv[EN_N + k].kgate && cv[EN_N + k].kenv > .01f;
+    char what[112];
+    snprintf(what, sizeof what, "governor: 2 voices allowed: 4 keys all sound (%d), no pulse (%d), no phrases (%d)", kv,
+             strikes(), phrases());
+    check(what, kv == 4 && strikes() == 0 && phrases() == 0, kv);
+    for (int k = 0; k < 4; k++) morph_local(60 + 3 * k, 0);
+}
 /* ns a sample of the whole engine: 8 ensemble voices in timbre t, and k keys held */
 static double now_ns(void)
 {
@@ -772,6 +789,7 @@ int main(int argc, char **argv)
         pulse_test();
         arp_test();
         phrase_test();
+        governor_test();
     }
     printf(fails ? "fabric: %d FAILED\n" : "fabric: all ok\n", fails);
     return fails != 0;

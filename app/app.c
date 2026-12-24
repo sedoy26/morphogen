@@ -386,7 +386,7 @@ static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9,
                                       {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
 
 enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
-       F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV };
+       F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV, F_FIGURE, F_PNOTES, F_HNOTES };
 typedef struct {
     const char *label;
     uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter */
@@ -397,7 +397,7 @@ typedef struct {
     control_t c[4];
 } page_t;
 enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV,
-       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_N };
+       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_KEYS, P_PULSE, P_FIGURE, P_PHRASES, P_SENDS, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -437,6 +437,17 @@ static const page_t PAGES[P_N] = {
                   {"DEUTSCH", 0, G_FXP + FX_DEUTSCH, 2, F_NUM}, {"DOPPLER", 0, G_FXP + FX_DOPPLER, 2, F_NUM}}},
     {"ILLUSION 2", {{"CONTINUITY", 0, G_FXP + FX_CONT, 2, F_NUM}, {"DENSITY", 0, G_FXP + FX_DENSITY, 2, F_NUM},
                     {"TENSION", 0, G_FXP + FX_TENSION, 2, F_NUM}, {"SPREAD", 0, G_FXP + FX_SPREAD, 2, F_NUM}}},
+    /* the sound fabric: the keys' envelope, the pulse, its figure, the phrases, their sends */
+    {"KEYS", {{"ATTACK", 0, G_FXP + FX_KA, 2, F_NUM}, {"DECAY", 0, G_FXP + FX_KD, 2, F_NUM},
+              {"SUSTAIN", 0, G_FXP + FX_KS, 2, F_NUM}, {"RELEASE", 0, G_FXP + FX_KR, 2, F_NUM}}},
+    {"PULSE", {{"RATE", 0, G_FXP + FX_PRATE, 2, F_NUM}, {"LENGTH", 0, G_FXP + FX_PLEN, 2, F_PNOTES},
+               {"DENSITY", 0, G_FXP + FX_PDENS, 2, F_NUM}, {"LEVEL", 0, G_FXP + FX_PLEVEL, 2, F_NUM}}},
+    {"FIGURE", {{"SHAPE", 0, G_FXP + FX_FSHAPE, 1, F_FIGURE}, {"SPAN", 0, G_FXP + FX_FSPAN, 2, F_NUM},
+                {"STRAY", 0, G_FXP + FX_FSTRAY, 2, F_NUM}, {"ACCENT", 0, G_FXP + FX_FACCENT, 2, F_NUM}}},
+    {"PHRASES", {{"OFTEN", 0, G_FXP + FX_HOFTEN, 2, F_NUM}, {"LENGTH", 0, G_FXP + FX_HLEN, 2, F_HNOTES},
+                 {"RANGE", 0, G_FXP + FX_HRANGE, 2, F_NUM}, {"ANSWER", 0, G_FXP + FX_HANSWER, 2, F_NUM}}},
+    {"SENDS", {{"PULSE ECHO", 0, G_FXP + FX_SPE, 2, F_NUM}, {"PULSE HALL", 0, G_FXP + FX_SPH, 2, F_NUM},
+               {"KEYS ECHO", 0, G_FXP + FX_SKE, 2, F_NUM}, {"KEYS HALL", 0, G_FXP + FX_SKH, 2, F_NUM}}},
 };
 
 static struct {
@@ -472,7 +483,8 @@ static int page_now(void)
         if (ui.page == P_ENV) return P_EENV;
         if (ui.page == P_LFO) return P_ETONE;
         if (ui.page == P_MIX) return P_EMIX;
-    }
+    } else if (ui.page == P_PULSE || ui.page == P_FIGURE || ui.page == P_PHRASES)
+        return P_SEQ; /* (the pulse's pages are the ensemble's: a grid layer shows its SEQUENCE) */
     return ui.page;
 }
 
@@ -527,6 +539,16 @@ static void value_text(const control_t *c, int v, char *b)
         s = D[(unsigned)clamp(v, 0, 4)];
         break;
     }
+    case F_FIGURE: {
+        static const char *const F[4] = {"UP", "DOWN", "UPDOWN", "WALK"};
+        s = F[(unsigned)clamp(v, 0, 3)];
+        break;
+    }
+    case F_PNOTES:
+    case F_HNOTES: /* how many notes the value makes (pulse 3..8, phrases 3..7) */
+        int_text(3 + (clamp(v, 0, 100) * (c->fmt == F_PNOTES ? 5 : 4) + 50) / 100, b);
+        text_cat(b, " NOTES");
+        return;
     case F_CHAN: int_text(v + 1, b); return;
     }
     if (s) {
@@ -561,6 +583,8 @@ static void turn(const control_t *c, int32_t e)
     if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
     if (c->fmt == F_MACH) v = clamp(v, 0, 7);  /* a synth's eight machines (the engine takes 15 for the ensemble) */
     if (c->fmt == F_TIMBRE) v = clamp(v, 0, 15); /* (the name said must be the one that plays: no wrapping round) */
+    if (c->fmt == F_FIGURE) v = clamp(v, 0, 3);
+    if (c->fmt == F_PNOTES || c->fmt == F_HNOTES) v = clamp(v, 0, 100);
     if (c->fmt == F_COHERE && v < -1) v = -1;
     if (c->layer) post(C_LAYER, focus() * 32 + c->id, v);
     else post(C_SET, c->id, v);
@@ -682,20 +706,26 @@ static void button_down(uint32_t b, uint32_t btn)
             ui.page = P_HOME;
             st.dirty = 1;
             app_say("CONVERGENCE", "LOADED");
+        } else if (focus_gen() == GEN_CONVERGE) { /* PULSE, FIGURE, PHRASES, CYCLE */
+            ui.page = ui.page == P_PULSE     ? P_FIGURE
+                      : ui.page == P_FIGURE  ? P_PHRASES
+                      : ui.page == P_PHRASES ? P_SEQ
+                                             : P_PULSE;
         } else {
             ui.page = P_SEQ;
         }
         break;
     case B_GLO: ui.page = sel ? P_SETUP : P_GLO; break;
-    case B_FX: /* FX, HALL, ECHO, ILLUSION, ILLUSION 2 */
+    case B_FX: /* FX, HALL, ECHO, ILLUSION, ILLUSION 2, SENDS */
         ui.page = ui.page == P_FX         ? P_HALL
                   : ui.page == P_HALL     ? P_ECHO
                   : ui.page == P_ECHO     ? P_ILLUSION
                   : ui.page == P_ILLUSION ? P_ILLUSION2
+                  : ui.page == P_ILLUSION2 ? P_SENDS
                                           : P_FX;
         break;
     case B_EDIT: ui.page = P_EDIT; break;
-    case B_ENV: ui.page = P_ENV; break;
+    case B_ENV: ui.page = ui.page == P_ENV ? P_KEYS : P_ENV; break; /* BREATH (or ENVELOPE), KEYS */
     case B_LFO: ui.page = P_LFO; break;
     case B_PLAY:
         if (sel) {
@@ -784,7 +814,8 @@ static uint32_t lit_last; /* (the scenarios: what lights() lit last) */
 static void lights(void)
 {
     static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO,  B_GLO,  B_FX,  B_EDIT, B_ENV, B_LFO, B_SEL,
-                                          B_HOME, B_SEQ, B_EDIT, B_ENV, B_LFO, B_SEL, B_FX,  B_FX};
+                                          B_HOME, B_SEQ, B_EDIT, B_ENV, B_LFO, B_SEL, B_FX,  B_FX,
+                                          B_FX,   B_FX,  B_ENV,  B_SEQ, B_SEQ, B_SEQ, B_FX};
     static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
     uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;

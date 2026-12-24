@@ -1,0 +1,123 @@
+# The fabric's pages: ENV, SEQ and FX page through their screens, each knob the right value (scene 1's own).
+wait 600
+expect scene 0
+expect focus 3
+# ENV: BREATH, KEYS (the keys' ADSR), BREATH
+tap ENV
+wait 60
+expect page 12
+tap ENV
+wait 60
+expect page 19
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx16 14
+expect fx17 47
+expect fx18 62
+expect fx19 57
+tap ENV
+wait 60
+expect page 12
+# SEQ: PULSE, FIGURE, PHRASES, CYCLE, PULSE
+tap SEQ
+wait 60
+expect page 20
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx20 27
+expect fx21 22
+expect fx22 57
+expect fx23 47
+tap SEQ
+wait 60
+expect page 21
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx24 1
+expect fx25 32
+expect fx26 17
+expect fx27 37
+turn K1 9
+wait 100
+expect fx24 3
+turn K1 -1
+wait 100
+expect fx24 2
+tap SEQ
+wait 60
+expect page 22
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx28 32
+expect fx29 42
+expect fx30 42
+expect fx31 62
+tap SEQ
+wait 60
+expect page 10
+tap SEQ
+wait 60
+expect page 20
+# FX: EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2, SENDS, EFFECTS
+tap FX
+wait 60
+expect page 4
+tap FX
+tap FX
+tap FX
+tap FX
+wait 60
+expect page 18
+tap FX
+wait 60
+expect page 23
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx32 22
+expect fx33 57
+expect fx34 22
+expect fx35 47
+tap FX
+wait 60
+expect page 4
+# a grid layer focused: ENV is ENVELOPE then KEYS; SEQ its SEQUENCE (the pulse's pages the ensemble's)
+turn SELECT -3
+wait 60
+expect focus 0
+tap ENV
+wait 60
+expect page 6
+tap ENV
+wait 60
+expect page 19
+tap ENV
+wait 60
+expect page 6
+tap SEQ
+wait 60
+expect page 1
+tap SEQ
+wait 60
+expect page 1
+# SEL + SEQ still loads CONVERGENCE
+press SEL
+tap SEQ
+release SEL
+wait 200
+expect gen 9
+expect sick 0

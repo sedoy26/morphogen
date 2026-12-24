@@ -75,6 +75,7 @@ static int arp_note[8], arp_n; /* ... the keys held under ARP, in the order pres
 static int arp_six;            /* ... the transport stopped: its own sixteenths (the countdown, then the count) */
 static float arp_count;
 static uint32_t cv_korder;
+static int cv_keys_on; /* a key voice may sound (set as one wakes; cleared at control rate when all are quiet) */
 /* the last notes heard in the fabric (keys, the pulse's strikes), newest first: what the phrases answer */
 static int heard[4], heard_n;
 static void heard_push(int n)
@@ -164,6 +165,7 @@ static void convergence_reset(void)
         cv[EN_N + k].speed = 1;
     }
     cv_korder = 0;
+    cv_keys_on = 0;
     cv_key_timbre = -1;
     heard_n = 0;
     pul = (__typeof__(pul)){0};
@@ -670,6 +672,7 @@ static void keys_on(int n, int vel)
     w->kgate = 1;
     w->kstage = 1;
     w->kpulse = 0;
+    cv_keys_on = 1;
     w->kvel = bound(vel, 1, 127) / 127.f;
     w->korder = ++cv_korder;
     heard_push(n);
@@ -811,6 +814,7 @@ static void pulse_step(int voices, const int *p, int step)
         w->kgate = 0;
         w->kpulse = 1;
         w->kstage = 1;
+        cv_keys_on = 1;
         w->kvel = clampf(.35f + .5f * boost, .2f, 1);
         w->kainc = 1.f / (.003f * sr);
         w->kdec = cv_exp2(-1.4427f / (sr * tau));
@@ -1022,9 +1026,13 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     if (step != cv_step) {
         cv_step = step;
         cv_fraction = 0;
-        if ((cv_arp && arp_n && cfg[RUN]) || (on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0))
+        /* (the governor short of time, under 4 ensemble voices: the pulse on them and the phrases give way first;
+         * the keys, ARP's strikes among them, last) */
+        int room = cv_cap >= 4;
+        if ((cv_arp && arp_n && cfg[RUN]) || (room && on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0))
             if (step >= 0) pulse_step(voices, p, step);
-        if (on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || phr.voice >= 0)) phrase_step(voices, p);
+        if (room && on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || phr.voice >= 0)) phrase_step(voices, p);
+        if (!room && phr.voice >= 0) phr.last = phr.voice, phr.voice = -1;
     } else if (cfg[RUN])
         cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
     if (cv_arp && arp_n && !cfg[RUN]) { /* ARP, the transport stopped: the held keys pulse on its own sixteenths */
@@ -1041,6 +1049,11 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     float scatter = 1 - cv_cohere;
     float bright = clampf((p[INDEX] + cfg[COLOR]) * .005f + .3f * cv_cohere, 0, 1.2f);
     if ((cv_tick++ & 31) == 0) { /* control rate: every 32 samples */
+        if (cv_keys_on) {
+            int any = 0;
+            for (int k = 0; k < KEY_N; k++) any |= cv[EN_N + k].kgate || cv[EN_N + k].kenv > 0 || cv[EN_N + k].kstage == 1;
+            cv_keys_on = any;
+        }
         cv_kbase = p[LEVEL] * .01f * (.30f + .10f * cfg[ACT] * .01f) / (1.2f + .35f * 4) * 1.6f;
         cv_ka = 1.f / (sr * .001f * cv_exp2(13.f * fxp[FX_KA] * .01f));
         cv_kd = cv_exp2(-6.644f / (sr * .01f * cv_exp2(9.64f * fxp[FX_KD] * .01f)));
@@ -1249,19 +1262,24 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     int pon = fxp[FX_PLEVEL] > 0 && j0 == 0;
     float pduck = .5f * fxp[FX_PLEVEL] * .01f, pse = fxp[FX_SPE] * .01f, psh = fxp[FX_SPH] * .01f;
     float pmk = 1 / (1 - .95f * pduck); /* (made up: the fabric as loud as without the pulse, the strikes above it) */
+    float pg0 = (1 - pduck) * pmk, psl = 0, psr = 0, psv = 0; /* (the unstruck gain; the strikes' sends, summed) */
     const float bright_all = bright;
-    for (int j = j0; j < EN_N + KEY_N; j++) {
+    for (int j = j0, jend = cv_keys_on ? EN_N + KEY_N : EN_N; j < jend; j++) {
         CVoice *w = &cv[j];
         int key = j >= EN_N;
-        float bright = bright_all;
+        if (key && !w->kgate && w->kenv == 0 && w->kstage != 1) continue; /* (an idle key voice: nothing to do) */
+        float bright = bright_all, pa = 0; /* pa: how much a strike lifts the voice now */
         if (j == phr.voice || (j == phr.last && phr.lift > 0)) bright += .2f * phr.lift;
-        if (pon && !key) {
+        if (pon && !key && (pul.atk[j] || pul.art[j] > 0)) {
             if (pul.atk[j]) {
                 pul.art[j] += pul.ainc[j];
                 if (pul.art[j] >= 1) pul.art[j] = 1, pul.atk[j] = 0;
-            } else
+            } else {
                 pul.art[j] *= pul.adec[j];
-            bright += .4f * pul.pk[j] * pul.art[j]; /* a strike brighter */
+                if (pul.art[j] < .0001f) pul.art[j] = 0; /* (spent: no more work for it) */
+            }
+            pa = pul.pk[j] * pul.art[j];
+            bright += .4f * pa; /* a strike brighter */
         }
         if (key) {
             if (w->kpulse) { /* struck by the pulse: up in 3 ms, then the pulse's decay */
@@ -1481,12 +1499,15 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             continue;
         }
         z *= w->env * w->amp * gainv;
-        if (pon) { /* the strike's own part also to the echo and the hall (SENDS) */
-            float a = pul.pk[j] * pul.art[j], za = z * a;
-            z *= (1 - pduck + a) * pmk;
-            *sl += za * pse * (1 - w->panv);
-            *srout += za * pse * (1 + w->panv);
-            *rev += za * psh;
+        if (pon) {
+            if (pa > 0) { /* the strike's own part also to the echo and the hall (SENDS) */
+                float za = z * pa;
+                psl += za * (1 - w->panv);
+                psr += za * (1 + w->panv);
+                psv += za;
+                z *= pg0 + pa * pmk;
+            } else
+                z *= pg0;
         }
         float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f, -.95f, .95f);
         noise_sum += absf(texture);
@@ -1512,6 +1533,11 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         *sl += l * p[DELAY] * .01f;
         *srout += r * p[DELAY] * .01f;
         *rev += z * p[REVERB] * .01f;
+    }
+    if (psv != 0) {
+        *sl += psl * pse;
+        *srout += psr * pse;
+        *rev += psv * psh;
     }
     if (ill) {
         float l, r;

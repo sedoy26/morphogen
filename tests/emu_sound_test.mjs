@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // The new timbres and the illusions through the FM-1's own controls, in fm1-base's browser emulator under node: the
 // TIMBRE page (EDIT on the ensemble) steps through all sixteen, each named and sounding; the FX button reaches the
-// ILLUSION pages, each control named, the ensemble sounding with all of them up. No browser, no audio.
+// ILLUSION pages, each control named, the ensemble sounding with all of them up; the sound fabric's pages (SENDS,
+// KEYS, PULSE, FIGURE, PHRASES) and ARP reached and named, the sound running throughout. No browser, no audio.
 //   node tests/emu_sound_test.mjs [app/build/emu]
 import { startEmu, check, done } from "../base/tests/emu_harness.mjs";
 
-const B = { FX: 0, EDIT: 4, PLAY: 10 };
+const B = { FX: 0, ENV: 2, EDIT: 4, ARP: 8, SEQ: 9, PLAY: 10 };
 const K1 = 3;
 const dir = process.argv[2] || "app/build/emu";
 const emu = await startEmu(dir);
@@ -64,4 +65,29 @@ for (let page = 0; page < 2; page++) {
 }
 const l = listen(6000);
 check(l.rms > 0.003 && !l.bad, `all the illusions up, FM6: sounds, finite (rms ${l.rms.toFixed(4)})`);
+
+// the sound fabric's pages: each reached by its button, its first control named as it turns
+const fabric = [[[B.FX], 0, "PULSE ECHO"], [[B.ENV, B.ENV], 0, "ATTACK"], [[B.SEQ], 1, "NOTES"],
+                [[B.SEQ], 0, "DOWN"], [[B.SEQ], 0, "OFTEN"]];
+const PAGE = ["SENDS", "KEYS", "PULSE", "FIGURE", "PHRASES"];
+for (let i = 0; i < fabric.length; i++) {
+  const [buttons, k, word] = fabric[i];
+  for (const b of buttons) tap(b);
+  hello();
+  emu.run(100);
+  said();
+  emu.send({ type: "enc", role: K1 + k, n: 1 });
+  emu.run(300);
+  const s = said();
+  const m = listen(1500);
+  check(s.includes(word) && m.rms > 0.003 && !m.bad, `${PAGE[i]}: reached, "${word}" said, sounding (rms ${m.rms.toFixed(4)})`);
+}
+hello();
+emu.run(100);
+said();
+tap(B.ARP);
+emu.run(300);
+check(/ARP\s+ON/.test(said()), "ARP: says ARP ON");
+const a = listen(3000);
+check(a.rms > 0.003 && !a.bad, `after paging: still sounding, finite (rms ${a.rms.toFixed(4)})`);
 done();
