@@ -99,7 +99,13 @@ ILLUSION 2 also holds the three controls the new timbres share: DENSITY, TENSION
 
 Twenty-eight visual worlds (hold HOME, turn ALGORITHM). Each scene starts in its own: 1 DEEP CURRENT in
 MANDELBROT, 2 COUNTERPOINT in TRUCHET, 3 CELL GARDEN in PHYSARUM, 4 SLOW ASCENT in GYROID, 5 MODAL WALK in
-SUPERSHAPES, 6 PENTA DRIFT in MOIRE, 7 NIGHT ENGINE in CYCLIC CA, 8 CONVERGENCE in MULTIBROT. A saved session keeps
+SUPERSHAPES, 6 PENTA DRIFT in MOIRE, 7 NIGHT ENGINE in CYCLIC CA, 8 CONVERGENCE in MULTIBROT. Out of the box each scene is on a JOURNEY through four worlds of its own (about every half minute, at a
+bar, the picture fades into the next): DEEP CURRENT MANDELBROT, REACTION, JULIA, CLIFFORD; COUNTERPOINT HARMONOGRAPH,
+MOIRE, KALEIDO, NEWTON; CELL GARDEN PHYSARUM, REACTION, CYCLIC CA, IFS; SLOW ASCENT REACTION, BRANCH, LYAPUNOV,
+CHORD JULIA; MODAL WALK CHLADNI, HARMONOGRAPH, PHOENIX, MOIRE; PENTA DRIFT MOIRE, CHLADNI, PLASMA, TRICORN; NIGHT
+ENGINE CYCLIC CA, FEEDBACK, BURNING SHIP, PHYSARUM; CONVERGENCE MULTIBROT, CHORD JULIA, CHLADNI, FEEDBACK. HOME +
+ALGORITHM holds one world instead (or JOURNEY again). A session that kept a scene's old factory world takes its
+journey. A saved session keeps
 the worlds it was saved with (a session saved before these worlds came keeps its dives: turn ALGORITHM under HOME, or
 start fresh).
 
@@ -117,6 +123,13 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
   where its pitch falls; the tempo sets the tiles' size.
 - **MOIRE**: two sets of rings over each other; their fringes are the interval between the two halves of the
   ensemble: simple ratios stand still, dissonance crawls.
+- **HARMONOGRAPH**: four damped pendulums drawing at the ensemble's own ratios, each interval snapped to its
+  nearest simple ratio and detuned by the voice's stray: settled voices draw still, closed figures; straying ones
+  make them turn and tangle. Notes kick a pendulum.
+- **REACTION**: Gray-Scott reaction-diffusion: coral grows; tension walks it to worms and restless spots, notes seed
+  it, busy music runs it faster; it drifts, and patches clear and grow back.
+- **CHLADNI**: sand on a vibrating plate gathers on the still lines of the chord's mode, the next chord's figure
+  growing out of the last; tension adds a finer mode, settled voices gather the sand sharp.
 - **FEEDBACK**: video feedback, each picture the last one zoomed, turned and fading, its colours drifting; the notes
   mark the rim by pitch class, a figure turns in the middle as loud as the music.
 

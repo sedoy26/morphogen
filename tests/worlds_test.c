@@ -104,7 +104,8 @@ static void run(int world, int scene, int playing, int n, float *c, float *flat,
     *hash = sum((n - 1) & 1);
 }
 static const char *const NAME[32] = {[21] = "PHYSARUM", [22] = "CYCLIC CA", [23] = "GYROID", [24] = "SUPERSHAPES",
-                                     [25] = "TRUCHET", [26] = "MOIRE", [27] = "FEEDBACK"};
+                                     [25] = "TRUCHET", [26] = "MOIRE", [27] = "FEEDBACK",
+                                     [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI"};
 static void world_checks(int w)
 {
     char what[96];
@@ -152,7 +153,7 @@ static double picture_ms(int w)
     return t / 30;
 }
 #ifndef WORLDS_LAST
-#define WORLDS_LAST 27
+#define WORLDS_LAST 30
 #endif
 /* PHYSARUM in its own scene (CELL GARDEN, as it plays by default) a minute on: still a network, not every agent
  * herded into one lane (the light's share in its brightest 30-row band) */

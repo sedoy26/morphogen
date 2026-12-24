@@ -461,3 +461,226 @@ static Ink feedback_px(int x, int y, float c)
     Ink top = mix(unpack(p[j][i]), unpack(p[j][i + 1]), a), bot = mix(unpack(p[j + 1][i]), unpack(p[j + 1][i + 1]), a);
     return mix(top, bot, b);
 }
+
+/* -------------------------------------------------------------------------------------------- HARMONOGRAPH --- */
+/* 28: a harmonograph: four damped pendulums, two swinging the pen across, two along, at the ensemble's own
+ * frequency ratios (each voice against the lowest). Voices on simple ratios draw closed, still figures; as they
+ * stray the figure precesses and tangles. The curve fades as it is redrawn: a glowing trace. Notes kick a pendulum;
+ * busy music turns the phases faster; tension lets the swing die sooner (tighter spirals) */
+#define hgr scratch.harmonograph
+static int wl_absi(int a) { return a < 0 ? -a : a; }
+static void hgr_line(int x0, int y0, int x1, int y1, uint8_t hue)
+{
+    int dx = x1 - x0, dy = y1 - y0, n = wl_absi(dx) > wl_absi(dy) ? wl_absi(dx) : wl_absi(dy);
+    if (n > 40) return; /* (a jump: the pen lifted) */
+    for (int k = 0; k <= n; k++) {
+        int x = n ? x0 + dx * k / n : x0, y = n ? y0 + dy * k / n : y0;
+        if ((unsigned)x >= 240u || (unsigned)y >= 180u) continue;
+        int v = hgr.v[y][x] + 90;
+        hgr.v[y][x] = (uint8_t)(v > 255 ? 255 : v);
+        hgr.h[y][x] = hue;
+    }
+}
+static void harmonograph_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    if (wl_enter(world)) {
+        for (int j = 0; j < 180; j++)
+            for (int i = 0; i < 240; i++) hgr.v[j][i] = 0, hgr.h[j][i] = 0;
+        for (int k = 0; k < 4; k++) hgr.ph[k] = k * 1.3f, hgr.kick[k] = 0;
+    }
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    for (int j = 0; j < 180; j++) /* the old trace fades */
+        for (int i = 0; i < 240; i++) hgr.v[j][i] = (uint8_t)(hgr.v[j][i] * 215 >> 8);
+    /* the ratios: four voices' chord tones against the lowest, folded into one to two octaves; each voice's stray
+     * from its tone detunes its pendulum a little, so a settled ensemble draws a still, closed figure and a
+     * straying one makes it precess */
+    int nv = bound(cv_cap, 2, EN_N);
+    float lo = 999;
+    for (int j = 0; j < nv; j++) lo = minf(lo, cv[j].target);
+    static const float SIMPLE[8] = {1, 1.25f, 1.3333f, 1.5f, 1.6667f, 2, 2.5f, 3};
+    float r[4];
+    for (int k = 0; k < 4; k++) {
+        const CVoice *w = &cv[(k * nv) / 4 + (k & 1)];
+        float d = w->target - lo;
+        while (d >= 19.5f) d -= 12;
+        float q = cam_pow2(d * (1.f / 12)), best = 1;
+        for (int i = 0; i < 8; i++) /* (the nearest simple ratio: the figure's shape) */
+            if (vf(SIMPLE[i] - q) < vf(best - q)) best = SIMPLE[i];
+        if (k == 0) best = 1;
+        r[k] = best * (1 + .006f * clampf(w->pitch - w->target, -3, 3) + .0015f * k); /* (its stray: precession) */
+    }
+    int nx[4], ny[4], nn = wl_notes(nx, ny);
+    for (int i = 0; i < nn; i++) hgr.kick[(nx[i] + i) & 3] = 1;
+    for (int k = 0; k < 4; k++) {
+        hgr.ph[k] += dt * (.04f + .35f * act) * (k + 1) * .37f;
+        if (hgr.ph[k] > 6283.185f) hgr.ph[k] -= 6283.185f;
+        hgr.kick[k] *= .9f;
+    }
+    float damp = (.5f + .9f * ten) / 130.f, amp = 84 * (1 + .1f * vis_hit); /* (the swing dies to a half .. a fifth) */
+    int px = -999, py = -999;
+    float s = 0;
+    for (int q = 0; q < 2600; q++, s += .05f) {
+        float fall = cam_pow2(-damp * s * 1.4427f);
+        float a0 = 1 + .3f * hgr.kick[0], a1 = .25f + .3f * hgr.kick[1];
+        float a2 = 1 + .3f * hgr.kick[2], a3 = .25f + .3f * hgr.kick[3];
+        float x = (a0 * vs(r[0] * s + hgr.ph[0]) + a1 * vs(r[1] * s + hgr.ph[1])) / (a0 + a1);
+        float y = (a2 * vs(r[2] * s * 1.0f + hgr.ph[2] + 1.5708f) + a3 * vs(r[3] * s + hgr.ph[3])) / (a2 + a3);
+        int ix = 120 + (int)(x * fall * amp * 1.33f), iy = 90 + (int)(y * fall * amp);
+        if (px > -999 && (q & 1 || fall > .6f)) /* (the pen lighter as the swing dies: no knot in the middle) */
+            hgr_line(px, py, ix, iy, (uint8_t)(255 * fract(s * .004f + music_chord() * .5f)));
+        px = ix, py = iy;
+    }
+}
+static Ink harmonograph_px(int x, int y, float c)
+{
+    int j = y - 20;
+    if (j < 0 || j >= 180) return ink(4, 5, 12);
+    float v = hgr.v[j][x] * (1.f / 255);
+    float glow = 0; /* (a soft halo: the neighbours) */
+    if (x > 0 && x < 239 && j > 0 && j < 179)
+        glow = (hgr.v[j][x - 1] + hgr.v[j][x + 1] + hgr.v[j - 1][x] + hgr.v[j + 1][x]) * (1.f / 1020);
+    Ink col = fract_palette(.2f + .6f * hgr.h[j][x] * (1.f / 255) + .2f * c, cfg[SCENE] & 1);
+    return mix(ink(4, 5, 12), light(col, .6f + 1.2f * v), sat(v * 1.3f + glow * .6f));
+}
+
+/* ------------------------------------------------------------------------------------------ REACTION DIFFUSION --- */
+/* 29: Gray-Scott reaction-diffusion, two chemicals on an 80 x 60 torus: V feeds on U and spreads slower; spots split
+ * and grow into coral. Tension walks the feed and kill rates from coral (settled) through worms to splitting spots
+ * (tense); notes drop V where their pitch falls; busy music runs more steps a picture. Shown embossed, lit from
+ * the upper left */
+#define rd scratch.reaction
+#define RD_W 80
+#define RD_H 60
+static void rd_drop(int x0, int y0, int r)
+{
+    for (int j = -r; j <= r; j++)
+        for (int i = -r; i <= r; i++)
+            if (i * i + j * j <= r * r) {
+                int x = (x0 + i + RD_W) % RD_W, y = (y0 + j + RD_H) % RD_H;
+                rd.u[y][x] = .5f;
+                rd.v[y][x] = .5f;
+            }
+}
+static void reaction_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    if (wl_enter(world)) {
+        for (int j = 0; j < RD_H; j++)
+            for (int i = 0; i < RD_W; i++) rd.u[j][i] = 1, rd.v[j][i] = 0;
+        for (int k = 0; k < 40; k++) rd_drop((int)(wl_rand() % RD_W), (int)(wl_rand() % RD_H), 3);
+        rd.ox = rd.oy = 0;
+    }
+    float act = vis_activity, ten = wl_t01(), dt = wl_dt();
+    rd.ox += dt * (.4f + 2.5f * act); /* (the field drifts: the coral flows past) */
+    rd.oy += dt * (.25f + 1.2f * act) * (cfg[SCENE] & 1 ? -1 : 1);
+    if (rd.ox > RD_W) rd.ox -= RD_W;
+    if (rd.oy > RD_H) rd.oy -= RD_H;
+    if (rd.oy < 0) rd.oy += RD_H;
+    if (wl_randf() < .06f + .3f * act) { /* (a patch cleared: it grows back) */
+        int x0 = (int)(wl_rand() % RD_W), y0 = (int)(wl_rand() % RD_H);
+        for (int j = -4; j <= 4; j++)
+            for (int i = -4; i <= 4; i++)
+                if (i * i + j * j <= 16) rd.u[(y0 + j + RD_H) % RD_H][(x0 + i + RD_W) % RD_W] = 1,
+                                         rd.v[(y0 + j + RD_H) % RD_H][(x0 + i + RD_W) % RD_W] = 0;
+    }
+    int nx[4], ny[4], nn = wl_notes(nx, ny);
+    for (int i = 0; i < nn; i++) rd_drop(nx[i] * RD_W / WG_W, ny[i] * RD_H / WG_H, 2);
+    /* the rates: coral (.0545, .062), worms (.046, .063), restless waves and spots (.03, .057) */
+    float F, K;
+    if (ten < .5f) F = .0545f + (.046f - .0545f) * ten * 2, K = .062f + .001f * ten * 2;
+    else F = .046f + (.03f - .046f) * (ten - .5f) * 2, K = .063f - .006f * (ten - .5f) * 2;
+    int steps = 6 + (int)(6 * act);
+    static float pu[RD_W], pv[RD_W], cu[RD_W], cvv[RD_W], fu[RD_W], fv[RD_W];
+    for (int it = 0; it < steps; it++) {
+        for (int i = 0; i < RD_W; i++) fu[i] = rd.u[0][i], fv[i] = rd.v[0][i], pu[i] = rd.u[RD_H - 1][i],
+                                        pv[i] = rd.v[RD_H - 1][i];
+        for (int j = 0; j < RD_H; j++) {
+            for (int i = 0; i < RD_W; i++) cu[i] = rd.u[j][i], cvv[i] = rd.v[j][i];
+            const float *nu = j + 1 < RD_H ? rd.u[j + 1] : fu, *nv = j + 1 < RD_H ? rd.v[j + 1] : fv;
+            for (int i = 0; i < RD_W; i++) {
+                int l = i ? i - 1 : RD_W - 1, r = i + 1 < RD_W ? i + 1 : 0;
+                float lu = .2f * (cu[l] + cu[r] + pu[i] + nu[i]) + .05f * (pu[l] + pu[r] + nu[l] + nu[r]) - cu[i];
+                float lv = .2f * (cvv[l] + cvv[r] + pv[i] + nv[i]) + .05f * (pv[l] + pv[r] + nv[l] + nv[r]) - cvv[i];
+                float u = cu[i], v = cvv[i], uvv = u * v * v;
+                rd.u[j][i] = clampf(u + 1.0f * lu - uvv + F * (1 - u), 0, 1);
+                rd.v[j][i] = clampf(v + .5f * lv + uvv - (F + K) * v, 0, 1);
+            }
+            for (int i = 0; i < RD_W; i++) pu[i] = cu[i], pv[i] = cvv[i];
+        }
+    }
+}
+static float rd_at(float fx, float fy) /* (on the torus, drifted) */
+{
+    fx += rd.ox;
+    fy += rd.oy;
+    int i = (int)fx, j = (int)fy;
+    float a = fx - i, b = fy - j;
+    int i0 = i % RD_W, j0 = j % RD_H, i1 = (i0 + 1) % RD_W, j1 = (j0 + 1) % RD_H;
+    float top = rd.v[j0][i0] + (rd.v[j0][i1] - rd.v[j0][i0]) * a;
+    float bot = rd.v[j1][i0] + (rd.v[j1][i1] - rd.v[j1][i0]) * a;
+    return top + (bot - top) * b;
+}
+static Ink reaction_px(int x, int y, float c)
+{
+    float fx = (x + .5f) * (RD_W / 240.f) + RD_W, fy = (y - 20 + .5f) * (RD_H / 180.f) + RD_H;
+    float v = rd_at(fx, fy), d = rd_at(fx - .35f, fy - .35f) - rd_at(fx + .35f, fy + .35f);
+    float h = sat(v * 3.2f);
+    Ink col = fract_palette(.25f + .45f * h + .2f * c, cfg[SCENE] & 1);
+    Ink base = mix(ink(6, 8, 18), light(col, .5f + .8f * h), sat(h * 1.6f));
+    return light(base, clampf(1 + d * 9, .35f, 1.8f));
+}
+
+/* --------------------------------------------------------------------------------------------------- CHLADNI --- */
+/* 30: Chladni figures, sand on a vibrating square plate: it gathers where the plate stands still, the nodal lines
+ * of cos(nπx)cos(mπy) − cos(mπx)cos(nπy). The chord picks the mode (n, m), a new chord's figure grows out of the
+ * last over a second and a half; tension blends in a higher mode (finer, busier lines); scattered voices shake the
+ * sand loose, settled voices let it gather sharp; busy music makes the grains dance */
+#define chl scratch.chladni
+static const uint8_t CHL_MODE[7][2] = {{3, 5}, {2, 7}, {4, 5}, {3, 7}, {5, 6}, {1, 8}, {4, 7}};
+static void chladni_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    int ch = bound(cfg[CHORD], 0, 6);
+    if (wl_enter(world)) chl.from = chl.to = ch, chl.blend = 1, chl.shake = chl.sweep = 0;
+    float dt = wl_dt(), ten = wl_t01();
+    if (ch != chl.to) chl.from = chl.to, chl.to = ch, chl.blend = 0;
+    chl.blend = minf(1, chl.blend + dt / 1.5f);
+    chl.hi = ten;
+    chl.shake += dt * (2 + 18 * vis_activity);
+    chl.sharp = 16 + 34 * cv_cohere;
+    chl.sweep += dt * (.08f + .5f * vis_activity); /* (the drive sweeps slowly across the resonances) */
+    if (chl.sweep > 6283.185f) chl.sweep -= 6283.185f;
+    chl.sign = ch & 1 ? 1.f : -1.f;
+    int n[6] = {CHL_MODE[chl.from][0], CHL_MODE[chl.from][1], CHL_MODE[chl.to][0], CHL_MODE[chl.to][1],
+                CHL_MODE[chl.to][0] + 2, CHL_MODE[chl.to][1] + 3};
+    for (int k = 0; k < 6; k++) {
+        for (int i = 0; i < 240; i++) chl.cx[k][i] = vc(n[k] * 3.14159265f * (i + .5f) / 240);
+        for (int j = 0; j < 180; j++) chl.cy[k][j] = vc(n[k] * 3.14159265f * (j + .5f) / 180);
+    }
+}
+static Ink chladni_px(int x, int y, float c)
+{
+    int j = y - 20;
+    if (j < 0 || j >= 180) return ink(5, 4, 8);
+    float sg = chl.sign, sw = .5f + .5f * vs(chl.sweep);
+    float fa = chl.cx[0][x] * chl.cy[1][j] + sg * chl.cx[1][x] * chl.cy[0][j];
+    float fb = chl.cx[2][x] * chl.cy[3][j] + sg * chl.cx[3][x] * chl.cy[2][j];
+    float fh = chl.cx[4][x] * chl.cy[5][j] - sg * chl.cx[5][x] * chl.cy[4][j];
+    float f = fa + (fb - fa) * chl.blend;
+    float hw = .2f + .35f * chl.hi + .3f * sw; /* (the higher mode: tension and the sweep) */
+    f = f * (1 - hw) + fh * hw;
+    uint32_t hsh = (uint32_t)(x * 73856093u) ^ (uint32_t)(j * 19349663u) ^ (uint32_t)((int)chl.shake * 83492791u);
+    hsh ^= hsh >> 13;
+    hsh *= 0x5bd1e995u;
+    float grain = ((hsh >> 8) & 255) * (1.f / 255);
+    float sand = sat(1 - vf(f) * chl.sharp * (.6f + .8f * grain));
+    sand = sand * (.5f + .5f * sand) * (.6f + .4f * grain);
+    Ink plate = mix(ink(8, 7, 14), ink(30, 22, 40), sat(.5f + .5f * f));
+    Ink col = mix(ink(255, 238, 205), fract_palette(.55f + .25f * vf(f) + .2f * c, cfg[SCENE] & 1), .35f);
+    float halo = sat(1 - vf(f) * 5) * .22f; /* (the plate glows near its still lines) */
+    return mix(mix(plate, light(col, .5f), halo), col, sat(sand * 1.5f));
+}

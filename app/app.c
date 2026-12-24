@@ -190,7 +190,8 @@ void app_panic(void)                       /* silence now (before an update rewr
 /* The session in flash: the eight scenes and the player's settings. Loaded whole or not at all: the length, magic,
  * version and checksum must match, and every value goes through the engine's own clamps (morph_scene_set). Not
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
-#define NWORLDS 28                          /* the visual worlds (graphics.inc) */
+#define JOURNEY 31                          /* a scene's world: its journey through several (below) */
+#define NWORLDS 31                          /* the visual worlds (graphics.inc) */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
 #define SES_VERSION 4u                      /* 4: 36 effect values a scene (3: 16, before the sound fabric) */
 typedef struct {
@@ -253,7 +254,20 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {9, 25, 21, 23, 24, 26, 22, 20}, 0, 0, 0, 0, 0}; /* each scene its own world */
+} st = {0, 0, {JOURNEY, JOURNEY, JOURNEY, JOURNEY, JOURNEY, JOURNEY, JOURNEY, JOURNEY}, 0, 0, 0, 0, 0};
+/* each scene's journey: the worlds it moves through, one after another, about every half minute (at a bar) */
+static const uint8_t ROUTE[8][4] = {
+    {9, 29, 8, 18},   /* DEEP CURRENT: MANDELBROT, REACTION, JULIA, CLIFFORD */
+    {28, 26, 17, 13}, /* COUNTERPOINT: HARMONOGRAPH, MOIRE, KALEIDO, NEWTON */
+    {21, 29, 22, 10}, /* CELL GARDEN: PHYSARUM, REACTION, CYCLIC CA, IFS */
+    {29, 11, 15, 19}, /* SLOW ASCENT: REACTION, BRANCH, LYAPUNOV, CHORD JULIA */
+    {30, 28, 14, 26}, /* MODAL WALK: CHLADNI, HARMONOGRAPH, PHOENIX, MOIRE */
+    {26, 30, 6, 16},  /* PENTA DRIFT: MOIRE, CHLADNI, PLASMA, TRICORN */
+    {22, 27, 12, 21}, /* NIGHT ENGINE: CYCLIC CA, FEEDBACK, BURNING SHIP, PHYSARUM */
+    {20, 19, 30, 27}, /* CONVERGENCE: MULTIBROT, CHORD JULIA, CHLADNI, FEEDBACK */
+};
+/* the worlds the factory scenes had before the journeys: a session that kept them takes the journey */
+static const uint8_t OLD_WORLD[8] = {9, 25, 21, 23, 24, 26, 22, 20};
 
 static int session_load(void)
 {
@@ -288,7 +302,7 @@ static int session_load(void)
         for (int f = 0; f < 4 * L_N; f++) morph_scene_set(s, 32 + f, ses.layer[s][f]);
         for (int f = 0; f < 128; f++) morph_scene_set(s, 32 + 4 * L_N + f, ses.pattern[s][f]);
         for (int f = 0; f < FX_N; f++) morph_scene_set(s, 32 + 4 * L_N + 128 + f, ses.fx[s][f]);
-        st.world[s] = (uint8_t)(ses.world[s] % NWORLDS);
+        st.world[s] = ses.world[s] == OLD_WORLD[s] || ses.world[s] >= NWORLDS ? JOURNEY : ses.world[s];
     }
     morph_set(G_CHAN, ses.chan & 15);
     morph_set(G_CMD, ses.cmd & 1);
@@ -379,7 +393,8 @@ static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE
                                             "IFS",        "BRANCH",   "BURNING SHIP", "NEWTON", "PHOENIX",
                                             "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA",
                                             "MULTIBROT",  "PHYSARUM", "CYCLIC CA", "GYROID",
-                                            "SUPERSHAPES", "TRUCHET", "MOIRE",     "FEEDBACK"};
+                                            "SUPERSHAPES", "TRUCHET", "MOIRE",     "FEEDBACK",
+                                            "HARMONOGRAPH", "REACTION", "CHLADNI"};
 static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
 static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
 static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
@@ -463,6 +478,10 @@ static struct {
     int row;                                /* the strip's next row (the browser's emulator draws rows) */
     uint32_t tick;                          /* the worlds' animation clock: one step a whole picture */
     uint32_t bar_hash;                      /* what the bars showed last: redrawn only on a change */
+    int jscene, jleg;                       /* the journey: its scene, the world it is on (ROUTE) */
+    uint32_t jsince;                        /* ... since when (ms) */
+    int jfade;                              /* ... the picture's light while it moves on (0 .. 256: full) */
+    int jout;                               /* ... fading out to the next world */
     uint32_t bar_at;
 } ui;
 
@@ -795,9 +814,9 @@ static void input(void)
     if ((e = plat_enc(EN_ALGO)) != 0) {
         if (btn >> B_HOME & 1u) {           /* HOME + ALGORITHM: the visual world */
             int s = snap_g[G_SCENE] & 7;
-            st.world[s] = (uint8_t)(((st.world[s] + e) % NWORLDS + NWORLDS) % NWORLDS);
+            st.world[s] = (uint8_t)(((st.world[s] + e) % (NWORLDS + 1) + NWORLDS + 1) % (NWORLDS + 1));
             st.dirty = 1;
-            app_say("WORLD", WORLDS[st.world[s]]);
+            app_say("WORLD", st.world[s] == JOURNEY ? "JOURNEY" : WORLDS[st.world[s]]);
         } else {
             control_t c = {"GENERATOR", 1, L_GEN, 1, F_GEN};
             turn(&c, e);
@@ -926,15 +945,44 @@ static uint32_t bars_hash(uint32_t now)
 /* the visual world, a strip of 12 rows at a time, shown whole when its last row is drawn. draw_rows(n): the next
  * n rows at most, to the strip's end; 1 at the picture's end */
 static uint16_t strip_px[12 * 240];
+/* the world shown: the scene's own, or where its journey is. Every half minute (at the next bar, playing) the
+ * picture fades out, the journey moves on to the next world, and it fades in */
+static int shown_world(void)
+{
+    int s = snap_g[G_SCENE] & 7;
+    if (st.world[s] < NWORLDS) {
+        ui.jfade = 256;
+        return st.world[s];
+    }
+    uint32_t now = plat_ms();
+    if (ui.jscene != s) ui.jscene = s, ui.jleg = 0, ui.jsince = now, ui.jout = 0, ui.jfade = 256;
+    if (!ui.jout && now - ui.jsince > 30000u && (!snap_g[G_RUN] || (snap_g[G_STEP] & 15) == 0)) ui.jout = 1;
+    return ROUTE[s][ui.jleg & 3];
+}
+static void journey_step(void) /* once a picture */
+{
+    if (ui.jout) {
+        ui.jfade -= 48;
+        if (ui.jfade <= 0) ui.jfade = 0, ui.jout = 0, ui.jleg = (ui.jleg + 1) & 3, ui.jsince = plat_ms();
+    } else if (ui.jfade < 256)
+        ui.jfade = ui.jfade + 48 > 256 ? 256 : ui.jfade + 48;
+}
+static uint16_t dim565(uint16_t c, int k) /* k: 0 .. 256 */
+{
+    return (uint16_t)(((((c >> 11) * k) >> 8) << 11) | (((((c >> 5) & 63) * k) >> 8) << 5) | (((c & 31) * k) >> 8));
+}
 static int draw_rows(int n)
 {
-    int world = st.world[snap_g[G_SCENE] & 7] % NWORLDS;
+    int world = shown_world();
     int y0 = VIS_Y0 + ui.strip * 12;
     for (; n > 0 && ui.row < 12; n--, ui.row++) {
         const uint16_t *p = morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
                                       snap_g[G_STEP] & 0xFFFF, snap_g[G_FX]);
         uint16_t *d = &strip_px[ui.row * 240];
-        for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
+        if (ui.jfade >= 256)
+            for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
+        else
+            for (int x = 0; x < 240; x++) d[x] = swap16(dim565(p[x], ui.jfade));
     }
     if (ui.row < 12) return 0;
     ui.row = 0;
@@ -944,6 +992,7 @@ static int draw_rows(int n)
     if (++ui.strip == VIS_STRIPS) {
         ui.strip = 0;
         ui.tick++;
+        journey_step();
         return 1;
     }
     return 0;
@@ -955,7 +1004,8 @@ static int draw_rows(int n)
 #ifdef PLAT_HOST
 /* in quarter rows a millisecond (11: 2.75, the Julia sets and the like: 65 ms a picture, at least 15 a second) */
 static const uint8_t HOST_ROWS4[NWORLDS] = {24, 28, 48, 48, 28, 48, 28, 48, 11, 12, 24, 48, 12, 11,
-                                            12, 11, 12, 24, 48, 11, 11, 48, 48, 48, 24, 24, 24, 48};
+                                            12, 11, 12, 24, 48, 11, 11, 48, 48, 48, 24, 24, 24, 48,
+                                            24, 24, 24};
 static int host_rows(int world)
 {
     static int acc;
@@ -969,7 +1019,7 @@ static void draw_world(uint32_t budget_ms)
 {
 #ifdef PLAT_HOST
     (void)budget_ms;
-    draw_rows(host_rows(st.world[snap_g[G_SCENE] & 7] % NWORLDS));
+    draw_rows(host_rows(shown_world()));
 #else
     uint32_t t0 = plat_ms();
     while (!draw_rows(12) && plat_ms() - t0 < budget_ms) {
@@ -1034,6 +1084,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arp")) *got = snap_g[G_ARP];
     else if (!strcmp(what, "arplit")) *got = (int)(lit_last >> B_ARP & 1u);
     else if (!strcmp(what, "world")) *got = st.world[snap_g[G_SCENE] & 7];
+    else if (!strcmp(what, "shown")) *got = shown_world();
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "level")) *got = snap_l[focus()][L_LEVEL];

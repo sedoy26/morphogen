@@ -165,6 +165,17 @@ static union {
         uint16_t px[2][90][120];
         int cur;
     } feedback; /* (worlds.inc) */
+    struct {
+        uint8_t v[180][240], h[180][240];
+        float ph[4], kick[4];
+    } harmonograph;
+    struct {
+        float u[60][80], v[60][80], ox, oy;
+    } reaction;
+    struct {
+        float cx[6][240], cy[6][180], blend, hi, shake, sharp, sweep, sign;
+        int from, to;
+    } chladni;
 } scratch MORPH_POOL;
 #define segs scratch.segments
 #define quads scratch.polygons
@@ -1825,7 +1836,7 @@ static Ink cliffordpixel(int x, int y, float c)
 }
 /* CHORD JULIA: the Julia set whose constant the voices push: as they stray from their chord tones it wanders, as they
  * meet it settles on the chord's own shape */
-#define WORLD_N 28 /* the visual worlds (app.c's NWORLDS the same) */
+#define WORLD_N 31 /* the visual worlds (app.c's NWORLDS the same) */
 static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
@@ -1861,6 +1872,9 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
         if (world == 25) truchet_prep(world, e, c);
         if (world == 26) moire_prep(world, e, c);
         if (world == 27) feedback_prep(world, e, c);
+        if (world == 28) harmonograph_prep(world, e, c);
+        if (world == 29) reaction_prep(world, e, c);
+        if (world == 30) chladni_prep(world, e, c);
         if (world == 19) { /* the voices' mean stray from their chord tones, signed */
             float dev = 0;
             for (int j = 0; j < EN_N; j++) dev += clampf(cv[j].pitch - cv[j].target, -6, 6);
@@ -1903,6 +1917,9 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 25: a = truchet_px(x, y, c); break;
             case 26: a = moire_px(x, y, c); break;
             case 27: a = feedback_px(x, y, c); break;
+            case 28: a = harmonograph_px(x, y, c); break;
+            case 29: a = reaction_px(x, y, c); break;
+            case 30: a = chladni_px(x, y, c); break;
             default: a = plasma(x + .5f, y + .5f, t, e, c); break;
             }
             if (cam.depth > 0 || cam_home[world].decades > 0) cam_measure(x, y, a);
