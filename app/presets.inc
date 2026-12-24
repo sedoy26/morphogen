@@ -33,7 +33,7 @@ static const uint8_t scene_fx[NSCENES][6] = {
     {55, 30, 40, 0, 55, 50}, {92, 50, 70, 4, 20, 70}, {65, 70, 45, 2, 30, 40}, {85, 40, 60, 3, 50, 60}};
 /* the layers playing (A bass, B, C, D the ensemble): the first eight the ensemble alone (its pulse and phrases the
  * sequence, the grid parts kept, muted); the genres theirs */
-static const uint8_t scene_mask[NSCENES] = {8, 8, 8, 8, 8, 8, 8, 8, 15, 13, 14, 9, 15, 8, 13, 9};
+static const uint8_t scene_mask[NSCENES] = {8, 8, 8, 8, 8, 8, 8, 8, 15, 13, 14, 11, 15, 8, 15, 11};
 
 /* each scene's sound fabric (ensemble.inc): the keys' attack, decay, sustain, release; the pulse's rate, length,
  * density, level; its figure's shape (0 up, 1 down, 2 up-down, 3 walk), span, stray, accent; the phrases' how often,
@@ -63,6 +63,8 @@ static const uint8_t scene_fabric[NSCENES][20] = {
     {8, 50, 55, 60, 35, 40, 55, 40, 3, 40, 20, 40, 25, 45, 40, 55, 30, 45, 30, 45},
     /* ARP RUSH: a fast arpeggio climbing over two octaves */
     {4, 35, 55, 45, 95, 70, 95, 65, 0, 75, 5, 50, 20, 45, 40, 40, 45, 50, 30, 45}};
+/* the stars: the share of chord changes a voice soars to a high chord tone (ensemble.inc, star_step) */
+static const uint8_t scene_stars[NSCENES] = {35, 30, 30, 45, 30, 35, 25, 50, 40, 10, 25, 60, 20, 70, 25, 50};
 /* the genres' illusions (HAAS, TARTINI, DEUTSCH, DOPPLER, CONTINUITY): BEATING DRONES' difference tones and phantom
  * melody; the others none */
 static const uint8_t scene_illusion[NSCENES][5] = {[13] = {20, 55, 35, 0, 30}};
@@ -99,7 +101,7 @@ static const Preset presets[NSCENES] = {
       {4, 7, 1, 32, 68, 7, 4, 0, 80, 3, 4, 36, 50, 2, 24, 8, 30, 36, 11, 20, 3, 0, 28, 22, 0},
       {E(GLASS, 76, 6, 8, 3, 35, 3, 45, 55, 55, 5, 40, 50, 25, 70, 30, 60, 25, 30)}}},
     /* a shimmer of octaves, slow sixteen-bar breaths, an arpeggio climbing */
-    {"SLOW ASCENT", 5, 1, COMP_ASCENT, 42, 30, 40, 76, 0, 3, 331,
+    {"SLOW ASCENT", 5, 1, COMP_COSMIC, 42, 30, 40, 76, 0, 3, 331,
      {{0, 0, 1, 58, 50, 16, 3, 0, 100, 2, 20, 60, 30, 2, 30, 6, 4, 3, 9, 18, 0, 0, 70, 10, 0},
       {1, 4, 1, 34, 42, 16, 1, 0, 100, 2, 45, 85, 42, 2, 20, 20, 42, 50, 5, 20, 0, 0, 90, 12, 0},
       {2, 1, 1, 40, 62, 10, 4, 0, 85, 3, 12, 50, 48, 3, 20, 6, 45, 50, 8, 18, 0, 1, 40, 25, 0},
@@ -123,14 +125,14 @@ static const Preset presets[NSCENES] = {
       {2, 8, 1, 40, 64, 16, 6, 0, 92, 2, 8, 42, 52, 3, 20, 6, 32, 36, 9, 18, 0, 0, 33, 18, 0},
       {E(BOWED, 76, 4, 6, 2, 40, 3, 35, 50, 45, 4, 45, 35, 25, 60, 35, 45, 30, 20)}}},
     /* the ensemble alone with a pulse: deep voices drifting through the harmonic series, meeting and parting */
-    {"CONVERGENCE", 2, 0, COMP_WALK, 60, 35, 45, 70, 0, 3, 735,
+    {"CONVERGENCE", 2, 0, COMP_COSMIC, 60, 35, 45, 70, 0, 3, 735,
      {{0, 0, 1, 56, 50, 16, 4, 0, 100, 2, 10, 46, 40, 2, 30, 6, 4, 3, 9, 18, 0, 0, 50, 12, 0},
       {2, 8, 1, 30, 64, 16, 4, 0, 80, 2, 8, 42, 48, 3, 20, 6, 32, 40, 9, 18, 0, 0, 36, 15, 0},
       {2, 7, 3, 54, 64, 16, 5, 0, 90, 2, 8, 42, 52, 3, 20, 6, 29, 30, 9, 18, 0, 0, 33, 20, 0},
       {E(ABYSS, 88, 8, 8, 2, 40, 4, 55, 65, 45, 6, 50, 50, 20, 75, 25, 85, 30, 15)}}},
     /* ----- the genres ----- */
     /* DUB TECHNO: a low thump on every beat, dub chords off the beat into a long echo, hats, a dark string pad */
-    {"DUB TECHNO", 0, 2, COMP_DEEP, 52, 25, 40, 72, 0, 3, 836,
+    {"DUB TECHNO", 0, 2, COMP_PEDAL, 52, 25, 40, 72, 0, 3, 836,
      {{0, 0, 1, 60, 50, 16, 4, 0, 100, 1, 2, 22, 8, 1, 10, 4, 2, 3, 9, 10, 0, 0, 22, 4, 0},
       {1, 4, 1, 44, 40, 16, 3, 2, 100, 2, 6, 58, 40, 2, 20, 20, 85, 55, 5, 18, 0, 0, 38, 10, 0},
       {7, 0, 1, 24, 62, 16, 8, 1, 80, 2, 1, 14, 55, 2, 20, 6, 30, 25, 9, 18, 0, 0, 14, 15, 0},
@@ -142,15 +144,15 @@ static const Preset presets[NSCENES] = {
       {4, 0, 1, 26, 64, 16, 5, 1, 85, 2, 2, 20, 45, 2, 20, 8, 25, 25, 11, 20, 0, 0, 22, 25, 0},
       {E(FOLD, 42, 8, 4, 1, 25, 1, 60, 70, 35, 4, 40, 40, 30, 60, 20, 35, 40, 5)}}},
     /* MINIMAL PULSE: two patterns of 12 and 13 steps against the bar, drifting apart and together (Reich), glass */
-    {"MINIMAL PULSE", 4, 0, COMP_WALK, 62, 20, 50, 55, 0, 3, 1038,
+    {"MINIMAL PULSE", 4, 0, COMP_PEDAL, 62, 20, 50, 55, 0, 3, 1038,
      {{P_BASS},
       {6, 3, 1, 40, 36, 12, 7, 0, 100, 2, 2, 30, 35, 2, 15, 10, 30, 35, 6, 15, 0, 0, 45, 4, 0},
       {2, 7, 1, 38, 64, 13, 13, 0, 100, 2, 2, 32, 45, 3, 20, 6, 30, 35, 9, 18, 0, 0, 40, 4, 0},
       {E(GLASS, 55, 8, 6, 1, 20, 1, 40, 60, 45, 4, 35, 45, 25, 60, 20, 35, 40, 10)}}},
     /* DARK AMBIENT: a drone under everything, deep voices in phrygian, a hall that never ends */
-    {"DARK AMBIENT", 1, 3, COMP_DEEP, 30, 20, 30, 92, 0, 3, 1139,
+    {"DARK AMBIENT", 1, 3, COMP_DARK, 30, 20, 30, 92, 0, 3, 1139,
      {{3, 5, 1, 52, 50, 16, 1, 0, 100, 1, 60, 95, 30, 1, 20, 30, 20, 70, 3, 30, 0, 0, 95, 5, 0},
-      {P_DUB},
+      {5, 10, 1, 30, 40, 16, 3, 2, 80, 3, 30, 80, 30, 3, 20, 10, 60, 70, 7, 20, 0, 0, 120, 0, 0},
       {5, 7, 1, 30, 62, 11, 5, 0, 85, 3, 6, 46, 46, 3, 20, 10, 40, 45, 7, 22, 0, 0, 32, 20, 0},
       {E(ABYSS, 70, 16, 7, 1, 25, 1, 80, 90, 35, 5, 55, 60, 25, 95, 15, 45, 45, 15)}}},
     /* IDM GLITCH: bass in 7, glitch in 11, cellular noise in 9 steps: rhythms that never line up, Xenakis clouds */
@@ -161,7 +163,7 @@ static const Preset presets[NSCENES] = {
       {E(XENAKIS, 50, 4, 6, 3, 55, 3, 30, 45, 55, 5, 45, 40, 30, 55, 45, 60, 25, 30)}}},
     /* BEATING DRONES: eight partials-voices held long in the harmonic series, beating against each other; difference
      * tones and a phantom melody (the illusions) */
-    {"BEATING DRONES", 2, 5, COMP_DEEP, 35, 15, 45, 80, 0, 3, 1341,
+    {"BEATING DRONES", 2, 5, COMP_COSMIC, 35, 15, 45, 80, 0, 3, 1341,
      {{P_BASS},
       {P_DUB},
       {2, 7, 1, 36, 64, 16, 4, 0, 85, 2, 8, 42, 52, 3, 20, 6, 29, 38, 9, 18, 0, 0, 33, 20, 0},
@@ -169,13 +171,13 @@ static const Preset presets[NSCENES] = {
     /* LO-FI KEYS: soft detuned string chords on a swung walk, a round bass, hats */
     {"LO-FI KEYS", 5, 0, COMP_WALK, 55, 35, 38, 50, 35, 3, 1442,
      {{0, 2, 1, 56, 50, 16, 5, 0, 90, 2, 6, 40, 15, 1, 10, 8, 6, 10, 5, 15, 0, 0, 55, 15, 0},
-      {P_DUB},
+      {5, 10, 1, 30, 58, 16, 5, 1, 85, 2, 8, 50, 25, 2, 15, 12, 35, 40, 6, 12, 0, 0, 60, 0, 0},
       {7, 0, 1, 22, 62, 16, 7, 2, 80, 2, 1, 16, 45, 2, 20, 6, 10, 20, 9, 18, 0, 0, 16, 15, 0},
       {E(TABLE, 70, 4, 4, 1, 20, 1, 35, 55, 30, 4, 45, 45, 25, 60, 25, 40, 50, 25)}}},
     /* ARP RUSH: a fast arpeggio climbing over an ascending form, offbeat bass, a shimmer */
-    {"ARP RUSH", 9, 2, COMP_ASCENT, 85, 40, 70, 65, 0, 3, 1543,
+    {"ARP RUSH", 9, 2, COMP_COSMIC, 85, 40, 70, 65, 0, 3, 1543,
      {{0, 0, 1, 60, 50, 16, 8, 1, 100, 1, 2, 18, 25, 1, 30, 4, 4, 3, 9, 10, 0, 0, 24, 5, 0},
-      {P_DUB},
+      {2, 10, 1, 34, 38, 16, 7, 0, 90, 3, 4, 35, 40, 3, 25, 8, 45, 45, 9, 15, 0, 0, 40, 0, 0},
       {2, 8, 1, 36, 64, 16, 6, 0, 92, 3, 8, 42, 50, 3, 20, 6, 29, 40, 9, 18, 0, 0, 36, 18, 0},
       {E(SHIMMER, 66, 8, 7, 1, 20, 1, 40, 60, 50, 6, 40, 55, 30, 70, 20, 40, 35, 5)}}},
 };

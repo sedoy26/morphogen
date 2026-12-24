@@ -296,6 +296,8 @@ static int degree(int d)
 }
 #include "harmony.inc"
 static void keys_arp(int on); /* (ensemble.inc: ARP, the held keys as the pulse's notes) */
+static int mot_degree(int i, int bar, int strong); /* (ensemble.inc: the motif's i-th note, for a grid layer) */
+static int motif_hit[4];
 static int cv_arp;
 /* what the pictures hear of a note: its pitch class and onset, and (a key, or a melody's line) the zoom's steering */
 static void vis_note(int n, int l, float hv, int manual)
@@ -498,6 +500,7 @@ void morph_init(int rate)
     vis_notes = 0;
     for (int j = 0; j < 8; j++) vis_prevpitch[j] = 0;
     convergence_reset();
+    for (int l = 0; l < 4; l++) motif_hit[l] = 0;
     for (int i = 0; i < 16; i++) v[i] = (Voice){0};
     for (int l = 0; l < 4; l++) {
         int d[LPARAMS] = {l,
@@ -568,7 +571,7 @@ void morph_layer_set(int l, int p, int val)
     int hi = 100, lo = 0;
     switch (p) {
     case MACHINE: hi = 15; break; /* the ensemble's 16 timbres; a synth layer plays machine min(m, 7) */
-    case GEN: hi = 9; break;
+    case GEN: hi = 10; break; /* (10: MOTIF) */
     case MODE: hi = 3; break;
     case LENGTH:
         lo = 1;
@@ -939,7 +942,8 @@ static void advance(void)
         uint32_t rv = (cfg[FREEZE] || p[LOCK] || (fxmask & (1 << 4)))
                           ? (uint32_t)(k * 7919 + l * 131 + cfg[SEED] * 17)
                           : random_l(l);
-        if (!cfg[FREEZE] && !p[LOCK] && !(fxmask & (1 << 4)) && s % 32 == 0 &&
+        if (k == 0) motif_hit[l] = 0; /* (MOTIF: the motif from its start each time round the pattern) */
+        if (!cfg[FREEZE] && !p[LOCK] && !(fxmask & (1 << 4)) && s % 32 == 0 && p[GEN] != 10 &&
             rv % 100 < (uint32_t)((cfg[EVO] + p[MUTATION]) / 2)) {
             if (p[GEN] == 1) {
                 save_undo();
@@ -972,6 +976,8 @@ static void advance(void)
             if (rv % 100 < (uint32_t)(25 + cfg[EVO] / 2)) d = markov_degree(l, d, k, rv >> 8);
         } else if (g == 8 && !cfg[FREEZE] && !p[LOCK] && !(fxmask & (1 << 4)))
             d = counter_degree(l, d, k);
+        else if (g == 10) /* MOTIF: the ensemble's own motif, a note a hit, developed through the form */
+            d = mot_degree(motif_hit[l]++, pos / 16, k % 4 == 0);
         cursor[l] = d;
         if (fxmask & (1 << 6)) d = 6 - d;
         int machine = p[MACHINE] > 7 ? 7 : p[MACHINE], dur = (int)(beat * morph_gate_beats(p[GATE])), bar = (pos / 16) % 8;
@@ -1721,7 +1727,7 @@ void morph_scene_set(int s, int field, int value)
         int i = field % LPARAMS, lo = 0, hi = 100;
         switch (i) {
         case MACHINE: hi = 15; break;
-        case GEN: hi = 9; break;
+        case GEN: hi = 10; break; /* (10: MOTIF) */
         case MODE: hi = 3; break;
         case LENGTH:
             lo = 1;

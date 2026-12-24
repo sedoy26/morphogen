@@ -89,11 +89,13 @@ static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0)
 /* taken at d95c028, before the new timbres and illusions */
 /* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
  * keys on their own voices, the rest bit for bit the same without them) */
-static const uint32_t GOLDEN_NOPULSE[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0xcee8a3afu,
-                                            0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xf4ee0395u};
+/* (4 and 8 since their COSMIC form) */
+static const uint32_t GOLDEN_NOPULSE[8] = {0x50a706dbu, 0xdaff7581u, 0xb4541a97u, 0x60888b5eu,
+                                            0xa16cd5c7u, 0x1e6597eeu, 0xe238076du, 0xfb46ca7du};
 /* (and with the pulse, each scene's own) */
-static const uint32_t GOLDEN[8] = {0x9d209992u, 0x03d7f5f5u, 0xc2d2285du, 0x460639ecu,
-                                    0x02581dc7u, 0xdf98c1b5u, 0xd14d2874u, 0x04bd46e0u};
+/* (since the motif phrases and the stars) */
+static const uint32_t GOLDEN[8] = {0xb8ffbe75u, 0x440cb729u, 0xe541d703u, 0x4674f1a5u,
+                                    0x2ff4195cu, 0x7faa7f5bu, 0xffa29027u, 0x3a86cd23u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, two spare; timbres 0..15 */
@@ -611,7 +613,8 @@ int main(int argc, char **argv)
     }
     for (int s = 0; s < 8; s++) {
         uint32_t h = render_hash(s, 10);
-        snprintf(what, sizeof what, "scene %d: no pulse, no phrases: the sound before them", s + 1);
+        snprintf(what, sizeof what, "scene %d: no pulse, no phrases: the sound before them (hash %08x)", s + 1,
+                 (unsigned)h);
         check(what, h == GOLDEN_NOPULSE[s], s + 1);
     }
     pulse_off = 0;

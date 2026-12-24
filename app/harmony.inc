@@ -8,12 +8,19 @@
  * Every 32 bars the key centre may move a fourth up and, 32 bars later, back home.
  * All of it is deterministic from SEED (its own random stream, so the layers' streams are untouched). */
 
-enum { COMP_MANUAL, COMP_DEEP, COMP_ASCENT, COMP_CINEMATIC, COMP_WALK, COMP_N };
+/* COSMIC is a 16-bar form whose key lifts a major third every 16 bars (home, +4, +8, home: the three keys a major
+ * third apart, each arrival a new sky); PEDAL two chords, hypnotic (dub, minimal); DARK the flat second against the
+ * tonic (phrygian's own), sinking. (the numbers kept from release to release: sessions store them) */
+enum { COMP_MANUAL, COMP_DEEP, COMP_ASCENT, COMP_CINEMATIC, COMP_WALK, COMP_COSMIC, COMP_PEDAL, COMP_DARK, COMP_N };
 
-static const uint8_t harmony_forms[3][16] = {
+static const uint8_t harmony_forms[COMP_N - 1][16] = {
     {0, 0, 3, 3, 5, 5, 4, 4, 5, 5, 3, 3, 0, 6, 4, 4}, /* DEEP: i iv VI v | VI iv i VII v */
     {0, 0, 2, 2, 3, 3, 5, 4, 0, 2, 3, 5, 6, 6, 4, 4}, /* ASCENT: rising roots, harmonic rhythm doubling */
     {0, 0, 5, 5, 2, 2, 6, 6, 0, 0, 5, 5, 3, 3, 4, 4}, /* CINEMATIC: i VI III VII | i VI iv v */
+    {0},                                              /* (WALK: generated) */
+    {0, 0, 5, 5, 2, 2, 6, 6, 0, 0, 3, 3, 5, 5, 6, 6}, /* COSMIC: i VI III VII | i iv VI VII, the VII lifting */
+    {0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 3, 3, 5, 6}, /* PEDAL: i iv i | i iv VI VII */
+    {0, 0, 1, 1, 0, 0, 6, 6, 0, 0, 1, 1, 5, 5, 1, 0}, /* DARK: i bII i VII | i bII VI bII i */
 };
 
 /* walk weights, from (row) to (column) */
@@ -85,6 +92,14 @@ static int harmony_chord(int bar)
 {
     int b = bar % 16;
     if (composition >= COMP_DEEP && composition <= COMP_CINEMATIC) return harmony_forms[composition - 1][b];
+    if (composition == COMP_COSMIC && b == 0 && bar > 0) { /* the lift: home, +4, +8, home */
+        static const uint8_t OFF[4] = {0, 4, 8, 0};
+        if (!key_moved) key_home = cfg[ROOT]; /* (home: where it was when not lifted; ROOT by hand clears key_moved) */
+        int off = OFF[(bar / 16) % 4];
+        cfg[ROOT] = (key_home + off) % 12;
+        key_moved = off != 0;
+    }
+    if (composition >= COMP_COSMIC) return harmony_forms[composition - 1][b];
     /* WALK */
     int slot = (bar % 8) / 2;
     if (bar % 8 == 0) {

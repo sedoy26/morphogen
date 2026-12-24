@@ -304,7 +304,7 @@ static void scene_data_test(void)
     morph_scene_set(2, 32 + 29, 9);                 /* OCTAVE: 0 .. 4 */
     morph_scene_set(2, 32 + 4 * LP + 128 + 3, 50);  /* echo TIME: 0 .. 4 */
     morph_scene_set(2, 32 + 4 * LP + 128 + 4, 300); /* echo FEEDBACK: 0 .. 95 */
-    CHECK(morph_scene_get(2, 32) == 15 && morph_scene_get(2, 16) == 4 && morph_scene_get(2, 37) == 1 &&
+    CHECK(morph_scene_get(2, 32) == 15 && morph_scene_get(2, 16) == 7 && /* (the last form, DARK) */ morph_scene_get(2, 37) == 1 &&
               morph_scene_get(2, 32 + 29) == 4 && morph_scene_get(2, 32 + 4 * LP + 128 + 3) == 4 &&
               morph_scene_get(2, 32 + 4 * LP + 128 + 4) == 95,
           "scene data clamped");

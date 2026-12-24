@@ -100,17 +100,41 @@ static struct {
     int voice, last;        /* the voice singing (-1: none), the one last sung (gliding back) */
     int n, i, wait;         /* its notes, the one now, sixteenths to the next */
     float notes[7], cur;    /* the notes (as the voices' targets), the one sung now */
+    uint8_t lens[7];        /* each note's length, sixteenths */
     float lift[EN_N];       /* how far each voice stands out (0 .. 1): its own, so one still sinking back when
                              * the next phrase starts keeps sinking */
     uint32_t rng;
-} phr = {-1, -1, 0, 0, 0, {0}, 0, 0, 1};
+} phr = {-1, -1, 0, 0, 0, {0}, 0, {0}, {0}, 1};
+/* the scene's motif: the phrases' melody. Its steps (scale steps) and rhythm, made from the scene's SEED, developed
+ * through the form, four bars a part: the statement, its sequence (a step higher), the question (climbing), the
+ * answer (falling home); EVOLVE redraws a step of it now and then (every 32 bars, EVOLVE's chance) */
+static struct {
+    int8_t step[6];
+    uint8_t len[7];
+    int valid, seed, epoch;
+    uint32_t rng;
+} mot;
 static float phr_force = -9; /* (the tests: the activity forced, 0 .. 1; else vis_activity) */
+/* the stars (with the phrases: none at OFTEN 0): at a chord change, now and then (the scene's share, scene_stars), a voice of the drift soars to a high
+ * tone of the new chord (root, third, fifth, ninth: an octave or more over it), holds it three beats, sinks back */
+static struct {
+    int voice, wait, chord, root;
+    float cur, lift[EN_N];
+} star = {-1, 0, -1, -1, 0, {0}};
+static int star_force = -1; /* (the tests: the share forced, 0 .. 100; else the scene's) */
 #ifdef PUL_LOG
+#define STAR_LOGN 128
+static struct star_entry {
+    float from, pitch;
+    int root, chord;
+} star_log[STAR_LOGN];
+static int star_logn;
 #define PHR_LOGN 128
 static struct phr_entry {
     long t;
-    int voice, n, h[3], hn;
+    int voice, n, h[3], hn, root, chord;
     float notes[7]; /* (as heard: with the OCTAVE) */
+    uint8_t lens[7];
 } phr_log[PHR_LOGN];
 static int phr_logn;
 static float phr_dev_dbg, phr_lift_dbg;
@@ -173,6 +197,8 @@ static void convergence_reset(void)
     arp_n = arp_six = 0;
     arp_count = 0;
     phr.voice = phr.last = -1;
+    mot = (__typeof__(mot)){0};
+    star = (__typeof__(star)){-1, 0, -1, -1, 0, {0}};
     for (int j = 0; j < EN_N; j++) phr.lift[j] = 0;
     phr.rng = 1;
     cv_timbre_reset();
@@ -895,11 +921,126 @@ static uint32_t phr_next(void)
     return phr.rng;
 }
 static float phr_pitch(int d) { return (float)(36 + cfg[ROOT] + degree(d)); }
-/* a phrase note's length in sixteenths: an eighth or a quarter, longer when settled */
-static int phr_len(void)
+static uint32_t mot_next(void)
 {
-    float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1), tp = .5f + .5f * ten;
-    return (float)(phr_next() & 1023) < 1024.f * (.25f + .5f * (1 - tp)) ? 4 : 2;
+    mot.rng ^= mot.rng << 13;
+    mot.rng ^= mot.rng >> 17;
+    mot.rng ^= mot.rng << 5;
+    return mot.rng;
+}
+static int mot_draw(int dir) /* a step: mostly on in its direction, by a step or two, now and then a leap */
+{
+    uint32_t r = mot_next() % 100u;
+    if (r < 28) dir = -dir;
+    int size = r % 10u < 6 ? 1 : r % 10u < 9 ? 2 : 3;
+    return dir * size;
+}
+static int mot_rise(int n);
+static void mot_make(void)
+{
+    static const uint8_t RHYTHM[4][7] = {{4, 2, 2, 4, 2, 2, 8}, {2, 2, 4, 2, 2, 4, 8},
+                                         {6, 2, 4, 4, 2, 2, 8}, {4, 4, 2, 2, 4, 2, 6}};
+    mot.rng = (uint32_t)(cfg[SEED] + 7) * 0x9E3779B1u | 1;
+    int dir = mot_next() & 1 ? 1 : -1;
+    for (int i = 0; i < 6; i++) {
+        mot.step[i] = (int8_t)mot_draw(dir);
+        dir = mot.step[i] > 0 ? 1 : -1;
+    }
+    for (int n = 3; n <= 7; n++) /* (never level: every phrase length rises or falls) */
+        if (mot_rise(n) == 0) mot.step[n - 2] = (int8_t)(mot.step[n - 2] + (mot.step[n - 2] >= 0 ? 1 : -1));
+    const uint8_t *r = RHYTHM[mot_next() % 4u];
+    for (int i = 0; i < 7; i++) mot.len[i] = r[i];
+    mot.valid = 1;
+    mot.seed = cfg[SEED];
+    mot.epoch = step / 512;
+}
+static int mot_rise(int n) /* the motif's net steps over a phrase of n notes */
+{
+    int r = 0;
+    for (int i = 0; i < n - 1 && i < 6; i++) r += mot.step[i];
+    return r;
+}
+static void mot_evolve(void) /* every 32 bars, EVOLVE's chance: a step redrawn */
+{
+    int e = step / 512;
+    if (e == mot.epoch) return;
+    mot.epoch = e;
+    if ((int)(mot_next() % 100u) >= cfg[EVO]) return;
+    int i = (int)(mot_next() % 6u);
+    mot.step[i] = (int8_t)mot_draw(i ? (mot.step[i - 1] > 0 ? 1 : -1) : 1);
+    for (int n = 3; n <= 7; n++)
+        if (mot_rise(n) == 0) mot.step[n - 2] = (int8_t)(mot.step[n - 2] + (mot.step[n - 2] >= 0 ? 1 : -1));
+}
+/* the nearest degree to d on a tone of the chord (root, third, fifth: the scale's steps 0, 2, 4 from it), arrived at
+ * from prev the way the melody was going (dir), never on prev itself */
+static int is_chord_tone(int e)
+{
+    int cnt = cfg[SCALE] == 5 ? 5 : 7, m = ((e - cfg[CHORD]) % cnt + cnt) % cnt;
+    return m == 0 || m == 2 || m == 4;
+}
+static int chord_tone(int d, int prev, int dir)
+{
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 2; k++) {
+            int e = d + (k ? -dir : dir) * r;
+            if (is_chord_tone(e) && e != prev && (e - prev) * dir > 0) return e;
+        }
+    for (int r = 0; r < 4; r++) /* (none that way: the nearest) */
+        for (int k = 0; k < 2; k++)
+            if (is_chord_tone(d + (k ? -r : r))) return d + (k ? -r : r);
+    return d;
+}
+/* a sixteenth: the star's hold; at a bar whose chord is new, perhaps a star */
+static void star_step(int voices)
+{
+    if (star.voice >= 0) {
+        if (--star.wait <= 0) star.voice = -1; /* (it sinks back: the drift's own glide takes it home) */
+        return;
+    }
+    if (step % 16) return;
+    int changed = cfg[CHORD] != star.chord || cfg[ROOT] != star.root;
+    star.chord = cfg[CHORD], star.root = cfg[ROOT];
+    int share = star_force >= 0 ? star_force : scene_stars[cfg[SCENE] % NSCENES];
+    if (!changed || (int)(mot_next() % 100u) >= share) return;
+    int j = -1; /* the highest voice sounding with an octave's room over it (to 88), not the phrase's */
+    for (int k = 0; k < voices && k < EN_N; k++)
+        if (cv[k].env >= .5f && k != phr.voice && cv[k].pitch <= 76 && (j < 0 || cv[k].pitch > cv[j].pitch)) j = k;
+    if (j < 0) return;
+    float from = cv[j].pitch, to = -1;
+    for (int d = 0; d < 80 && to < 0; d++) { /* the lowest chord tone or ninth an octave over it */
+        int m = ((d - cfg[CHORD]) % 7 + 7) % 7;
+        float x = phr_pitch(d);
+        if (x >= from + 11.5f && (is_chord_tone(d) || (cfg[SCALE] != 5 && m == 1))) to = x;
+    }
+    if (to < 0 || to > 90) return;
+    star.voice = j;
+    star.cur = to;
+    star.wait = 12;
+    vis_note(bound((int)(to + 12.f * (bound(lp[cv_layer][OCTAVE], 0, 4) - 2) + .5f), 0, 127), cv_layer, .6f, 0);
+#ifdef PUL_LOG
+    if (star_logn < STAR_LOGN) star_log[star_logn] = (struct star_entry){from, to, cfg[ROOT], cfg[CHORD]};
+    star_logn++;
+#endif
+}
+/* MOTIF (a grid layer's GEN 10): the motif's i-th note as a degree from the chord's root, the form's part by the bar
+ * (statement, a step higher, the climbing form, the falling form), within -3 .. 9; strong: on a chord tone */
+static int mot_degree(int i, int bar, int strong)
+{
+    if (!mot.valid || mot.seed != cfg[SEED]) mot_make();
+    int role = (bar / 4) % 4, n = 7, d = role == 1 ? 1 : 0;
+    int flip = (role == 2 && mot_rise(n) < 0) || (role == 3 && mot_rise(n) > 0);
+    for (int j = 0; j < i % 7; j++) d += flip ? -mot.step[j] : mot.step[j];
+    while (d > 9) d -= 7;
+    while (d < -3) d += 7;
+    if (strong) {
+        int cnt = cfg[SCALE] == 5 ? 5 : 7;
+        for (int r = 0; r < 3; r++)
+            for (int k = 0; k < 2; k++) {
+                int e = d + (k ? -r : r), m = (e % cnt + cnt) % cnt;
+                if (m == 0 || m == 2 || m == 4) return e;
+            }
+    }
+    return d;
 }
 /* a sixteenth: the phrase's next note; at a bar, perhaps a new phrase (OFTEN, more when the music is busy) */
 static void phrase_step(int voices, const int *p)
@@ -913,7 +1054,7 @@ static void phrase_step(int voices, const int *p)
             return;
         }
         phr.cur = phr.notes[phr.i];
-        phr.wait = phr_len();
+        phr.wait = phr.lens[phr.i];
         vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0);
         return;
     }
@@ -930,7 +1071,7 @@ static void phrase_step(int voices, const int *p)
     int j = -1;
     if (heard_n) base = heard[0] - oct;
     for (int k = 0; k < voices && k < EN_N; k++) {
-        if (cv[k].env < .5f) continue;
+        if (cv[k].env < .5f || k == star.voice) continue; /* (a voice soaring as a star is not to be had) */
         if (base < 0) base = cv[k].pitch;
         if (j < 0 || absf(cv[k].pitch - base) < absf(cv[j].pitch - base)) j = k;
     }
@@ -938,6 +1079,10 @@ static void phrase_step(int voices, const int *p)
     int d = 0;
     for (int k = -14; k < 64; k++)
         if (absf(phr_pitch(k) - base) < absf(phr_pitch(d) - base)) d = k;
+    if (!mot.valid || mot.seed != cfg[SEED]) mot_make();
+    mot_evolve();
+    int role = (step / 64) % 4; /* the form's four-bar parts: statement, sequence, question, answer */
+    if (role == 1) d += 1;
     int n = 3 + (fxp[FX_HLEN] * 4 + 50) / 100;
     float span = 4.f + (fxp[FX_HRANGE] * 8 + 50) / 100, lo = phr_pitch(d), hi = lo;
     int c[2] = {0, 0}; /* the answer: the last three heard's steps, turned over */
@@ -948,7 +1093,10 @@ static void phrase_step(int voices, const int *p)
     }
     phr.notes[0] = phr_pitch(d);
     for (int q = 1; q < n; q++) {
-        int dir = phr_next() & 1 ? 1 : -1, st = 1 + (phr_next() & 1);
+        int m = mot.step[q - 1], st = m < 0 ? -m : m;
+        /* the question: the motif or its inversion, whichever climbs; the answer the one that falls */
+        int flip = (role == 2 && mot_rise(n) < 0) || (role == 3 && mot_rise(n) > 0);
+        int dir = (m > 0) != flip ? 1 : -1;
         if (q <= 2 && c[q - 1] && (float)(phr_next() & 1023) < 1024.f * fxp[FX_HANSWER] * .01f) dir = c[q - 1];
         int e = d + dir * st;
         for (int t = 0; t < 3; t++) { /* within RANGE's span: turned back, a smaller step, or held */
@@ -956,16 +1104,36 @@ static void phrase_step(int voices, const int *p)
             if (maxf(hi, x) - minf(lo, x) <= span) break;
             e = t == 0 ? d - dir * st : t == 1 ? d - dir : d;
         }
+        if (q == n - 1) { /* the last note on a tone of the chord, if that stays within the span */
+            int f = chord_tone(e, d, e > d ? 1 : e < d ? -1 : dir);
+            float x = phr_pitch(f);
+            if (maxf(hi, x) - minf(lo, x) <= span || f == e) e = f;
+            else {
+                for (int g = e - 3; g <= e + 3; g++) {
+                    float y = phr_pitch(g);
+                    if (is_chord_tone(g) && maxf(hi, y) - minf(lo, y) <= span) {
+                        e = g;
+                        break;
+                    }
+                }
+            }
+        }
         d = e;
         phr.notes[q] = phr_pitch(d);
         lo = minf(lo, phr.notes[q]);
         hi = maxf(hi, phr.notes[q]);
     }
+    /* the rhythm: the motif's, the last note held; settled music (low tension) a little slower */
+    float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1);
+    for (int q = 0; q < n; q++) {
+        int L = q == n - 1 ? mot.len[6] : mot.len[q];
+        phr.lens[q] = (uint8_t)(ten < -.3f && L < 8 ? L + 2 : L);
+    }
     phr.voice = j;
     phr.n = n;
     phr.i = 0;
     phr.cur = phr.notes[0];
-    phr.wait = phr_len();
+    phr.wait = phr.lens[0];
     vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0);
 #ifdef PUL_LOG
     if (phr_logn < PHR_LOGN) {
@@ -975,7 +1143,9 @@ static void phrase_step(int voices, const int *p)
         e->n = n;
         e->hn = heard_n;
         for (int k = 0; k < 3; k++) e->h[k] = heard[k];
-        for (int k = 0; k < n; k++) e->notes[k] = phr.notes[k] + oct;
+        for (int k = 0; k < n; k++) e->notes[k] = phr.notes[k] + oct, e->lens[k] = phr.lens[k];
+        e->root = cfg[ROOT];
+        e->chord = cfg[CHORD];
     }
     phr_logn++;
 #endif
@@ -1004,6 +1174,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         phr.last = phr.voice;
         phr.voice = -1;
     }
+    if (!on) star.voice = -1;
     cv_gain += ((on ? 1.f : 0.f) - cv_gain) / (1 + sr * (on ? .25f : .6f));
     if (cv_gain < .00001f && !on) {
         cv_gain = 0;
@@ -1035,6 +1206,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         if ((cv_arp && arp_n && cfg[RUN]) || (room && on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0))
             if (step >= 0) pulse_step(voices, p, step);
         if (room && on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || phr.voice >= 0)) phrase_step(voices, p);
+        if (room && on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || star.voice >= 0)) star_step(voices);
         if (!room && phr.voice >= 0) phr.last = phr.voice, phr.voice = -1;
     } else if (cfg[RUN])
         cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
@@ -1134,6 +1306,8 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 float desired = home + scatter * (w->wander + w->sway);
                 if (j == phr.voice) /* singing a phrase: its notes, each glided into quickly */
                     w->pitch += (phr.cur - w->pitch) * .3f;
+                else if (j == star.voice) /* a star: soaring up to it, slowly */
+                    w->pitch += (star.cur - w->pitch) * .02f;
                 else {
                     w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
                     if (j == phr.last) { /* after one: gliding back into the drift */
@@ -1234,6 +1408,12 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
 #ifdef PUL_LOG
                     if (up || j == phr.last) phr_lift_dbg = phr.lift[j];
 #endif
+                }
+                if (j == star.voice || star.lift[j] > 0) { /* a star shines out, then fades back */
+                    int up = j == star.voice;
+                    star.lift[j] += (up - star.lift[j]) * (up ? .01f : .004f);
+                    if (!up && star.lift[j] < .0005f) star.lift[j] = 0;
+                    w->amp *= 1 + .6f * star.lift[j];
                 }
                 w->panv = clampf(w->pan * (1 + .5f * scatter) + .18f * scatter * sn(t * .007f + j * .29f), -.9f, .9f);
             }

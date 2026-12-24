@@ -35,6 +35,18 @@ echo "== the screen effects (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/screen_test.c -o "$OUT/screen_test" -lm
 "$OUT/screen_test" | tee "$OUT/screen.log" | tail -1
 grep -q "screen: all ok" "$OUT/screen.log" || { cat "$OUT/screen.log"; fail screen; }
+echo "== the forms (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/harmony_test.c -o "$OUT/harmony_test" -lm
+"$OUT/harmony_test" | tee "$OUT/harmony.log" | tail -1
+grep -q "harmony: all ok" "$OUT/harmony.log" || { cat "$OUT/harmony.log"; fail harmony; }
+echo "== the motif melodies (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/melody_test.c -o "$OUT/melody_test" -lm
+"$OUT/melody_test" | tee "$OUT/melody.log" | tail -1
+grep -q "melody: all ok" "$OUT/melody.log" || { cat "$OUT/melody.log"; fail melody; }
+echo "== the stars (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/stars_test.c -o "$OUT/stars_test" -lm
+"$OUT/stars_test" | tee "$OUT/stars.log" | tail -1
+grep -q "stars: all ok" "$OUT/stars.log" || { cat "$OUT/stars.log"; fail stars; }
 echo "== the VISUALS page's picture settings (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/vistune_test.c -o "$OUT/vistune_test" -lm
 "$OUT/vistune_test" | tee "$OUT/vistune.log" | tail -1

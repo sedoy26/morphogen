@@ -180,7 +180,9 @@ static void cyclic_prep(int world, float e, float c)
     int thr = ten > .3f ? 2 : 3; /* (3 of 8 the next state: spirals form; 2: quicker, wilder waves) */
     int nx[4], ny[4], nn = wl_notes(nx, ny);
     for (int k = 0; k < nn; k++) cyclic_seed(nx[k], ny[k], 4, n);
-    wl.t += dt * (2 + 8 * act); /* steps a second */
+    wl.t += dt * (3 + 8 * act); /* steps a second */
+    wl.z += dt * (.05f + .2f * act); /* the colours' slow drift: a picture never stands still, even in calm music */
+    if (wl.z > 1) wl.z -= 1;
     int steps = 0;
     while (wl.t >= 1 && steps < 4) wl.t -= 1, steps++;
     if (wl.t > 1) wl.t = 0;
@@ -202,7 +204,7 @@ static void cyclic_prep(int world, float e, float c)
         if (changed < 40) cyclic_seed((int)(wl_rand() % WG_W), (int)(wl_rand() % WG_H), 12, n); /* (never still) */
     }
     for (int k = 0; k < 8; k++) /* the states' colours, this picture */
-        cyc.ink[k] = pack(fract_palette(k / (float)n * .8f + .2f * c, cfg[SCENE] & 1));
+        cyc.ink[k] = pack(fract_palette(k / (float)n * .8f + .2f * c + wl.z, cfg[SCENE] & 1));
 }
 static Ink cyclic_px(int x, int y, float c)
 {

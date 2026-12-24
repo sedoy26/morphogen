@@ -151,6 +151,8 @@ key w4 down
 wait 50
 key w4 up
 wait 50
+# (playing, a chord taken from the keys comes at the next bar)
+wait 2500
 expect chord 4
 press SEL
 tap ARP

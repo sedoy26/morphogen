@@ -426,12 +426,12 @@ static const char *const TIMBRES[16] = {"CHOIR",   "GLASS", "ORGAN", "BOWED",   
                                         "REED",    "ABYSS", "GRAIN", "STRING",   "TUBE",    "TABLE",
                                         "PARTIALS", "XENAKIS", "FOLD", "FM6"};
 static const char *const TUNINGS[4] = {"JUST", "QUARTER", "SIXTH", "HARMONIC"};
-static const char *const GENS[10] = {"EUCLID", "TURING", "WALK", "ARP", "CHORD", "DRONE",
-                                     "CELL", "MARKOV", "COUNTER", "CONVERGE"};
+static const char *const GENS[11] = {"EUCLID", "TURING", "WALK", "ARP", "CHORD", "DRONE",
+                                     "CELL", "MARKOV", "COUNTER", "CONVERGE", "MOTIF"};
 static const char *const MODES[4] = {"FOLLOW", "GEN", "RESPOND", "OFF"};
 static const char *const SCALES[6] = {"DORIAN", "MAJOR", "MINOR", "PHRYG", "MIXO", "PENTA"};
 static const char *const ROMAN[7] = {"I", "II", "III", "IV", "V", "VI", "VII"};
-static const char *const FORMS[5] = {"MANUAL", "DEEP", "ASCENT", "CINEMA", "WALK"};
+static const char *const FORMS[8] = {"MANUAL", "DEEP", "ASCENT", "CINEMA", "WALK", "COSMIC", "PEDAL", "DARK"};
 static const char *const NOTES[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const SHAPES[4] = {"SINE", "SQUARE", "TRI", "RANDOM"};
 static const char *const TARGETS[4] = {"INDEX", "PITCH", "AMP", "PAN"};
@@ -617,9 +617,9 @@ static void value_text(const control_t *c, int v, char *b)
     case F_NOTE: s = NOTES[(unsigned)v % 12u]; break;
     case F_SCALE: s = SCALES[(unsigned)v % 6u]; break;
     case F_CHORD: s = ROMAN[(unsigned)v % 7u]; break;
-    case F_FORM: s = FORMS[(unsigned)v % 5u]; break;
+    case F_FORM: s = FORMS[(unsigned)v % 8u]; break;
     case F_MACH: s = MACHINES[(unsigned)v % 8u]; break;
-    case F_GEN: s = GENS[(unsigned)v % 10u]; break;
+    case F_GEN: s = GENS[(unsigned)v % 11u]; break;
     case F_MODE: s = MODES[(unsigned)v % 4u]; break;
     case F_SHAPE: s = SHAPES[(unsigned)v % 4u]; break;
     case F_TARGET: s = TARGETS[(unsigned)v % 4u]; break;
@@ -1047,7 +1047,7 @@ static void draw_footer(void)
         text_cat(t, snap_l[f][L_GEN] == GEN_CONVERGE ? TIMBRES[snap_l[f][L_MACHINE] % 16]
                                                      : MACHINES[snap_l[f][L_MACHINE] % 8]);
         text_cat(t, "/");
-        text_cat(t, GENS[snap_l[f][L_GEN] % 10]);
+        text_cat(t, GENS[snap_l[f][L_GEN] % 11]);
         x = cv_text(x + 8, 2, &FONT_XS, t, (snap_g[G_MASK] >> f & 1) ? C_WHITE : C_DIM);
     }
     t[0] = 0;

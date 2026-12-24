@@ -36,14 +36,14 @@ parts its style needs switched on:
 
 | # | Scene | Key | Harmony | Layers playing | Ensemble |
 |---|---|---|---|---|---|
-| 9 | DUB TECHNO | C minor | 16-bar form | low thump on the beat, dub chords into a long echo, hats | STRING |
+| 9 | DUB TECHNO | C minor | PEDAL | low thump on the beat, dub chords into a long echo, hats | STRING |
 | 10 | ACID LINE | A minor | chord walk | resonant acid bass (turing notes), glitch ticks | FOLD |
-| 11 | MINIMAL PULSE | E dorian | chord walk | two patterns of 12 and 13 steps phasing (Reich) | GLASS |
-| 12 | DARK AMBIENT | C# phrygian | 16-bar form | a drone under everything, an endless hall | ABYSS |
+| 11 | MINIMAL PULSE | E dorian | PEDAL | two patterns of 12 and 13 steps phasing (Reich) | GLASS |
+| 12 | DARK AMBIENT | C# phrygian | DARK | a drone under everything, a slow bell motif, an endless hall | ABYSS |
 | 13 | IDM GLITCH | F# minor | cinematic form | bass in 7, glitch in 11, noise in 9 steps | XENAKIS |
-| 14 | BEATING DRONES | D pentatonic | 16-bar form | the ensemble alone, held long, difference tones | PARTIALS |
-| 15 | LO-FI KEYS | F dorian | chord walk, swung | round bass, hats, soft chords | TABLE |
-| 16 | ARP RUSH | A minor | ascending form | offbeat bass, a fast climbing arpeggio | SHIMMER |
+| 14 | BEATING DRONES | D pentatonic | COSMIC | the ensemble alone, held long, difference tones | PARTIALS |
+| 15 | LO-FI KEYS | F dorian | chord walk, swung | round bass, hats, soft chords, a bell motif | TABLE |
+| 16 | ARP RUSH | A minor | COSMIC | offbeat bass, a fast climbing arpeggio, a motif lead | SHIMMER |
 
 PRESET goes 1 .. 16 and round; MIDI command notes 65 .. 72 pick scenes 1 .. 8 and 86 .. 93 scenes 9 .. 16, Program
 Change 0 .. 15 any. The tempo is the instrument's (or the MPC's clock), not the scene's. The session keeps scenes 1 .. 8
@@ -68,7 +68,18 @@ there, in MIXER, for anyone who wants them); instead:
   many of the voices), STRAY, ACCENT. It follows the tempo or the MPC's clock and stops with the transport.
 - **Phrases** (SEQ: PHRASES): now and then one voice rises out of the drift and sings 3–7 notes of the scale, starting
   near the last thing heard and, with ANSWER, moving against its contour; then it sinks back. OFTEN (more when the
-  music is busy), LENGTH, RANGE, ANSWER.
+  music is busy), LENGTH, RANGE, ANSWER. The notes are the scene's **motif** (its steps and long-short rhythm, made
+  from the scene's seed), developed through the form four bars a part: the statement, its sequence a step higher,
+  the question (the motif or its inversion, whichever climbs), the answer (the one that falls); every phrase ends on a
+  tone of its chord; EVOLVE redraws a step of the motif now and then. A grid layer's generator **MOTIF** plays the
+  same motif, a note a hit, its strong beats on chord tones: the lead and the drift sing one melody.
+- **Stars** (with the phrases: none at OFTEN 0): at a chord change, now and then (each scene its own share, most in
+  BEATING DRONES and DARK AMBIENT), a voice of the drift soars to a high tone of the new chord, an octave or more over
+  it, shines out three beats and sinks back.
+- **Forms** (HARMONY: FORM): MANUAL, DEEP, ASCENT, CINEMA, WALK, and COSMIC (a 16-bar form whose key lifts a major
+  third every 16 bars: home, +4, +8, home), PEDAL (two chords, hypnotic), DARK (the flat second against the tonic).
+  SLOW ASCENT, CONVERGENCE, BEATING DRONES and ARP RUSH take COSMIC. `tests/harmony_test.c`, `melody_test.c` and
+  `stars_test.c` check them.
 - **Keys** (ENV: KEYS): the keys and MIDI notes on the scene's channel play in the ensemble's timbre and tuning, with
   their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
   keep the focused layer's own voice.
