@@ -17,8 +17,13 @@ void morph_sync(void); /* the second core's pending ensemble block back: before 
 float *morph_audio(void);
 void morph_block(int frames);
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int step, int effect);
-extern int morph_step; /* 2: every other pixel, compact, no screen effects (then morph_post on the whole row) */
+extern int morph_step;   /* 2: every other pixel, compact, no screen effects (then morph_post on the whole row) */
+extern int morph_budget; /* a picture's refinement (the deep zooms'), /256 */
 void morph_post(int y, int st, int effect, uint16_t *row);
+void morph_begin(int world, int tick, int energy, int color); /* a picture's setting up (morph_row's first call does it) */
+int morph_fractal(int world);                        /* a camera fractal: morph_px gives its pixels one at a time */
+uint16_t morph_px(int x, int y, int world, int measure); /* (after morph_begin: a pixel of that picture, packed, lit) */
+uint16_t *morph_fine(void);                          /* the shared pool's 240 x 180 pixels (only a camera fractal's) */
 int morph_pattern_get(int l, int i);
 void morph_pattern_set(int l, int i, int d);
 int morph_scene_get(int s, int field);

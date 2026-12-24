@@ -486,7 +486,8 @@ static void reaction_prep(int world, float e, float c)
     float F, K;
     if (ten < .5f) F = .0545f + (.046f - .0545f) * ten * 2, K = .062f + .001f * ten * 2;
     else F = .046f + (.03f - .046f) * (ten - .5f) * 2, K = .063f - .006f * (ten - .5f) * 2;
-    int steps = 6 + (int)(6 * act);
+    int steps = (6 + (int)(6 * act)) * morph_budget / 256; /* (fewer a picture, as there are more of them) */
+    if (steps < 2) steps = 2;
     static float pu[RD_W], pv[RD_W], cu[RD_W], cvv[RD_W], fu[RD_W], fv[RD_W];
     for (int it = 0; it < steps; it++) {
         for (int i = 0; i < RD_W; i++) fu[i] = rd.u[0][i], fv[i] = rd.v[0][i], pu[i] = rd.u[RD_H - 1][i],
@@ -696,8 +697,12 @@ static void nebula_prep(int world, float e, float c)
     neb.t += dt * (.05f + .4f * act);
     if (neb.t > 1000) neb.t -= 1000;
     float w = 1.2f + 2.8f * ten, t = neb.t;
-    /* (computed on a 61 x 46 lattice, every other cell of the grid, then filled in between: a quarter of the work) */
-    for (int j = 0; j < 90; j += 2)
+    /* (computed on a 61 x 46 lattice, every other cell of the grid, then filled in between: a quarter of the work;
+     * with less of the app's budget (morph_budget) every K-th lattice row a picture, in turn: the field drifts slowly) */
+    static int neb_phase;
+    const int K = morph_budget >= 230 ? 1 : morph_budget >= 120 ? 2 : morph_budget >= 80 ? 3 : 4;
+    neb_phase = (neb_phase + 1) % K;
+    for (int j = 2 * neb_phase; j < 90; j += 2 * K)
         for (int i = 0; i < 120; i += 2) {
             float x = i * .025f, y = j * .025f;
             float qx = wl_fbm(x + t * .3f, y, 1), qy = wl_fbm(x + 5.2f, y + 1.3f - t * .2f, 2);
@@ -965,7 +970,11 @@ static void flow_prep(int world, float e, float c)
             int q = (int)(wl_rand() % FLW_N);
             flw.x[q] = nx[i] * 2 + (wl_randf() - .5f) * 10, flw.y[q] = ny[i] * 2 + (wl_randf() - .5f) * 10;
         }
-    for (int k = 0; k < FLW_N; k++) {
+    /* (the particles a picture: fewer, with less of the app's budget, as there are more pictures; in turn) */
+    static int flw_k0;
+    const int nk = FLW_N * (morph_budget > 256 ? 256 : morph_budget < 96 ? 96 : morph_budget) / 256;
+    for (int n = 0; n < nk; n++) {
+        const int k = (flw_k0 + n) % FLW_N;
         float x = flw.x[k], y = flw.y[k];
         for (int s = 0; s < 2; s++) {
             float ex = .5f, nx0 = x * sc, ny0 = y * sc;
@@ -987,6 +996,7 @@ static void flow_prep(int world, float e, float c)
             x = wl_randf() * 240, y = wl_randf() * 180;
         flw.x[k] = x, flw.y[k] = y;
     }
+    flw_k0 = (flw_k0 + nk) % FLW_N;
 }
 static Ink flow_px(int x, int y, float c)
 {

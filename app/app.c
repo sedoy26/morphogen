@@ -1122,70 +1122,323 @@ static uint32_t bars_hash(uint32_t now)
     return h;
 }
 
-/* the visual world, a strip of 12 rows at a time, shown whole when its last row is drawn. draw_rows(n): the next
- * n rows at most, to the strip's end; 1 at the picture's end */
-static uint16_t strip_px[12 * 240];
-/* the worlds drawn at half the resolution each way, the pixels between them their neighbours' mean (measured on the
- * FM-1: those under ~10 pictures a second at full resolution); the deep zooms (9, 12, 20) and the drawn figures (2, 7)
- * draw their own rows */
-static const uint8_t HALF[NWORLDS] = {1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1,
-                                      1, 1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1};
-static uint16_t half_row[2][120]; /* two computed rows (every other row of the picture), by their number */
-static int half_k[2] = {-1, -1};
-static uint32_t half_tick;
-static uint16_t mean565(uint16_t a, uint16_t b) { return (uint16_t)(((a & 0xF7DEu) + (b & 0xF7DEu)) >> 1); }
-static const uint16_t *half_get(int k, int world)
+/* draw_rows(n): the picture's next n computed rows at most; at its last, the picture shown; 1 then */
+/* The picture: the world computed into a small buffer, a row at a time between everything else (lr_w x lr_h: every
+ * lr_sx-th pixel of every lr_sy-th row); once whole, scaled up to 240 x 180 (each pixel between the computed ones
+ * their blend), through the screen effects, and sent in 15 strips of 12 rows, a strip a millisecond after the last
+ * (as the panel's bus takes it; the strips in turn in the canvas's two halves) while the next picture's rows are
+ * computed: the screen changes a whole picture at once, never a line moving down it.
+ * The detail adapts, each world its own (LR_LEVELS, finest first), to a picture every LR_PERIOD (24 a second): from
+ * the period and how much of it the pixels took, the finest level whose period fits. A world whose time goes into
+ * each picture whatever its pixels (a deep zoom's refinement) keeps its detail: fewer pixels would not make it
+ * faster. A level held for LR_HOLD pictures at least (detail does not flicker) */
+#define LR_PERIOD (41600u * PLAT_TICKS_PER_US)
+#define LR_HOLD 12
+#define LR_STRIPS 15
+#define LR_GAP (1100u * PLAT_TICKS_PER_US) /* (a strip's 5.8 KB through the panel's bus) */
+static const uint8_t LR_LEVELS[][2] = {{2, 2}, {2, 3}, {3, 3}, {3, 4}, {4, 4}, {4, 5}, {5, 5}, {5, 6}, {6, 6}};
+#define LR_NLEV ((int)(sizeof LR_LEVELS / sizeof LR_LEVELS[0]))
+static uint16_t lr_buf[120 * 90];
+static int lr_sx = 2, lr_sy = 2, lr_w = 120, lr_h = 90, lr_k;
+static uint8_t lr_level[NWORLDS], lr_held[NWORLDS];
+static int16_t lr_budget[NWORLDS]; /* each world's refinement, /256 (0: not yet, 256) */
+static uint32_t lr_done, lr_pix;      /* when the last picture's rows were done; this one's rows after its first, ticks */
+static uint32_t lr_per[NWORLDS], lr_pf[NWORLDS]; /* each world's period (smoothed) and its pixels' share of it (/256) */
+static uint32_t pic_cmp, pic_blt; /* the pictures' computing and sending, ticks, summed (the VISUALS readout) */
+/* the picture being shown: its scale, effects, the next strip to go (LR_STRIPS: none), when the last went, and how
+ * much of lr_buf it still reads (its rows from pr_free on) */
+static int pr_strip = LR_STRIPS, pr_sx, pr_sy, pr_w, pr_h, pr_fx, pr_stp, pr_ka, pr_kb;
+static const uint16_t *pr_buf = lr_buf; /* (lr_buf, or a camera fractal's whole picture: morph_fine) */
+static uint32_t pr_free = ~0u, pr_at;
+static uint32_t spread565(uint16_t p) { return ((uint32_t)p | (uint32_t)p << 16) & 0x07E0F81Fu; }
+static uint32_t blend565(uint32_t a, uint32_t b, uint32_t w) { return ((a * (32u - w) + b * w) >> 5) & 0x07E0F81Fu; }
+static uint8_t lr_xi[240], lr_xw[240]; /* each screen column's computed pixel and its next one's weight (/32) */
+static int lr_xs;                       /* (the scale they are for) */
+static void lr_expand(int k, uint32_t *e) /* the shown picture's row k, scaled up across (spread: 565 apart) */
 {
-    for (int i = 0; i < 2; i++)
-        if (half_k[i] == k) return half_row[i];
-    int i = half_k[0] < half_k[1] ? 0 : 1; /* (the older) */
-    morph_step = 2;
-    const uint16_t *p = morph_row(VIS_Y0 + 2 * k, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
-                                  snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
-    morph_step = 1;
-    for (int x = 0; x < 120; x++) half_row[i][x] = p[x];
-    half_k[i] = k;
-    return half_row[i];
-}
-static const uint16_t *half_line(int y, int world) /* the picture's row y, whole, from the computed rows */
-{
-    static uint16_t out[240];
-    if (half_tick != ui.tick || y == VIS_Y0) half_k[0] = half_k[1] = -1, half_tick = ui.tick;
-    int r = y - VIS_Y0, k = r >> 1;
-    const uint16_t *a = half_get(k, world);
-    uint16_t m[120];
-    if (r & 1) { /* between two computed rows */
-        const uint16_t *b = half_get(k + 1 < 90 ? k + 1 : k, world);
-        for (int x = 0; x < 120; x++) m[x] = mean565(a[x], b[x]);
-        a = m;
+    const uint16_t *r = &pr_buf[k * pr_w];
+    for (int x = 0; x < 240; x++) {
+        uint32_t a = spread565(r[lr_xi[x]]), w = lr_xw[x];
+        e[x] = w ? blend565(a, spread565(r[lr_xi[x] + 1]), w) : a;
     }
-    for (int x = 0; x < 119; x++) out[2 * x] = a[x], out[2 * x + 1] = mean565(a[x], a[x + 1]);
-    out[238] = out[239] = a[119];
-    morph_post(y, snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, out);
-    return out;
 }
+static void lr_strip(void) /* the shown picture's next strip, to the screen */
+{
+    static uint32_t ea[240], eb[240];
+    uint32_t tb = plat_ticks24();
+    uint16_t line[240];
+    if (pr_strip == 0) pr_ka = pr_kb = -1;
+    if (lr_xs != pr_sx) {
+        for (int x = 0; x < 240; x++) {
+            int i = x / pr_sx;
+            lr_xi[x] = (uint8_t)i;
+            lr_xw[x] = (uint8_t)(i + 1 < pr_w ? (x - i * pr_sx) * 32 / pr_sx : 0);
+        }
+        lr_xs = pr_sx;
+    }
+    const int fx = pr_fx, post = (fx >> 16 & 63) || (fx >> 24 & 127) || (fx & (1 << 10 | 1 << 6)); /* (an effect) */
+    const int s0 = pr_strip * 12;
+    /* the canvas's half this strip goes from, once whatever went last is out (the bars and the footer go from the
+     * canvas too: written while it went, the footer's last line came out broken) */
+    uint16_t *half = &cv_px[(pr_strip & 1) * 12 * 240];
+    lcd_sync();
+    for (int r = 0; r < 12; r++) {
+        int Y = s0 + r, k0 = Y / pr_sy, wy = (Y - k0 * pr_sy) * 32 / pr_sy, k1 = k0 + 1 < pr_h ? k0 + 1 : k0;
+        if (pr_ka != k0) {
+            if (pr_kb == k0) { /* (the next row down: the lower one becomes the upper) */
+                for (int x = 0; x < 240; x++) ea[x] = eb[x];
+            } else
+                lr_expand(k0, ea);
+            pr_ka = k0;
+        }
+        if (wy && pr_kb != k1) lr_expand(k1, eb), pr_kb = k1;
+        uint16_t *d = &half[r * 240];
+        if (post) {
+            for (int x = 0; x < 240; x++) {
+                uint32_t q = wy ? blend565(ea[x], eb[x], (uint32_t)wy) : ea[x];
+                line[x] = (uint16_t)(q | q >> 16);
+            }
+            morph_post(VIS_Y0 + Y, pr_stp, fx, line);
+            for (int x = 0; x < 240; x++) d[x] = swap16(line[x]);
+        } else if (wy) {
+            for (int x = 0; x < 240; x++) {
+                uint32_t q = blend565(ea[x], eb[x], (uint32_t)wy);
+                d[x] = swap16(q | q >> 16);
+            }
+        } else
+            for (int x = 0; x < 240; x++) d[x] = swap16(ea[x] | ea[x] >> 16);
+    }
+    lcd_blit(0, (uint32_t)(VIS_Y0 + s0), 240, 12, half); /* (left running: the next blit, or cv_begin, waits for it) */
+    pr_strip++;
+    /* (the next strip's first row reads computed row k0 = Y / sy, and k0 + 1: the rows above are free) */
+    pr_free = pr_strip < LR_STRIPS ? (uint32_t)(pr_strip * 12 / pr_sy) * (uint32_t)pr_w : ~0u;
+    pr_at = plat_ticks24();
+    pic_blt += pr_at - tb;
+}
+static void lr_adapt(int world, uint32_t per) /* after a picture: its period; the next one's level */
+{
+    if (per >= 24u * LR_PERIOD) return; /* (after a pause: a page away, a world set up) */
+    uint32_t pix = (uint32_t)lr_w * (uint32_t)lr_h;
+    /* the pixels' time: the rows after the first (the first holds the picture's setting up) for all of them */
+    uint32_t pt = lr_h > 1 ? lr_pix / (uint32_t)(lr_h - 1) * (uint32_t)lr_h : 0;
+    uint32_t pf = per ? pt / (per / 256u + 1u) : 0;
+    if (pf > 256) pf = 256;
+    lr_per[world] = lr_per[world] ? (lr_per[world] * 3u + per) / 4u : per;
+    lr_pf[world] = lr_pf[world] ? (lr_pf[world] * 3u + pf) / 4u : pf;
+    /* a picture's own work (a deep zoom's refinement) to the period first: less when late, more when there is time
+     * (its pictures refine as far, over more of them; the other worlds have none and keep 256) */
+    if ((256u - lr_pf[world]) * 3u > 256u) { /* (its non-pixel part over a third: that is where the time goes) */
+        int b = lr_budget[world] ? lr_budget[world] : 256;
+        if (per > LR_PERIOD) b -= 16;
+        else if (per < LR_PERIOD * 85u / 100u) b += 8;
+        lr_budget[world] = (int16_t)(b < 48 ? 48 : b > 512 ? 512 : b);
+    }
+    if (lr_held[world] < LR_HOLD) { lr_held[world]++; return; }
+    int lv = lr_level[world], best = lv;
+    uint32_t P8 = lr_per[world] / 256u, F = lr_pf[world]; /* (the period /256: what follows fits 32 bits) */
+    /* the period at level l: the part that is not pixels, and the pixels' part as many times more as l has */
+    for (int l = 0; l < LR_NLEV; l++) {
+        uint32_t n = (uint32_t)(240 / LR_LEVELS[l][0]) * (uint32_t)(180 / LR_LEVELS[l][1]);
+        uint32_t at = P8 * (256u - F + F * n / pix);
+        /* (finer than now: only well inside the period; as now or coarser: inside it) */
+        if (at <= (l < lv ? LR_PERIOD * 92u / 100u : LR_PERIOD)) { best = l; break; }
+        best = l;
+    }
+    /* a world whose non-pixel part alone takes the period: the finest level (fewer pixels buy nothing) */
+    if (P8 * (256u - F) > LR_PERIOD * 7u / 10u) best = 0;
+    if (best != lv) lr_level[world] = (uint8_t)best, lr_held[world] = 0;
+}
+/* THE CAMERA'S FRACTALS (morph_fractal), at the screen's own resolution: computed on a grid of 8, each square of
+ * the grid split in four (its middle, its sides' middles computed) where its corners' colours differ by RF_T[world]
+ * or more, down to the pixel; a square whose corners agree, their blend. The edges come out exact, the smooth
+ * colours between them at a fraction of the cost. RF_T adapts to the period: higher (fewer squares split) when a
+ * picture is late. The picture in the shared pool (morph_fine): these worlds use none of it */
+#define RF_S 8
+#define RF_NX (240 / RF_S + 1) /* (31 grid columns, x 0 .. 240) */
+#define RF_NY 23               /* (rows of squares: y 0 .. 184, the last cut at 180) */
+static uint8_t rf_t[NWORLDS];  /* each world's threshold (0: not yet, 6), in green's 64 steps */
+static int rf_r, rf_c = -2, rf_world = -1, rf_T, rf_n;
+static uint32_t rf_evals, rf_pics; /* (the VISUALS readout: pixels computed, pictures) */
+static uint16_t rf_top[RF_NX], rf_bot[RF_NX], *rf_buf;
+static int rf_range(uint16_t a, uint16_t b, uint16_t c, uint16_t d) /* the corners' widest channel spread (/64) */
+{
+    int r0 = a >> 11, r1 = r0, g0 = a >> 5 & 63, g1 = g0, b0 = a & 31, b1 = b0;
+    const uint16_t q[3] = {b, c, d};
+    for (int i = 0; i < 3; i++) {
+        int r = q[i] >> 11, g = q[i] >> 5 & 63, bl = q[i] & 31;
+        r0 = r < r0 ? r : r0, r1 = r > r1 ? r : r1;
+        g0 = g < g0 ? g : g0, g1 = g > g1 ? g : g1;
+        b0 = bl < b0 ? bl : b0, b1 = bl > b1 ? bl : b1;
+    }
+    int m = 2 * (r1 - r0), gg = g1 - g0, bb = 2 * (b1 - b0);
+    return m > gg ? (m > bb ? m : bb) : (gg > bb ? gg : bb);
+}
+static uint16_t rf_px(int x, int y) { rf_n++; return morph_px(x, VIS_Y0 + y, rf_world, 0); }
+static void rf_put(int x, int y, uint16_t v)
+{
+    if (x < 240 && y < 180) rf_buf[y * 240 + x] = v;
+}
+/* a square of the grid (its corners computed): split where they differ, down to the pixel; a stack of the squares
+ * still to do, not recursion (a split leaves three waiting a level: 3 x 3 + 1 at most from a square of 8) */
+static void rf_fill(int x0, int y0, uint16_t c00, uint16_t c10, uint16_t c01, uint16_t c11)
+{
+    struct { int16_t x, y, S; uint16_t a, b, c, d; } q[16];
+    int n = 0;
+    q[n].x = (int16_t)x0, q[n].y = (int16_t)y0, q[n].S = RF_S, q[n].a = c00, q[n].b = c10, q[n].c = c01, q[n].d = c11;
+    n++;
+    while (n > 0) {
+        n--;
+        const int X = q[n].x, Y = q[n].y, S = q[n].S;
+        const uint16_t A = q[n].a, B = q[n].b, C = q[n].c, D = q[n].d;
+        if (S == 1) {
+            rf_put(X, Y, A);
+            continue;
+        }
+        if (rf_range(A, B, C, D) < rf_T) { /* the corners agree: their blend */
+            uint32_t a = spread565(A), b = spread565(B), c = spread565(C), d = spread565(D);
+            for (int j = 0; j < S && Y + j < 180; j++) {
+                uint32_t wy = (uint32_t)(j * 32 / S);
+                uint32_t l = blend565(a, c, wy), r = blend565(b, d, wy);
+                for (int i = 0; i < S && X + i < 240; i++) {
+                    uint32_t v = blend565(l, r, (uint32_t)(i * 32 / S));
+                    rf_buf[(Y + j) * 240 + X + i] = (uint16_t)(v | v >> 16);
+                }
+            }
+            continue;
+        }
+        const int h = S / 2;
+        const uint16_t t = rf_px(X + h, Y), l = rf_px(X, Y + h), m = rf_px(X + h, Y + h), r = rf_px(X + S, Y + h),
+                       b = rf_px(X + h, Y + S);
+        const int16_t hx = (int16_t)(X + h), hy = (int16_t)(Y + h), hs = (int16_t)h;
+        if (Y + h < 180) {
+            q[n].x = (int16_t)X, q[n].y = hy, q[n].S = hs, q[n].a = l, q[n].b = m, q[n].c = C, q[n].d = b, n++;
+            q[n].x = hx, q[n].y = hy, q[n].S = hs, q[n].a = m, q[n].b = r, q[n].c = b, q[n].d = D, n++;
+        }
+        q[n].x = hx, q[n].y = (int16_t)Y, q[n].S = hs, q[n].a = t, q[n].b = B, q[n].c = m, q[n].d = r, n++;
+        q[n].x = (int16_t)X, q[n].y = (int16_t)Y, q[n].S = hs, q[n].a = A, q[n].b = t, q[n].c = l, q[n].d = m, n++;
+    }
+}
+static void rf_row(uint16_t *dst, int y) /* a grid row, left to right (measured: the camera's view of the detail) */
+{
+    for (int i = 0; i < RF_NX; i++) {
+        rf_n++;
+        dst[i] = morph_px(i * RF_S, VIS_Y0 + y, rf_world, 1);
+    }
+}
+/* the next squares of the picture, n units of 24 pixels' computing at most; 1 at the picture's end */
+static int rf_rows(int n, int world)
+{
+    if (rf_c == -2) { /* a new picture */
+        rf_world = world;
+        rf_buf = morph_fine();
+        rf_T = rf_t[world] ? rf_t[world] : 6;
+        morph_begin(world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR]);
+        rf_row(rf_top, 0);
+        rf_r = 0, rf_c = -1;
+    }
+    rf_n = 0;
+    const int most = n * 24;
+    while (rf_n < most) {
+        if (rf_c == -1) {
+            rf_row(rf_bot, (rf_r + 1) * RF_S);
+            rf_c = 0;
+            continue;
+        }
+        if (rf_c == 0) { /* the shown picture: out of these rows first (it may be this pool's too) */
+            int yb = (rf_r + 1) * RF_S;
+            uint32_t need = (uint32_t)(yb < 180 ? yb : 180) * 240u;
+            while (need > pr_free) lr_strip();
+        }
+        rf_fill(rf_c * RF_S, rf_r * RF_S, rf_top[rf_c], rf_top[rf_c + 1], rf_bot[rf_c], rf_bot[rf_c + 1]);
+        if (rf_c + 1 == RF_NX - 1 && rf_r + 1 == RF_NY) rf_pics++;
+        if (++rf_c == RF_NX - 1) {
+            for (int i = 0; i < RF_NX; i++) rf_top[i] = rf_bot[i];
+            rf_c = -1;
+            if (++rf_r == RF_NY) {
+                rf_c = -2;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+static void rf_count(void) { rf_evals += (uint32_t)rf_n; }
+static void rf_adapt(int world, uint32_t per) /* after a picture: the next one's threshold, from its period */
+{
+    if (per >= 24u * LR_PERIOD) return;
+    int T = rf_T;
+    if (per > LR_PERIOD) T += 1 + T / 4;
+    else if (per < LR_PERIOD * 85u / 100u) T -= 1;
+    rf_t[world] = (uint8_t)(T < 2 ? 2 : T > 60 ? 60 : T);
+}
+/* draw_rows(n): the picture's next n computed rows at most, the shown picture's next strip when its time came; at
+ * the last row, the picture shown (its first strip); 1 then */
 static int draw_rows(int n)
 {
     int world = the_world();
-    int y0 = VIS_Y0 + ui.strip * 12;
-    for (; n > 0 && ui.row < 12; n--, ui.row++) {
-        const uint16_t *p = HALF[world] ? half_line(y0 + ui.row, world)
-                                        : morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
-                                                    snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
-        uint16_t *d = &strip_px[ui.row * 240];
-        for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
+    static int lr_world = -1;
+    if (world != lr_world) { /* another world: the last one's picture out first (its pool is the new one's), anew */
+        while (pr_strip < LR_STRIPS) lr_strip();
+        lr_world = world, lr_k = 0, rf_c = -2;
     }
-    if (ui.row < 12) return 0;
-    ui.row = 0;
-    cv_begin(240, 12, C_BLACK);
-    for (int i = 0; i < 12 * 240; i++) cv_px[i] = strip_px[i];
-    cv_blit(0, (uint32_t)y0);
-    if (++ui.strip == VIS_STRIPS) {
-        ui.strip = 0;
+#ifdef PLAT_HOST
+    if (pr_strip < LR_STRIPS) lr_strip(); /* (the simulators' clock stands still: a strip a call) */
+#else
+    if (pr_strip < LR_STRIPS && plat_ticks24() - pr_at >= LR_GAP) lr_strip();
+#endif
+    if (morph_fractal(world)) {
+        uint32_t tc = plat_ticks24();
+#ifdef PLAT_HOST
+        int done = rf_rows(n * 8, world); /* (the simulators: their computer's pixels are cheap) */
+#else
+        int done = rf_rows(n, world);
+#endif
+        rf_count();
+        pic_cmp += plat_ticks24() - tc;
+        if (!done) return 0;
+        while (pr_strip < LR_STRIPS) lr_strip();
+        pr_buf = rf_buf, pr_sx = pr_sy = 1, pr_w = 240, pr_h = 180, pr_strip = 0;
+        pr_fx = snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
+        lr_strip();
+        uint32_t now = plat_ticks24();
+        rf_adapt(world, now - lr_done);
+        lr_done = now;
         ui.tick++;
         return 1;
     }
-    return 0;
+    if (lr_k == 0) { /* a new picture: its detail */
+        lr_sx = LR_LEVELS[lr_level[world]][0], lr_sy = LR_LEVELS[lr_level[world]][1];
+        lr_w = 240 / lr_sx, lr_h = 180 / lr_sy;
+        lr_pix = 0;
+    }
+    uint32_t tc = plat_ticks24();
+    for (; n > 0 && lr_k < lr_h; n--, lr_k++) {
+        while ((uint32_t)(lr_k + 1) * (uint32_t)lr_w > pr_free) { /* (the shown picture still reads these: out first) */
+            pic_cmp += plat_ticks24() - tc;
+            lr_strip();
+            tc = plat_ticks24();
+        }
+        uint32_t tr = plat_ticks24();
+        morph_step = lr_sx;
+        morph_budget = lr_budget[world] ? lr_budget[world] : 256;
+        const uint16_t *p = morph_row(VIS_Y0 + lr_sy * lr_k, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
+                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
+        morph_step = 1;
+        if (lr_k) lr_pix += plat_ticks24() - tr;
+        for (int x = 0; x < lr_w; x++) lr_buf[lr_k * lr_w + x] = p[x];
+    }
+    pic_cmp += plat_ticks24() - tc;
+    if (lr_k < lr_h) return 0;
+    lr_k = 0;
+    while (pr_strip < LR_STRIPS) lr_strip(); /* (the last picture all out: it always is, at its period) */
+    pr_buf = lr_buf, pr_sx = lr_sx, pr_sy = lr_sy, pr_w = lr_w, pr_h = lr_h, pr_strip = 0;
+    pr_fx = snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
+    lr_strip();
+    uint32_t now = plat_ticks24();
+    lr_adapt(world, now - lr_done);
+    lr_done = now;
+    ui.tick++;
+    return 1;
 }
 /* as many strips as the frame's budget lasts, to the picture's end. The simulator and the browser's emulator run
  * the device's clock in the sound's own thread, and that clock stands still while the app runs (the browser's sound
@@ -1200,8 +1453,8 @@ static int host_rows(int world)
 {
     static int acc;
     acc += HOST_ROWS4[world];
-    int n = acc >> 2;
-    acc &= 3;
+    int n = acc >> 3; /* (computed rows: each two of the screen's, the finest level's) */
+    acc &= 7;
     return n;
 }
 #endif
@@ -1249,6 +1502,23 @@ static void load_readout(uint32_t now)
             text_cat(w, " PIC10 ");
             int_text((int32_t)((ui.tick - vtick) * 10000u / (now - vlast)), m);
             text_cat(w, m);
+            uint32_t np = ui.tick - vtick ? ui.tick - vtick : 1;
+            text_cat(w, " CMP ");
+            int_text((int32_t)(pic_cmp / np / PLAT_TICKS_PER_US / 1000u), m);
+            text_cat(w, m);
+            text_cat(w, " BLT ");
+            int_text((int32_t)(pic_blt / np / PLAT_TICKS_PER_US / 1000u), m);
+            text_cat(w, m);
+            text_cat(w, " LV ");
+            int_text(morph_fractal(the_world()) ? 100 + rf_t[the_world()] : lr_level[the_world()], m);
+            text_cat(w, m);
+            if (morph_fractal(the_world()) && rf_pics) {
+                text_cat(w, " EV ");
+                int_text((int32_t)(rf_evals / rf_pics), m);
+                text_cat(w, m);
+            }
+            rf_evals = rf_pics = 0;
+            pic_cmp = pic_blt = 0;
             if (ann_on()) ann_say(w, 0, ANN_NOW);
             vlast = now, vtick = ui.tick;
         }

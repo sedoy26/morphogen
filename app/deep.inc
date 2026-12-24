@@ -477,7 +477,10 @@ static uint16_t deep_cell(float a, float b)
 }
 static float deep_icol(int x) { return deep.A0 + deep.s * ((x + .5f - 120) / 120); }
 static float deep_irow(int y) { return deep.B0 + deep.s * ((y + 20 + .5f - 110) / 120); }
-static uint32_t deep_budget(void) { return deep.power == 3 ? DEEP_BUDGET20 : DEEP_BUDGET9; }
+static uint32_t deep_budget(void) /* (morph_budget: the app's share of it, /256, for its pictures a second) */
+{
+    return (deep.power == 3 ? DEEP_BUDGET20 : DEEP_BUDGET9) / 256u * (uint32_t)morph_budget;
+}
 /* the shown stored lines, sorted by coordinate (they are nearly sorted already) */
 static int deep_sorted(const float *v, const uint8_t *n, int16_t *out, int len)
 {
@@ -661,7 +664,7 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
     Ink in = light(light(fract_palette(.62f + .15f * c + music_chord() * .5f, deep.scene & 1), .08f), f);
     uint16_t inpx = pack(in);
     float Y = (y + .5f - 110) / 120;
-    for (int x = 0; x < 240; x++) {
+    for (int x = 0, o = 0, step = morph_step; x < 240; x += step, o++) { /* (morph_step: every step-th, compact) */
         float X = (x + .5f - 120) / 120, dx = 0, dy = 0;
         for (int r = 0; r < 4; r++) { /* the regions' bends: the branches passing there move */
             float ax = X - deep.bend[r][0], ay = Y - deep.bend[r][1], w = 1 / (1 + 8 * (ax * ax + ay * ay));
@@ -684,7 +687,7 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
             uint16_t q = deep_cache[kr][kc];
             if (q == 0xFFFF) {
                 deep.inside++;
-                out[x] = inpx;
+                out[o] = inpx;
                 continue;
             }
             mu = q * (1.f / 32) - 8;
@@ -706,6 +709,6 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
         /* (the ship: one smooth gradient, no bands: its far field is noise, which bands would turn to confetti) */
         Ink col = deep.power == 4 ? fire(v) : fract_palette(v, deep.scene & 1);
         float gain = .45f + .55f * sat(u * .8f);
-        out[x] = pack(light(light(col, gain * (.88f + .12f * vc(u * 18.849556f))), f));
+        out[o] = pack(light(light(col, gain * (.88f + .12f * vc(u * 18.849556f))), f));
     }
 }

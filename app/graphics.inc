@@ -139,6 +139,7 @@ static union {
         uint8_t shown[14400], next[14400]; /* CLIFFORD: the picture's map, and the next one, built row by row */
     } clifford;
     uint16_t deepmu[180][240]; /* MANDELBROT, MULTIBROT: the picture's smooth counts (deep.inc) */
+    uint16_t fine[180][240];   /* the camera's fractals: the whole picture, refined at its edges (app.c, morph_fine) */
     struct {
         float ax[2400], ay[2400], ah[2400];
         uint8_t trail[90][120];
@@ -2168,7 +2169,7 @@ static void clifford_next(float t, float e)
     cl.cc = p[2] + .05f * (1 - k) * vs(t * .03f);
     cl.d = p[3] + .03f * vc(t * .025f);
     cl.x = cl.y = .1f;
-    cl.left = (int)((36000 + e * 20000) * (1 + 1.2f * cam.depth));
+    cl.left = (int)((36000 + e * 20000) * (1 + 1.2f * cam.depth) * (morph_budget < 100 ? 100 : morph_budget) / 256);
     cl.per = cl.left / 180 + 1;
     cl.fresh = 0;
     for (int i = 0; i < 14400; i++) scratch.clifford.next[i] = 0;
@@ -2204,7 +2205,7 @@ static void cliffordprep(float t, float e, float c)
         clifford_plot(1 << 30); /* (whatever the last picture left) */
     for (int i = 0; i < 14400; i++) scratch.clifford.shown[i] = scratch.clifford.next[i];
     /* a sparse attractor (its points on a few cycles) is no picture: the first set instead, next time */
-    cl.set = cl.fresh < 2500 ? 0 : bound(cfg[CHORD], 0, 6) % 4;
+    cl.set = cl.fresh < 2500 * (morph_budget < 100 ? 100 : morph_budget) / 256 ? 0 : bound(cfg[CHORD], 0, 6) % 4;
     clifford_next(t, e);
     cl.tick = 0;
 }
@@ -2287,6 +2288,7 @@ static void screen_fx(int y, int fx, uint16_t *row) /* fx: the effects' bits, CO
  * fills the pixels between and then gives the whole row to morph_post (app.c draw_rows: the heavier worlds at half
  * the resolution each way) */
 int morph_step = 1;
+int morph_budget = 256; /* a picture's own work (a deep zoom's refinement, NEBULA's field, FLOW's particles, REACTION's steps, CLIFFORD's points), /256 */
 void morph_post(int y, int st, int effect, uint16_t *row)
 {
     /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
@@ -2298,9 +2300,9 @@ void morph_post(int y, int st, int effect, uint16_t *row)
         if (st >= 0 && y >= 238 && x / 15 == st % 16) row[x] = 0xf9a4;
     }
 }
-uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
+/* a picture's setting up, once (its first row's call, or morph_px's caller's): the camera, the world's prep */
+void morph_begin(int world, int tick, int energy, int color)
 {
-    y = bound(y, 0, 239);
     world = bound(world, 0, WORLD_N - 1);
     energy = bound(energy, 0, 100);
     color = bound(color, 0, 100);
@@ -2344,14 +2346,61 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             julia_dev = dev / EN_N;
         }
     }
+}
+/* the camera's fractals, a pixel: 13 NEWTON, 14 PHOENIX, 15 LYAPUNOV, 16 TRICORN, 17 KALEIDO, 19 CHORD JULIA */
+static uint16_t fract_px(int world, int x, int y, float t, float e, float c, int measure)
+{
+    Ink a;
+    if (world == 13) a = newton(x, y, t, e, c);
+    else if (world == 19) a = navjulia(x, y, t, e, c, 2);
+    else {
+        /* a relay: the old view's share of the pixels, dithered, shrinking */
+        cam_old = cam.rf > 0 && ((x & 3) * 4 + (y & 3) * 7 + ((x >> 2) ^ (y >> 2)) * 5) % 16 < cam.rf * 16;
+        cam.iter = cam_old ? cam.riter : cam.niter;
+        a = world == 14 ? phoenix(x, y, t, e, c)
+            : world == 15 ? lyapunov(x, y, t, e, c)
+            : world == 16 ? tricorn(x, y, t, e, c)
+                          : kaleido(x, y, t, e, c);
+        if (cam_old) {
+            cam_old = 0;
+            cam.iter = cam.niter;
+            measure = 0;
+        }
+    }
+    if (measure && (cam.depth > 0 || cam_home[world].decades > 0)) cam_measure(x, y, a);
+    return pack(light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom));
+}
+int morph_fractal(int world) { return world >= 13 && world <= 19 && world != 18; }
+/* a pixel of the picture morph_begin set up (a camera fractal: morph_fractal); measure: for the camera's view of where
+ * the detail is, the pixels in rows, left to right, top down (the camera's measure compares each with the last) */
+uint16_t morph_px(int x, int y, int world, int measure)
+{
+    x = x < 0 ? 0 : x > 239 ? 239 : x;
+    y = y < 20 ? 20 : y > 199 ? 199 : y;
+    return fract_px(world, x, y, cam.t, cachee * .01f, cachec * .01f, measure);
+}
+uint16_t *morph_fine(void) { return &scratch.fine[0][0]; }
+uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
+{
+    y = bound(y, 0, 239);
+    world = bound(world, 0, WORLD_N - 1);
+    morph_begin(world, tick, energy, color);
+    int ti = tick & 65535;
+    float t = cam.t, e = bound(energy, 0, 100) * .01f, c = bound(color, 0, 100) * .01f;
     if (world == 2 || world == 7) {
         if (world == 2) structure_row(y);
         else clearrow(ink(5, 8, 10));
         for (int i = 0; i < nq; i++) polygonrow(y, &quads[i]);
+        if (morph_step > 1) /* (drawn whole: every step-th kept, compact) */
+            for (int x = 0, o = 0; x < 240; x += morph_step, o++) row[o] = row[x];
     } else if (world == 9 || world == 20 || world == 12) /* the deep zooms: a row at once (deep.inc) */
         deep_row(y, ti, c, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom, row);
     else
         for (int x = 0, o = 0, dx = morph_step; x < 240; x += dx, o++) {
+            if (morph_fractal(world)) { /* (the camera's fractals: fract_px) */
+                row[o] = fract_px(world, x, y, t, e, c, 1);
+                continue;
+            }
             Ink a;
             switch (world) {
             case 0: a = tunnel(x + .5f, y + .5f, t, e, c); break;
@@ -2363,31 +2412,10 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 11: a = hyper_px(x, y, c); break;
             case 10: a = ifspixel(x, y, c); break;
             case 12: a = burningship(x, y, t, e, c); break;
-            case 13: a = newton(x, y, t, e, c); break;
-            case 14:
-            case 15:
-            case 16:
-            case 17:
-                /* a relay: the old view's share of the pixels, dithered, shrinking */
-                cam_old = cam.rf > 0 && ((x & 3) * 4 + (y & 3) * 7 + ((x >> 2) ^ (y >> 2)) * 5) % 16 < cam.rf * 16;
-                cam.iter = cam_old ? cam.riter : cam.niter;
-                a = world == 14 ? phoenix(x, y, t, e, c)
-                    : world == 15 ? lyapunov(x, y, t, e, c)
-                    : world == 16 ? tricorn(x, y, t, e, c)
-                                  : kaleido(x, y, t, e, c);
-                if (cam_old) {
-                    cam_old = 0;
-                    cam.iter = cam.niter;
-                    a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
-                    row[o] = pack(a);
-                    continue;
-                }
-                break;
             case 18:
                 if (x == 0) clifford_plot(cl.per);
                 a = cliffordpixel(x, y, c);
                 break;
-            case 19: a = navjulia(x, y, t, e, c, 2); break;
             case 21: a = physarum_px(x, y, c); break;
             case 22: a = cyclic_px(x, y, c); break;
             case 23: a = gyroid_px(x, y, c); break;
