@@ -15,7 +15,7 @@ enum {
     G_ACT, G_EVO, G_COLOR, G_SPACE, G_BPM, G_ROOT, G_EXT, G_RUN, G_MASK, G_SEED, G_FOCUS, G_VOL, G_FREEZE, G_SCENE,
     G_CHAN, G_CMD, G_STEP, G_FX, G_CLOCK, G_SCALE = 24, G_CHORD = 25, G_ARM = 26, G_CAPTURE = 27, G_QUEUED = 28,
     G_SWING = 29, G_FORM = 32, G_FORM_RAW = 33, G_COHERE = 35, G_COHERENCE = 50, G_STATS = 51, G_CAP = 60,
-    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_CVCAP = 66, G_SICK = 67, G_N = 106
+    G_ACTIVE = 61, G_CVCAP_SET = 61, G_TOGGLE = 62, G_SYNC = 63, G_KEYMOVE = 64, G_ARP = 65, G_CVCAP = 66, G_SICK = 67, G_N = 106
 };
 enum {
     L_MACHINE, L_GEN, L_MODE, L_LEVEL, L_PAN, L_LENGTH, L_HITS, L_ROTATE, L_PROB, L_RANGE, L_ATTACK, L_RELEASE,
@@ -294,6 +294,7 @@ static int session_load(void)
     morph_set(G_CMD, ses.cmd & 1);
     morph_set(G_SYNC, ses.sync & 1);
     st.kbd = ses.kbd % 3u;
+    morph_set(G_ARP, ses.rsv[0] & 1); /* (rsv[0]: ARP; 0 in sessions from before it) */
     st.octave = clamp((int8_t)ses.octave, -2, 2);
     morph_scene(ses.slot & 7, 0);
     return 1;
@@ -317,6 +318,7 @@ static void session_build(void)            /* the engine's scenes into ses (the 
     ses.cmd = (uint8_t)snap_g[G_CMD];
     ses.sync = (uint8_t)snap_g[G_SYNC];
     ses.kbd = (uint8_t)st.kbd;
+    ses.rsv[0] = (uint8_t)(snap_g[G_ARP] & 1);
     ses.octave = (uint8_t)(int8_t)st.octave;
     for (int s = 0; s < 8; s++) ses.world[s] = st.world[s];
     ses.sum = ses_sum(&ses);
@@ -716,9 +718,17 @@ static void button_down(uint32_t b, uint32_t btn)
         app_say("CAPTURE", sel ? "4 BARS SOLO" : "4 BARS");
         break;
     case B_ARP:
-        st.kbd = (st.kbd + 1) % 3;
-        for (uint32_t k = 0; k < NKEYS; k++) key_up(k);
-        app_say("KEYS", KBDS[st.kbd]);
+        if (sel) { /* SEL + ARP: the keyboard's layout */
+            st.kbd = (st.kbd + 1) % 3;
+            for (uint32_t k = 0; k < NKEYS; k++) key_up(k);
+            app_say("KEYS", KBDS[st.kbd]);
+        } else { /* ARP: the held keys become the pulse's notes */
+            int on = !snap_g[G_ARP];
+            post(C_SET, G_ARP, on);
+            snap_g[G_ARP] = on; /* (lit at once, not a snapshot later) */
+            st.dirty = 1;
+            app_say("ARP", on ? "ON" : "OFF");
+        }
         break;
     case B_OCTDN:
     case B_OCTUP: {
@@ -770,6 +780,7 @@ static void input(void)
     ui.keys = keys;
 }
 
+static uint32_t lit_last; /* (the scenarios: what lights() lit last) */
 static void lights(void)
 {
     static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO,  B_GLO,  B_FX,  B_EDIT, B_ENV, B_LFO, B_SEL,
@@ -779,7 +790,8 @@ static void lights(void)
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
     if (st.dirty || st.save_state) lit |= 1u << B_SAVE;
     if (snap_g[G_CAPTURE]) lit |= 1u << B_REC;
-    if (st.kbd) lit |= 1u << B_ARP;
+    if (snap_g[G_ARP]) lit |= 1u << B_ARP;
+    lit_last = lit;
     if (st.kbd == 1) keys |= 1u << W[snap_g[G_CHORD] % 7];
     for (int i = 0; i < 11; i++)
         if (st.kbd != 2 && (snap_g[G_FX] >> i & 1)) keys |= 1u << B[i];
@@ -988,6 +1000,8 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "save_rc")) *got = st.save_rc;
     else if (!strcmp(what, "save_state")) *got = st.save_state;
     else if (!strcmp(what, "kbd")) *got = st.kbd;
+    else if (!strcmp(what, "arp")) *got = snap_g[G_ARP];
+    else if (!strcmp(what, "arplit")) *got = (int)(lit_last >> B_ARP & 1u);
     else if (!strcmp(what, "world")) *got = st.world[snap_g[G_SCENE] & 7];
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];

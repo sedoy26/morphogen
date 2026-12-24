@@ -136,7 +136,10 @@ expect fx 16
 key b4 up
 wait 50
 expect fx 0
+# SEL + ARP: the keyboard's layouts (ARP alone: the held keys as the pulse)
+press SEL
 tap ARP
+release SEL
 wait 50
 expect kbd 1
 key w4 down
@@ -144,8 +147,10 @@ wait 50
 key w4 up
 wait 50
 expect chord 4
+press SEL
 tap ARP
 tap ARP
+release SEL
 expect kbd 0
 # SEL + white key 2: layer C off and on
 press SEL

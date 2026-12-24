@@ -293,6 +293,8 @@ static int degree(int d)
     return scales[cfg[SCALE]][r] + 12 * q;
 }
 #include "harmony.inc"
+static void keys_arp(int on); /* (ensemble.inc: ARP, the held keys as the pulse's notes) */
+static int cv_arp;
 /* what the pictures hear of a note: its pitch class and onset, and (a key, or a melody's line) the zoom's steering */
 static void vis_note(int n, int l, float hv, int manual)
 {
@@ -612,6 +614,7 @@ void morph_set(int id, int val)
     case 61: cv_cap = bound(val, 2, 8); return;
     case 62: transport_toggle(); return;
     case 63: sync_internal = !!val; return;
+    case 65: keys_arp(val); return; /* ARP: held keys become the pulse's notes */
     }
     if (id >= 70 && id < 70 + FXP_N) {
         fxp[id - 70] = bound(val, 0, fx_hi(id - 70));
@@ -725,6 +728,7 @@ int morph_get(int id)
     case 62: return clock_live();
     case 63: return sync_internal;
     case 64: return key_moved;
+    case 65: return cv_arp;
     case 66: return cv_cap;
     case 67: return stat_sick;
     case 68: return (int)(vis_zoomv * 1000);

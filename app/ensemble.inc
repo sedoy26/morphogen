@@ -53,6 +53,8 @@ typedef struct {
     int deg, wait;
     uint32_t rng;
     int kgate, knote, kstage;      /* a key voice (cv[EN_N ..]): held, its note, 1 attack 2 decay / sustain */
+    int kpulse;                    /* ... struck by the pulse (ARP): its attack and decay the pulse's */
+    float kainc, kdec;             /* ... those, a sample */
     float kenv, kvel;              /* ... its ADSR's level, its velocity (0 .. 1) */
     uint32_t korder;               /* ... when it was struck (the oldest taken first) */
 } CVoice;
@@ -69,6 +71,9 @@ static int16_t *cv_ln(int j, int k) { return j < EN_N ? cv_line[j][k] : cv_kline
 static int cv_lnn(int j) { return j < EN_N ? STR_N : KSTR_N; }
 static int cv_key_timbre = -1; /* the timbre the key voices last played (the tests' look inside) */
 static int cv_arp;             /* ARP: held keys feed the pulse (they do not pull the voices together) */
+static int arp_note[8], arp_n; /* ... the keys held under ARP, in the order pressed */
+static int arp_six;            /* ... the transport stopped: its own sixteenths (the countdown, then the count) */
+static float arp_count;
 static uint32_t cv_korder;
 /* the last notes heard in the fabric (keys, the pulse's strikes), newest first: what the phrases answer */
 static int heard[4], heard_n;
@@ -143,6 +148,8 @@ static void convergence_reset(void)
     cv_key_timbre = -1;
     heard_n = 0;
     pul = (__typeof__(pul)){0};
+    arp_n = arp_six = 0;
+    arp_count = 0;
     cv_timbre_reset();
     illusion_reset();
 }
@@ -617,6 +624,17 @@ static float key_pitch(int n)
 }
 static void keys_on(int n, int vel)
 {
+    if (cv_arp) { /* ARP: the key joins the pulse's figure (the oldest let go past eight) */
+        for (int i = 0; i < arp_n; i++)
+            if (arp_note[i] == n) return;
+        if (arp_n == 8) {
+            for (int i = 1; i < 8; i++) arp_note[i - 1] = arp_note[i];
+            arp_n--;
+        }
+        arp_note[arp_n++] = n;
+        heard_push(n);
+        return;
+    }
     int k = -1;
     for (int i = 0; i < KEY_N; i++) /* a free voice, the quietest; else the oldest held */
         if (!cv[EN_N + i].kgate && (k < 0 || cv[EN_N + i].kenv < cv[EN_N + k].kenv)) k = i;
@@ -629,6 +647,7 @@ static void keys_on(int n, int vel)
     w->knote = n;
     w->kgate = 1;
     w->kstage = 1;
+    w->kpulse = 0;
     w->kvel = bound(vel, 1, 127) / 127.f;
     w->korder = ++cv_korder;
     heard_push(n);
@@ -642,12 +661,45 @@ static void keys_on(int n, int vel)
 }
 static void keys_off(int n)
 {
+    for (int i = 0; i < arp_n; i++)
+        if (arp_note[i] == n) {
+            for (int k = i + 1; k < arp_n; k++) arp_note[k - 1] = arp_note[k];
+            arp_n--;
+            break;
+        }
     for (int i = 0; i < KEY_N; i++)
         if (cv[EN_N + i].kgate && cv[EN_N + i].knote == n) cv[EN_N + i].kgate = 0;
 }
 static void keys_all_off(void)
 {
     for (int i = 0; i < KEY_N; i++) cv[EN_N + i].kgate = 0;
+    arp_n = 0;
+}
+/* ARP on: the held keys let go of their voices (released by their ADSR) and join the figure; off: the figure's keys
+ * held again on their voices */
+static void keys_arp(int on)
+{
+    on = !!on;
+    if (on == cv_arp) return;
+    if (on) {
+        int n = 0, notes[KEY_N];
+        for (int i = 0; i < KEY_N; i++)
+            if (cv[EN_N + i].kgate) {
+                notes[n++] = cv[EN_N + i].knote;
+                cv[EN_N + i].kgate = 0;
+            }
+        cv_arp = 1;
+        arp_n = 0;
+        for (int i = 0; i < n; i++) keys_on(notes[i], 100);
+        arp_six = 0;
+        arp_count = 0;
+    } else {
+        int n = arp_n, notes[8];
+        for (int i = 0; i < n; i++) notes[i] = arp_note[i];
+        cv_arp = 0;
+        arp_n = 0;
+        for (int i = 0; i < n; i++) keys_on(notes[i], 100);
+    }
 }
 static int keys_held(void)
 {
@@ -666,6 +718,19 @@ static int keys_live(void)
 static int pulse_notes(float *pitches, int *who, int voices)
 {
     int n = 0;
+    if (cv_arp && arp_n) { /* ARP: the held keys, tuned, low to high (who: none, a key voice is found) */
+        for (int i = 0; i < arp_n; i++) {
+            float x = key_pitch(arp_note[i]);
+            int k = n++;
+            while (k > 0 && pitches[k - 1] > x) {
+                pitches[k] = pitches[k - 1];
+                k--;
+            }
+            pitches[k] = x;
+        }
+        for (int i = 0; i < n; i++) who[i] = -1;
+        return n;
+    }
     for (int j = 0; j < voices && j < EN_N; j++) {
         if (cv[j].env < .5f) continue;
         int k = n++;
@@ -681,7 +746,7 @@ static int pulse_notes(float *pitches, int *who, int voices)
 }
 /* a sixteenth: does the pulse strike, and which voice? Tension (settled .. apart) quickens the division (half notes
  * .. sixteenths, with RATE), strikes harder, lets STRAY bend a note a scale step off the chord */
-static void pulse_step(int voices, const int *p)
+static void pulse_step(int voices, const int *p, int step)
 {
     float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1), tp = .5f + .5f * ten;
     float r = fxp[FX_PRATE] * .01f * .6f + tp * .4f;
@@ -711,10 +776,52 @@ static void pulse_step(int voices, const int *p)
     }
     pul.rank = rank;
     pul.idx = (k + 1) % len;
-    int j = who[lo + rank];
-    CVoice *w = &cv[j];
     float six = 15.f / cfg[BPM], tau = (.25f + .35f * (1 - tp)) * d * six; /* settled: long notes */
     float lev = fxp[FX_PLEVEL] * .01f, boost = lev * (.7f + 1.1f * tp) * (.5f + fxp[FX_FACCENT] * .01f);
+    if (who[lo + rank] < 0) { /* ARP: a held key struck on a key voice (the quietest), the pulse's note */
+        int kv = 0;
+        for (int i = 1; i < KEY_N; i++)
+            if (cv[EN_N + i].kenv < cv[EN_N + kv].kenv) kv = i;
+        int j = EN_N + kv;
+        CVoice *w = &cv[j];
+        float pitch = pit[lo + rank];
+        if (w->kenv < .00001f) cv_voice_clear(w, j);
+        w->kgate = 0;
+        w->kpulse = 1;
+        w->kstage = 1;
+        w->kvel = clampf(.35f + .5f * boost, .2f, 1);
+        w->kainc = 1.f / (.003f * sr);
+        w->kdec = cv_exp2(-1.4427f / (sr * tau));
+        w->korder = ++cv_korder;
+        w->target = w->pitch = pitch;
+        w->knote = (int)(pitch + 100.5f) - 100;
+        w->inc = cv_frequency(pitch) / sr;
+        w->pan = clampf((pitch - 66) / 40.f, -.6f, .6f);
+        w->amp = 1;
+        w->pluck = w->kvel;
+        w->plucks = (int)minf(1 / maxf(w->inc, 1e-5f), KSTR_N);
+        heard_push(w->knote);
+        vis_note(bound(w->knote, 0, 127), cv_layer, .15f + .25f * tp, 0);
+#ifdef PUL_LOG
+        if (pul_logn < PUL_LOGN) {
+            struct pul_entry *e = &pul_log[pul_logn];
+            e->t = pul_t;
+            e->j = j;
+            e->rank = rank;
+            e->m = m;
+            e->idx = k;
+            e->stray = 0;
+            e->pitch = pitch;
+            e->peak = boost;
+            e->nv = n;
+            for (int i = 0; i < n; i++) e->vp[i] = pit[i];
+        }
+        pul_logn++;
+#endif
+        return;
+    }
+    int j = who[lo + rank];
+    CVoice *w = &cv[j];
     pul.atk[j] = 1;
     pul.ainc[j] = 1.f / (.003f * sr);
     pul.adec[j] = cv_exp2(-1.4427f / (sr * tau));
@@ -773,7 +880,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     cv_gain += ((on ? 1.f : 0.f) - cv_gain) / (1 + sr * (on ? .25f : .6f));
     if (cv_gain < .00001f && !on) {
         cv_gain = 0;
-        if (!keys_live()) return; /* (the keys sound with the ensemble silent: the transport stopped) */
+        if (!keys_live() && !(cv_arp && arp_n)) return; /* (the keys sound with the ensemble silent: stopped) */
     }
     if (cv_layer < 0) return;
     int j0 = cv_gain > 0 ? 0 : EN_N; /* the ensemble's voices, or (silent) the keys' alone */
@@ -795,9 +902,21 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
     if (step != cv_step) {
         cv_step = step;
         cv_fraction = 0;
-        if (on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0) pulse_step(voices, p);
+        if ((cv_arp && arp_n && cfg[RUN]) || (on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0))
+            if (step >= 0) pulse_step(voices, p, step);
     } else if (cfg[RUN])
         cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
+    if (cv_arp && arp_n && !cfg[RUN]) { /* ARP, the transport stopped: the held keys pulse on its own sixteenths */
+        if (arp_count <= 0) {
+            pulse_step(voices, p, arp_six);
+            arp_six = (arp_six + 1) & 0xfffff;
+            arp_count += sr * 15.f / cfg[BPM];
+        }
+        arp_count -= 1;
+    } else if (!cfg[RUN]) {
+        arp_six = 0;
+        arp_count = 0;
+    }
     float scatter = 1 - cv_cohere;
     float bright = clampf((p[INDEX] + cfg[COLOR]) * .005f + .3f * cv_cohere, 0, 1.2f);
     if ((cv_tick++ & 31) == 0) { /* control rate: every 32 samples */
@@ -1005,7 +1124,13 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             bright += .4f * pul.pk[j] * pul.art[j]; /* a strike brighter */
         }
         if (key) {
-            if (!w->kgate) {
+            if (w->kpulse) { /* struck by the pulse: up in 3 ms, then the pulse's decay */
+                if (w->kstage == 1) {
+                    w->kenv += w->kainc;
+                    if (w->kenv >= 1) w->kenv = 1, w->kstage = 2;
+                } else
+                    w->kenv *= w->kdec;
+            } else if (!w->kgate) {
                 w->kenv *= kr;
                 w->kstage = 0;
             } else if (w->kstage == 1) {

@@ -4,6 +4,7 @@
  *   alike; four voices, the oldest taken; their sends; they pull the ensemble together.
  *   pulse: a figure struck on the ensemble's own voices (every strike logged: PUL_LOG), shaped by tension; its
  *   SHAPE, LENGTH, SPAN, STRAY, DENSITY, LEVEL; it keeps time, stops with the transport, never clicks.
+ *   ARP: held keys become the pulse's figure, struck on the key voices; no pull; it runs with the transport stopped.
  *   (`fabric_test cost`, built -O2: what a key voice costs beside an ensemble voice) */
 #define PUL_LOG 1
 #include "../app/core.c"
@@ -490,6 +491,111 @@ static void pulse_test(void)
     snprintf(what, sizeof what, "pulse: the pictures hear each strike (%d strikes)", strikes());
     check(what, strikes() > 0 && vis_nnote - notes0 >= strikes(), vis_nnote - notes0);
 }
+/* ------------------------------------------------------------------------------------------------- ARP --- */
+#define ARP 65 /* (the engine's id for ARP) */
+static void arp_test(void)
+{
+    char what[112];
+    /* three keys held: the pulse strikes those pitches (tuned), on the key voices, each a short note */
+    pulse_setup(0, 60, 50, 100, 60, 0, 100, 0, 50, 0);
+    morph_set(70 + FX_KS, 100); /* (their own ADSR would hold them: the pulse's must not) */
+    morph_set(ARP, 1);
+    int held[3] = {60, 64, 67};
+    for (int k = 0; k < 3; k++) morph_local(held[k], 100);
+    double envsum = 0;
+    int envn = 0, sus = 0;
+    for (int b = 0; b < 44100 * 6 / 256; b++) {
+        render(0, 256);
+        float m = 0;
+        for (int k = 0; k < KEY_N; k++) {
+            if (cv[EN_N + k].kenv > m) m = cv[EN_N + k].kenv;
+            sus |= cv[EN_N + k].kgate;
+        }
+        envsum += m;
+        envn++;
+    }
+    int n = strikes(), bad = 0;
+    for (int i = 0; i < n; i++) {
+        float d = 1e9f;
+        for (int k = 0; k < 3; k++)
+            if (fabsf(pul_log[i].pitch - held[k]) < d) d = fabsf(pul_log[i].pitch - held[k]);
+        bad += d > .17f || pul_log[i].j < EN_N; /* (tuned against the chord of the moment: just, within 16 cents) */
+    }
+    snprintf(what, sizeof what, "ARP: 3 keys held: the pulse strikes only them, on the key voices (%d strikes)", n);
+    check(what, n >= 8 && bad == 0, bad);
+    check("ARP: ... each a short note (no voice held; the loudest key voice, its mean)", !sus && envsum / envn < .6,
+          envsum / envn);
+    for (int k = 0; k < 3; k++) morph_local(held[k], 0);
+    pul_logn = 0;
+    render(0, 44100 * 3);
+    n = strikes();
+    bad = 0;
+    for (int i = 0; i < n; i++) bad += pul_log[i].j >= EN_N;
+    snprintf(what, sizeof what, "ARP: let go: the pulse back on the ensemble's voices (%d strikes)", n);
+    check(what, n > 0 && bad == 0, bad);
+
+    /* no pull: held keys under ARP leave the voices apart */
+    float coh[2];
+    for (int a = 0; a < 2; a++) {
+        setup(0, 0, 0, 50, 50, 50);
+        morph_set(62, 0);
+        morph_set(ARP, a);
+        morph_set(34, 2);
+        render(0, 44100 * 2);
+        morph_set(34, 0);
+        morph_local(60, 100);
+        morph_local(67, 100);
+        render(0, 44100 * 2);
+        coh[a] = cv_cohere;
+    }
+    snprintf(what, sizeof what, "ARP: keys held do not pull the voices together (coherence, %.2f without ARP)", coh[0]);
+    check(what, coh[0] >= .9f && coh[1] < .6f, coh[1]);
+
+    /* the transport stopped: strikes still come, on the tempo's grid */
+    pulse_setup(0, 50, 50, 100, 60, 0, 100, 0, 50, 0);
+    morph_set(62, 0); /* (stopped) */
+    render(0, 44100);
+    morph_set(ARP, 1);
+    morph_local(62, 100);
+    morph_local(69, 100);
+    render(0, 44100 * 6);
+    n = strikes();
+    double div = 44100 * 15. / cfg[BPM] * 4;
+    int ok = n >= 4 && !cfg[RUN];
+    for (int i = 1; i < n; i++) ok &= fabs((pul_log[i].t - pul_log[i - 1].t) - div) <= 2;
+    snprintf(what, sizeof what, "ARP: the transport stopped, keys held: a strike every quarter (%d strikes)", n);
+    check(what, ok, n);
+    morph_local(62, 0);
+    morph_local(69, 0);
+
+    /* toggled with keys held, both ways: none stuck, no click */
+    setup(0, 0, 0, 30, 70, 30);
+    morph_set(62, 0);
+    render(0, 44100);
+    for (int k = 0; k < 3; k++) morph_local(held[k], 100);
+    render(0, 44100);
+    morph_set(ARP, 1);
+    render(44100, 44100);
+    int g1 = 0;
+    for (int k = 0; k < KEY_N; k++) g1 += cv[EN_N + k].kgate;
+    morph_set(ARP, 0);
+    render(88200, 44100);
+    int g2 = 0;
+    for (int k = 0; k < KEY_N; k++) g2 += cv[EN_N + k].kgate;
+    float worst = step_local(0, 44100 * 3);
+    for (int k = 0; k < 3; k++) morph_local(held[k], 0);
+    render(0, 44100 * 2);
+    int g3 = 0;
+    for (int k = 0; k < KEY_N; k++) g3 += cv[EN_N + k].kgate + (cv[EN_N + k].kenv > .001f);
+    snprintf(what, sizeof what, "ARP: toggled with 3 keys held: on, none held (%d); off, held again (%d); let go, quiet",
+             g1, g2);
+    check(what, g1 == 0 && g2 == 3 && g3 == 0, g3);
+    setup(0, 0, 0, 30, 70, 30);
+    morph_set(62, 0);
+    render(0, 44100 * 3);
+    snprintf(what, sizeof what, "ARP: ... no click (step / the sound around it, against no toggling)");
+    check(what, worst <= 1.5f * step_local(0, 44100 * 3), worst / step_local(0, 44100 * 3));
+}
 /* ns a sample of the whole engine: 8 ensemble voices in timbre t, and k keys held */
 static double now_ns(void)
 {
@@ -543,6 +649,7 @@ int main(int argc, char **argv)
     else {
         keys_test();
         pulse_test();
+        arp_test();
     }
     printf(fails ? "fabric: %d FAILED\n" : "fabric: all ok\n", fails);
     return fails != 0;
