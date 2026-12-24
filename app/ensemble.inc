@@ -1055,7 +1055,7 @@ static void phrase_step(int voices, const int *p)
         }
         phr.cur = phr.notes[phr.i];
         phr.wait = phr.lens[phr.i];
-        vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0);
+        vis_sing = 1, vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0), vis_sing = 0;
         return;
     }
     if (step % 16 || fxp[FX_HOFTEN] == 0) return;
@@ -1134,7 +1134,7 @@ static void phrase_step(int voices, const int *p)
     phr.i = 0;
     phr.cur = phr.notes[0];
     phr.wait = phr.lens[0];
-    vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0);
+    vis_sing = 1, vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0), vis_sing = 0;
 #ifdef PUL_LOG
     if (phr_logn < PHR_LOGN) {
         struct phr_entry *e = &phr_log[phr_logn];

@@ -298,6 +298,7 @@ static int degree(int d)
 static void keys_arp(int on); /* (ensemble.inc: ARP, the held keys as the pulse's notes) */
 static int mot_degree(int i, int bar, int strong); /* (ensemble.inc: the motif's i-th note, for a grid layer) */
 static int motif_hit[4];
+static int vis_sing; /* the note is a phrase's: it steers the zoom as a melody does */
 static int cv_arp;
 /* what the pictures hear of a note: its pitch class and onset, and (a key, or a melody's line) the zoom's steering */
 static void vis_note(int n, int l, float hv, int manual)
@@ -313,7 +314,7 @@ static void vis_note(int n, int l, float hv, int manual)
         vis_keys++;
     }
     if (hv * vis_react > vis_hit) vis_hit = hv * vis_react;
-    if (manual || (vis_manualage > 4.f && l != 0 && lp[l][GEN] != 9)) {
+    if (manual || (vis_manualage > 4.f && l != 0 && (lp[l][GEN] != 9 || vis_sing))) { /* (the ensemble's phrases: a melody too) */
         if (manual) vis_manualage = 0;
         int ln = manual ? 4 : l; /* a step within its own line, not between lines */
         if (vis_leadage[ln] >= .03f || vis_lead[ln] < 0) { /* a chord, or one key on two layers: its first note */

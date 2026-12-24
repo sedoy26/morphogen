@@ -71,6 +71,10 @@ grep -q "worlds: all ok" "$OUT/worlds.log" || { cat "$OUT/worlds.log"; fail worl
 cc -O2 -ffp-contract=off tests/worlds_test.c -o "$OUT/worlds_cost" -lm
 "$OUT/worlds_cost" cost | tee "$OUT/worlds-cost.log" | tail -1
 grep -q "worlds: all ok" "$OUT/worlds-cost.log" || { cat "$OUT/worlds-cost.log"; fail "worlds cost"; }
+echo "== the fractal cameras: smooth, and on the detail (-O2)"
+cc -O2 -ffp-contract=off tests/camera_test.c -o "$OUT/camera_test" -lm
+"$OUT/camera_test" | tee "$OUT/camera.log" | tail -1
+grep -q "camera: all ok" "$OUT/camera.log" || { cat "$OUT/camera.log"; fail camera; }
 echo "== the ensemble's sound (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sound_test.c \
    -o "$OUT/sound_test" -lm

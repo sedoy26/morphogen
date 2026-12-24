@@ -210,11 +210,15 @@ same at every depth, and the sound never waits for the picture.
 
 CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
 when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
-the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits in the chord's bulb of
-the Mandelbrot set; NEWTON relaxes as the voices scatter. PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive into their
-detail as you climb and back out as you fall, and never stop at a depth: at float precision's floor (or a flat place)
+the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits near the rim of the
+chord's bulb of the Mandelbrot set (inside, where the arms branch and spiral); NEWTON relaxes as the voices scatter.
+Deep in, their constants wait for a wider view to change (the smallest change leaps the fine edges), the edge is held
+gently, and the frame slides to centre the detail. PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
+(voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail, a chord
+turning the view slowly the short way round, and never stop at a depth: at float precision's floor (or a flat place)
 a new dive fades in over the old one, both still zooming, and out past the whole set a deep view fades in the same
-way. `tests/relay_test.c` checks they keep moving the way they are pushed.
+way. `tests/relay_test.c` checks they keep moving the way they are pushed; `tests/camera_test.c` that every fractal
+world moves smoothly (few moves of over 3 pixels a tenth of a second) and shows detail, not plain background.
 
 `tests/deep_test.c` checks the dives: the same notes give the same pictures; voices apart dive through copy after
 copy, settled voices rise back out through the same copies, silence barely moves; busy playing moves faster than

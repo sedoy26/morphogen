@@ -703,7 +703,7 @@ typedef struct {
 static const CamHome cam_home[32] = {
     [12] = {-.5f, -.45f, 1.6f, 2.0f, 0, 3},    [13] = {0, 0, .15f, 1, .03f, 4},
     [14] = {0, 0, 1.25f, 3.0f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
-    [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, 1.6f, .02f, 2},
+    [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, .9f, .02f, 2},
     [18] = {0, 0, 2.7f, .6f, 0, 0},            [19] = {0, 0, .01f, 1, .05f, 4}};
 /* the burning ship is noise almost everywhere deep down, the tricorn smooth bands: their known places are not (the
  * ship's armada and mini ships along the antenna; the tricorn's spiked filaments), found offline in float32 */
@@ -727,6 +727,10 @@ static struct {
     float rf, rx, ry, rs, rcr, rsr, deepx, deepy, rspan; /* rspan: the new dive's length, decades (its fade: within half) */
     int riter, niter;
     float dz;
+    float jang; /* the dives' turn per journey, eased */
+    float kch, sbx, sby; /* KALEIDO's chord, eased; the dives' steering, eased */
+    float tdir; /* the dives' way (PHOENIX .. KALEIDO): the tension's, eased */
+    float vox, voy; /* the view slid toward the detail (screen half-widths), the point it follows kept */
     /* the instant links: scale (the pump, the punch) and angle (the voices' bend, the notes' nudges, chord turns) */
     float mscale, mangle, nudge, turn, turnto, prevcohere, cohv;
     int lastchord;
@@ -1082,9 +1086,11 @@ static void cam_endless(int world, float dt, float bx, float by)
             nav_bulb(deg, &cam.bx, &cam.by, &cam.br);
         }
         float st = clampf(vis_stray / 3, -1, 1), th = 6.2831853f * cam.sway * .3f;
-        float r = cam.br * (.25f + .2f * (1 - music_cohere()));
-        tx = cam.bx + r * (st * .8f * vc(th) + .4f * vs(th * 1.7f));
-        ty = cam.by + r * (st * .8f * vs(th) + .4f * vc(th * 1.3f));
+        /* near the bulb's rim, inside: the set's arms branch and spiral there (deep inside, a smooth curve; outside,
+         * dust); round the rim with the voices, closer to it as they scatter */
+        float r = cam.br * (.85f + .1f * (1 - music_cohere())), a = th + 1.2f * st;
+        tx = cam.bx + r * vc(a);
+        ty = cam.by + r * vs(a);
     } else if (world == 9) { /* the scene's own set, nudged by the chord */
         const float *g = nav_gallery[cam.scene & 7];
         tx = g[0] + .012f * vc(6.2831853f * music_chord()) + .006f * vs(cam.sway);
@@ -1094,7 +1100,12 @@ static void cam_endless(int world, float dt, float bx, float by)
     }
     cam.sway += dt * (.05f + .6f * sp);
     /* (slower the closer the view: the set moving by a little is the view moving by a lot) */
-    float k = minf(1, dt * (.3f + 2.f * sp) * clampf(cam.ns / .02f, .005f, 1));
+    float k = minf(1, dt * (.1f + .6f * sp) * clampf(cam.ns / .02f, .005f, 1));
+    if (newton || world == 19) { /* (deep in, the smallest change of the constant leaps the fine edges: it waits
+                                  * for a wide view to change) */
+        float z = clampf(cam.ns / .05f, 0, 1);
+        k = minf(1, dt * .3f * z * z);
+    }
     if (!cam.ninit) cam.ca = tx, cam.cb = ty;
     cam.ca += (tx - cam.ca) * k;
     cam.cb += (ty - cam.cb) * k;
@@ -1111,12 +1122,12 @@ static void cam_endless(int world, float dt, float bx, float by)
     /* the bend: four regions round the set, each pushed by its two voices' stray, each its own slow way round */
     for (int i = 0; i < 4; i++) {
         float st = clampf(nav_stray(i) / 2 + vis_bend[i], -1, 1); /* the voices' stray, and the notes played */
-        cam.lv[i] += (st - cam.lv[i]) * minf(1, dt / .3f);
+        cam.lv[i] += (st - cam.lv[i]) * minf(1, dt / 2.5f);
         float a = 1.5707963f * i + .4f, d = cam.sway * (.7f + .23f * i) + 1.9f * i, r = newton ? .75f : .8f;
         nav_w[i][0] = r * vc(a);
         nav_w[i][1] = r * vs(a);
-        nav_w[i][2] = .16f * cam.lv[i] * vc(d);
-        nav_w[i][3] = .16f * cam.lv[i] * vs(d);
+        nav_w[i][2] = .08f * cam.lv[i] * vc(d);
+        nav_w[i][3] = .08f * cam.lv[i] * vs(d);
     }
     if (!cam.ninit) { /* a point of the set to start from: the pole's (or the fixed point's) preimages, the scene's way */
         cam.ninit = 1;
@@ -1156,11 +1167,11 @@ static void cam_endless(int world, float dt, float bx, float by)
             ey -= (1 - keep) * along * wy;
         }
     }
-    float cap = cam.ns * (.12f + .5f * lost); /* on the edge, gently; lost, quickly */
+    float cap = cam.ns * (.5f + 1.2f * lost) * dt; /* half-widths a second: on the edge, gently; lost, quicker */
     if (el * kk > cap) kk = cap / el;
-    {   /* eased (a third of a second): the nearest edge point hopping from branch to branch is a glide, not a jerk;
+    {   /* eased (most of a second): the nearest edge point hopping from branch to branch is a glide, not a jerk;
          * lost, at once */
-        float a = minf(1, dt / .3f + lost);
+        float a = minf(1, dt / .8f + .3f * lost);
         cam.svx += (ex * kk - cam.svx) * a;
         cam.svy += (ey * kk - cam.svy) * a;
     }
@@ -1233,7 +1244,7 @@ static void cam_endless(int world, float dt, float bx, float by)
     hl = rootf(cam.hx * cam.hx + cam.hy * cam.hy) + 1e-6f;
     float go = clampf(1 - (vis_zoomhold - 3) / 2.5f, 0, 1);
     cam.go += (go - cam.go) * minf(1, dt / .5f);
-    float v = (.04f + .56f * cam.go) * (1 - .8f * lost); /* half-widths a second; slower off the edge */
+    float v = (.04f + .45f * cam.go) * (1 - .8f * lost); /* half-widths a second; slower off the edge */
     /* screen x right, y down; to the set by the view's turn */
     /* to the busiest part: firmly while played, gently while still; like the edge, not rushed to when ahead */
     float pull = .15f + .45f * cam.go, ux = cam.hx / hl, uy = -cam.hy / hl, along = bx * ux + by * uy;
@@ -1282,7 +1293,7 @@ static void cam_endless(int world, float dt, float bx, float by)
 static int cam_old; /* this pixel is the fading old view's (a relay) */
 static void cam_offset(int x, int y, float *wx, float *wy) /* a pixel's offset from the camera's point */
 {
-    float X = (x + .5f - 120) / 120, Y = (y + .5f - 110) / 120;
+    float X = (x + .5f - 120) / 120 + cam.vox, Y = (y + .5f - 110) / 120 + cam.voy;
     *wx = cam.s * (X * cam.cr - Y * cam.sr);
     *wy = cam.s * (X * cam.sr + Y * cam.cr);
 }
@@ -1316,12 +1327,24 @@ static void cam_frame(int world)
         cam.rf = 0;
         cam.deepx = h->hx;
         cam.deepy = h->hy;
+        cam.vox = cam.voy = 0;
+        cam.tdir = 0;
+        cam.kch = music_chord();
+        cam.jang = .9f * cam.journey;
+        cam.sbx = cam.sby = 0;
     }
     float dt = now - cam.last;
     if (dt < 0 || dt > 2) dt = 0;
     cam.last = now;
     cam.t = now;
     cam.iter = 0;
+    { /* (the chord as an angle, eased over three seconds the short way round: a chord change glides) */
+        float d = music_chord() - cam.kch;
+        d -= (float)(int)(d + (d >= 0 ? .5f : -.5f));
+        cam.kch += d * minf(1, (dt > 0 ? dt : 0) / 3);
+        cam.kch -= (float)(int)cam.kch;
+        if (cam.kch < 0) cam.kch += 1;
+    }
     /* real time, for the instant links and the endless worlds (whose pace is the music's own) */
     static uint32_t lastms;
     uint32_t ms = vis_ms;
@@ -1340,6 +1363,16 @@ static void cam_frame(int world)
     }
     /* the journey fractals end (whole set, float precision); the endless ones never do */
     cam.dz = dz;
+    if (h->mode >= 1 && h->mode <= 3) { /* the dives go as the deep zoom does: the tension sets the way (apart: in;
+                                         * settled: out; between: a slow drift in), eased over two seconds, the music's
+                                         * business the speed; a melody's steps add to it */
+        float ten = vis_tension, act = vis_activity;
+        float want = ten > .15f ? (ten - .15f) / .85f : ten < -.15f ? (ten + .15f) / .85f : 0;
+        cam.tdir += (want - cam.tdir) * minf(1, rdt / 2);
+        float rate = .04f * (1 - act) + (.03f + .5f * act * act) * cam.tdir;
+        dz = rate * rdt + .3f * dz;
+        cam.dz = dz;
+    }
     if (world == 9 || world == 20 || world == 12) { /* the deep zoom steers itself (deep.inc) */
         deep_frame(world, rdt, dz);
         return;
@@ -1360,6 +1393,12 @@ static void cam_frame(int world)
         }
         if (wsum > 1e-6f) bx /= wsum, by /= wsum;
         else bx = by = 0;
+        { /* the frame slides (over two seconds) to centre the detail; the edge point the journey follows stays */
+            float k = minf(1, rdt / 2) * .7f;
+            cam.vox = clampf(cam.vox + bx * k, -.6f, .6f);
+            cam.voy = clampf(cam.voy + by * k, -.6f, .6f);
+        }
+        bx -= cam.vox, by -= cam.voy; /* (the busiest part from the point, for the journey) */
         cam_endless(world, rdt, bx, by);
         for (int i = 0; i < 225; i++) cam.sum[i] = 0, cam.count[i] = 0;
         return;
@@ -1374,8 +1413,20 @@ static void cam_frame(int world)
     /* the picture's busiest cell of the last frame (steering mode): fine structure, the mean contrast between
      * neighbouring pixels, weighted to the centre, a little chance per journey, the last choice kept unless
      * another is clearly busier */
-    float best = 0, bx = 0, by = 0, peak = 0, keep = 0;
-    int bi = -1;
+    float best = 0, bx = 0, by = 0, peak = 0, keep = 0, mean = 0, wsum = 0, cxd = 0, cyd = 0;
+    int bi = -1, nc = 0;
+    for (int i = 0; i < 225; i++)
+        if (cam.count[i] >= 8) mean += cam.sum[i] / cam.count[i], nc++;
+    mean /= nc > 0 ? nc : 1;
+    for (int i = 0; i < 225; i++) { /* (the detail above the mean, weighted, its centre: where the frame slides) */
+        if (cam.count[i] < 8) continue;
+        float w = maxf(0, cam.sum[i] / cam.count[i] - mean);
+        w *= w;
+        cxd += w * ((i % 15) * 16 + 8.5f - 120) / 120;
+        cyd += w * ((i / 15) * 12 + 26.5f - 110) / 120;
+        wsum += w;
+    }
+    if (wsum > 1e-6f) cxd /= wsum, cyd /= wsum;
     for (int i = 0; i < 225; i++) {
         if (cam.count[i] < 8) continue;
         float detail = cam.sum[i] / cam.count[i];
@@ -1390,7 +1441,7 @@ static void cam_frame(int world)
             bi = i;
         }
     }
-    if (cam.target >= 0 && keep > .75f * best) bi = cam.target;
+    if (cam.target >= 0 && keep > .55f * best) bi = cam.target;
     if (bi >= 0) {
         bx = (bi % 15 - 7) / 7.5f;
         by = (bi / 15 - 7) / 7.5f * .75f;
@@ -1420,8 +1471,9 @@ static void cam_frame(int world)
         cam.rf -= maxf(rdt / 1.2f, vf(cam.dz) / (.45f * cam.rspan));
     }
     if (relay) {
-        cam.rx = cam.x;
-        cam.ry = cam.y;
+        cam.rx = cam.x + cam.s * (cam.vox * cam.cr - cam.voy * cam.sr); /* (the old view as it was shown, slid) */
+        cam.ry = cam.y + cam.s * (cam.vox * cam.sr + cam.voy * cam.cr);
+        cam.vox = cam.voy = 0;
         cam.rs = cam.s;
         cam.rcr = cam.cr;
         cam.rsr = cam.sr;
@@ -1472,8 +1524,14 @@ static void cam_frame(int world)
     cam.depth = d;
     cam.iter = (int)(26 * d);
     cam.niter = cam.iter; /* (the old view's pixels, while it fades: its own depth's, cam.riter) */
-    if (h->rot > 0) cam.spin += (6.2831853f * music_chord() - cam.spin) * minf(1, dt * .8f); /* a chord turns the view */
-    cam.rot = h->rot > 0 ? .3f * h->rot * now + .9f * cam.journey + cam.spin : 0;
+    if (h->rot > 0) { /* a chord turns the view: the short way round, at most a slow turn a second (at once, it lurches) */
+        float d = 6.2831853f * music_chord() - cam.spin;
+        d -= 6.2831853f * (float)(int)(d / 6.2831853f + (d >= 0 ? .5f : -.5f));
+        cam.spin += clampf(d * minf(1, dt * .8f), -.12f * dt, .12f * dt);
+        float j = .9f * cam.journey - cam.jang; /* (each journey its own angle: turned to, not jumped to) */
+        cam.jang += clampf(j * minf(1, dt * .8f), -.12f * dt, .12f * dt);
+    }
+    cam.rot = h->rot > 0 ? .3f * h->rot * now + cam.jang + cam.spin : 0;
     cam.rot += cam.mangle;
     cam.cr = vc(cam.rot);
     cam.sr = vs(cam.rot);
@@ -1496,14 +1554,23 @@ static void cam_frame(int world)
     } else if (d <= .02f || h->mode == 0) {
         cam.x = h->hx;
         cam.y = h->hy;
-    } else if (d > prevd) { /* in: steer towards the detail, in screen terms */
+    } else if (d > prevd) { /* in: steer towards the detail, in screen terms (the way eased over a second) */
+        float e = minf(1, rdt);
+        cam.sbx += (bx - cam.sbx) * e;
+        cam.sby += (by - cam.sby) * e;
         float k = minf(1, rdt * 1.1f) * (.25f + .75f * sat(d));
-        cam.x += (bx * cam.cr - by * cam.sr) * cam.s * k;
-        cam.y += (bx * cam.sr + by * cam.cr) * cam.s * k;
+        cam.x += (cam.sbx * cam.cr - cam.sby * cam.sr) * cam.s * k;
+        cam.y += (cam.sbx * cam.sr + cam.sby * cam.cr) * cam.s * k;
     } else if (d < prevd && prevd > 0) { /* out: back towards the whole set's centre as the depth falls */
         float k = 1 - d / prevd;
         cam.x += (h->hx - cam.x) * k;
         cam.y += (h->hy - cam.y) * k;
+    }
+    if (h->mode >= 1 && h->mode <= 3) { /* diving, the frame slides (over two seconds) to centre the detail, the
+                                         * dive's own point kept; on the whole set, it comes home */
+        float on = sat((d - .2f) / .5f), k = minf(1, rdt / 2);
+        cam.vox += (on * clampf(cam.vox + cxd, -.6f, .6f) - cam.vox) * k;
+        cam.voy += (on * clampf(cam.voy + cyd, -.6f, .6f) - cam.voy) * k;
     }
 #ifdef CAMDEBUG
     fprintf(stderr, "cam t %.2f u %.3f d %.2f s %.2e x %.6f y %.6f\n", now, cam.u, d, cam.s, cam.x, cam.y);
@@ -1517,6 +1584,7 @@ static void cam_map(int x, int y, float *wx, float *wy)
         *wy = cam.ry + cam.rs * (X * cam.rsr + Y * cam.rcr);
         return;
     }
+    X += cam.vox, Y += cam.voy;
     *wx = cam.x + cam.s * (X * cam.cr - Y * cam.sr);
     *wy = cam.y + cam.s * (X * cam.sr + Y * cam.cr);
 }
@@ -1855,17 +1923,21 @@ static Ink tricorn(int x, int y, float t, float e, float c)
 {
     float a, b;
     cam_map(x, y, &a, &b);
-    float zx = 0, zy = 0, m = 0;
+    float zx = 0, zy = 0, m = 0, trap = 9;
     int n = 0, limit = 56 + cam.iter;
     for (; n < limit && m < 16; n++) {
         float nx = zx * zx - zy * zy + a;
         zy = -2 * zx * zy + b;
         zx = nx;
         m = zx * zx + zy * zy;
+        trap = minf(trap, vf(zx) + vf(zy) * .5f);
     }
-    if (n == limit) return ink(6, 8, 14);
+    if (n == limit) { /* inside: dim rings round the orbit's closest pass by the axis (not a flat hole) */
+        float tr = rootf(trap);
+        return light(fract_palette(tr * 2.6f + .6f + .25f * c, 0), .12f + .3f * sat((.5f - tr) * 2) * (.6f + .4f * vc(tr * 40)));
+    }
     float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
-    return light(fract_palette(sm * .06f + .25f * c, 0), .5f + .5f * sat(sm / 10));
+    return light(fract_palette(sm * .06f + .25f * c, 0), (.5f + .5f * sat(sm / 10)) * (.86f + .14f * vc(sm * 6.2831853f)));
 }
 /* KALEIDO: the Kali set (p = |p| / |p|^2 - c), its constant drawn by the ensemble and the chord */
 static Ink kaleido(int x, int y, float t, float e, float c)
@@ -1873,10 +1945,13 @@ static Ink kaleido(int x, int y, float t, float e, float c)
     float k = music_cohere();
     float px, py, calm = cam_calm();
     cam_map(x, y, &px, &py);
-    float cx = .9f + calm * (.07f * vs(t * .07f) + .12f * (1 - k)), cy = .6f + calm * .06f * vc(t * .05f) - .2f * music_chord();
-    float trap = 9, acc = 0;
-    int its = 6 + cam.iter / 12;
-    for (int i = 0; i < its; i++) {
+    float cx = .9f + calm * (.07f * vs(t * .07f) + .12f * (1 - k)), cy = .6f + calm * .06f * vc(t * .05f) - .2f * cam.kch;
+    /* the iterations grow with the depth, the next one faded in (a whole one at once: the pattern jumps) */
+    float itf = 6 + 26 * maxf(0, cam_old ? 0 : cam.depth) / 2;
+    int its = (int)itf;
+    float f = itf - its, trap = 9, acc = 0, trap0 = 9, acc0 = 0;
+    for (int i = 0; i <= its; i++) {
+        if (i == its) trap0 = trap, acc0 = acc;
         float d = px * px + py * py + 1e-4f;
         px = vf(px) / d - cx;
         py = vf(py) / d - cy;
@@ -1884,9 +1959,9 @@ static Ink kaleido(int x, int y, float t, float e, float c)
         trap = minf(trap, r);
         acc += 1 / (1 + r * (1.5f + 1.5f * r)); /* ~exp(-1.5 r) */
     }
-    float v = sat(acc * 2.2f / its);
-    float glow = sat(1 - rootf(trap) * 1.5f);
-    Ink col = aurora(.15f + .55f * v + .25f * c + .2f * music_chord());
+    float v = sat((1 - f) * acc0 * 2.2f / its + f * acc * 2.2f / (its + 1));
+    float glow = sat(1 - rootf((1 - f) * trap0 + f * trap) * 1.5f);
+    Ink col = aurora(.15f + .55f * v + .25f * c + .2f * cam.kch);
     return mix(light(col, .15f + .85f * v * v), ink(255, 240, 200), glow * glow * .5f);
 }
 /* CLIFFORD: a strange attractor; the chord picks one of four shapes, the ensemble bends it. A shape that has
