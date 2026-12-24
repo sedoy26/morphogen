@@ -390,82 +390,240 @@ static void frame3(float r, float w, float ax, float ay, float az, float t, Ink 
     box3(-r + w / 2, 0, 0, w / 2, r - w, w / 2, ax, ay, az, t, c);
     box3(r - w / 2, 0, 0, w / 2, r - w, w / 2, ax, ay, az, t, c);
 }
-/* 2:3 torus knot swept by a circular section. Face normals and depth lighting. */
+/* STRUCTURE: impossible figures built of blocks (a Penrose triangle, a stepped one, a star, a loop, a spiral):
+ * each a path of cubes whose two ends meet only seen down the cube's diagonal, from where the picture looks. While the
+ * voices are together the view sits there and the figure closes, impossibly; as they drift apart the view swings off,
+ * showing it never closed, and the blocks loosen and part. At a drift (the tension rising, or a chord change after a
+ * long hold) it rebuilds: the blocks fly, one after another along the path, into the chord's next figure. A note pops
+ * a block out, the pop running along the path; behind it, stars stream past as fast as the music moves. */
 static V3 unit3(V3 p)
 {
     float d = rootf(p.x * p.x + p.y * p.y + p.z * p.z);
     if (d < .0001f) return (V3){1, 0, 0};
     return (V3){p.x / d, p.y / d, p.z / d};
 }
-static V3 knot(float u)
+static float music_chord(void);
+static float music_cohere(void);
+static Ink fract_palette(float u, int julia);
+#define ST_KEEP __attribute__((noinline)) /* (its own function: the device's jumps reach only so far) */
+#define ST_B 24 /* blocks */
+#define ST_STARS 72
+#define ST_FIGS 5
+/* the figures: legs of unit steps (axis 1 x, 2 y, 3 z; negative the other way, and a length), summing to (t, t, t):
+ * the last block's next place is the first's, seen down the diagonal */
+static const int8_t ST_LEGS[ST_FIGS][8][2] = {
+    {{1, 7}, {2, 7}, {3, 7}},                                 /* the Penrose triangle */
+    {{1, 5}, {-3, 2}, {2, 5}, {-1, 2}, {3, 5}, {-2, 2}},      /* an impossible star (six legs) */
+    {{1, 3}, {2, 3}, {1, 3}, {2, 3}, {3, 6}},                 /* a stepped Penrose triangle */
+    {{1, 6}, {3, 1}, {2, 6}, {3, 1}, {-1, 2}, {3, 1}, {-2, 2}, {3, 1}}, /* a loop climbing for ever */
+    {{1, 6}, {2, 6}, {3, 3}, {-1, 3}, {-2, 3}}};              /* a spiral */
+static struct {
+    float last, spin, drift, tilt, phi, glowc, scale, sinceb, prevten;
+    int init, fig, seen, n, chord;
+    uint32_t lastms; /* (real time: the rebuilds' pace and flight) */
+    float drawdt;    /* (this picture's step, for the drawing) */
+    float px[ST_B], py[ST_B], pz[ST_B];  /* the blocks now */
+    float fx[ST_B], fy[ST_B], fz[ST_B];  /* where they flew from */
+    float tx[ST_B], ty[ST_B], tz[ST_B];  /* where they go */
+    float sz[ST_B], szt[ST_B], prog[ST_B], ax[ST_B], ay[ST_B], az[ST_B];
+    float wk[4], wa[4], wd[4];            /* the pops: where along the path, how strong, which way */
+    float sx[ST_STARS], sy[ST_STARS], sd[ST_STARS];
+} stc;
+static int st_cells(int f, float *x, float *y, float *z) /* a figure's blocks, centred; how many */
 {
-    float r = 58 + 24 * vc(3 * u);
-    return (V3){r * vc(2 * u), r * vs(2 * u), 24 * vs(3 * u)};
-}
-static void knotr(float u, float t, float e, V3 *p)
-{
-    V3 center = knot(u), tan = unit3(sub(knot(u + .002f), knot(u - .002f)));
-    V3 side = unit3(cross(tan, (V3){0, 0, 1})), up = unit3(cross(side, tan));
-    float r = 12 + 4 * e + 2 * vs(6 * u + t * .36f);
-    for (int k = 0; k < 10; k++) {
-        float a = k * .62831853f + u;
-        V3 q = {center.x + r * (side.x * vc(a) + up.x * vs(a)), center.y + r * (side.y * vc(a) + up.y * vs(a)),
-                center.z + r * (side.z * vc(a) + up.z * vs(a))};
-        p[k] = rot(q, .55f + .25f * vs(t * .19f), .4f + t * .18f, -.2f + t * .06f);
+    int n = 0, cx = 0, cy = 0, cz = 0;
+    for (int l = 0; l < 8 && ST_LEGS[f][l][1]; l++) {
+        int a = ST_LEGS[f][l][0], d = a < 0 ? -1 : 1;
+        a = a < 0 ? -a : a;
+        for (int k = 0; k < ST_LEGS[f][l][1] && n < ST_B; k++) {
+            x[n] = (float)cx, y[n] = (float)cy, z[n] = (float)cz, n++;
+            cx += a == 1 ? d : 0, cy += a == 2 ? d : 0, cz += a == 3 ? d : 0;
+        }
     }
+    float mx = 0, my = 0, mz = 0;
+    for (int i = 0; i < n; i++) mx += x[i], my += y[i], mz += z[i];
+    for (int i = 0; i < n; i++) x[i] -= mx / n, y[i] -= my / n, z[i] -= mz / n;
+    return n;
 }
-static void structureprep(float t, float e)
+static ST_KEEP void st_rebuild(int f) /* the blocks fly to figure f: each from where it is, one after another */
+{
+    float x[ST_B], y[ST_B], z[ST_B];
+    int n = st_cells(f, x, y, z);
+    for (int i = 0; i < ST_B; i++) {
+        stc.fx[i] = stc.px[i], stc.fy[i] = stc.py[i], stc.fz[i] = stc.pz[i];
+        int j = i < n ? i : n - 1; /* (a block too many folds into the last) */
+        stc.tx[i] = x[j], stc.ty[i] = y[j], stc.tz[i] = z[j];
+        stc.szt[i] = i < n ? 1 : 0;
+        stc.prog[i] = -.06f * i; /* (the stagger: a wave along the path) */
+        uint32_t h = (uint32_t)(i * 2654435761u) ^ (uint32_t)(f * 40503u + stc.seen);
+        h ^= h >> 13;
+        stc.ax[i] = (int)(h % 9) - 4.f, stc.ay[i] = (int)(h / 9 % 9) - 4.f, stc.az[i] = (int)(h / 81 % 9) - 4.f;
+    }
+    stc.fig = f;
+    stc.n = n;
+    stc.sinceb = 0;
+}
+static void st_draw(V3 f, V3 R, V3 U, float e);
+static ST_KEEP void structureprep(float t, float e)
 {
     nq = 0;
-    V3 a[10], b[10];
-    knotr(0, t, e, a);
-    for (int i = 0; i < 60; i++) {
-        knotr((i + 1) * 6.283185307f / 60, t, e, b);
-        for (int k = 0; k < 10; k++) {
-            int j = (k + 1) % 10;
-            V3 p[4] = {a[k], b[k], b[j], a[j]};
-            V3 n = unit3(cross(sub(p[1], p[0]), sub(p[3], p[0]))); /* normal outward check via center */
-            V3 ct =
-                rot(knot((i + .5f) * 6.283185307f / 60), .55f + .25f * vs(t * .19f), .4f + t * .18f, -.2f + t * .06f);
-            V3 outward = sub(p[0], ct);
-            if (n.x * outward.x + n.y * outward.y + n.z * outward.z < 0) {
-                n.x = -n.x;
-                n.y = -n.y;
-                n.z = -n.z;
-            }
-            if (n.x * p[0].x + n.y * p[0].y + n.z * (p[0].z + 330) > 0) continue;
-            float diffuse = sat(-.52f * n.x - .65f * n.y - .55f * n.z);
-            float rim = (1 - vf(n.z));
-            float spec = sat(-.32f * n.x - .42f * n.y - .85f * n.z);
-            spec *= spec;
-            spec *= spec;
-            spec *= spec;
-            float u = (i + .5f) / 60;
-            Ink metal = mix(ink(28, 128, 139), ink(220, 154, 73), .5f + .5f * vs(u * 18.84956f + t * .08f));
-            Ink col = mix(ink(9, 15, 28), metal, .24f + .76f * diffuse);
-            col = mix(col, ink(235, 249, 235), .7f * spec);
-            col = mix(col, ink(64, 100, 155), rim * .14f);
+    float dt = t - stc.last, act = vis_activity, ten = vis_tension, coh = music_cohere();
+    float rdt = (vis_ms - stc.lastms) * .001f; /* (real seconds: the music's clock runs fast or slow) */
+    stc.last = t;
+    stc.lastms = vis_ms;
+    if (!(rdt >= 0 && rdt < .5f)) rdt = 0;
+    if (!stc.init || dt < 0 || dt > 2) { /* (a new start: the chord's figure, standing) */
+        stc.init = 1;
+        dt = rdt = 0;
+        stc.chord = bound(cfg[CHORD], 0, 6);
+        stc.fig = stc.chord % ST_FIGS;
+        float x[ST_B], y[ST_B], z[ST_B];
+        stc.n = st_cells(stc.fig, x, y, z);
+        for (int i = 0; i < ST_B; i++) {
+            int j = i < stc.n ? i : stc.n - 1;
+            stc.px[i] = stc.tx[i] = stc.fx[i] = x[j];
+            stc.py[i] = stc.ty[i] = stc.fy[i] = y[j];
+            stc.pz[i] = stc.tz[i] = stc.fz[i] = z[j];
+            stc.sz[i] = stc.szt[i] = i < stc.n ? 1 : 0;
+            stc.prog[i] = 1;
+        }
+        stc.spin = stc.drift = stc.tilt = stc.phi = stc.sinceb = 0;
+        stc.scale = 0; /* (set at once, below) */
+        stc.prevten = ten;
+        stc.seen = vis_nnote;
+        for (int i = 0; i < 4; i++) stc.wa[i] = 0;
+        uint32_t h = 2463534242u;
+        for (int i = 0; i < ST_STARS; i++) {
+            h ^= h << 13, h ^= h >> 17, h ^= h << 5;
+            stc.sx[i] = (int)(h % 601) - 300.f;
+            h ^= h << 13, h ^= h >> 17, h ^= h << 5;
+            stc.sy[i] = (int)(h % 601) - 300.f;
+            stc.sd[i] = 40 + (float)(i * 1100 / ST_STARS);
+        }
+    }
+    /* a drift rebuilds it: the tension rising past a third, or a chord change after a long hold */
+    stc.sinceb += rdt;
+    int ch = bound(cfg[CHORD], 0, 6), next = -1;
+    if (stc.sinceb > 8 && stc.prevten < .3f && ten >= .3f) next = ch % ST_FIGS;
+    if (ch != stc.chord && stc.sinceb > 16) next = ch % ST_FIGS;
+    stc.chord = ch;
+    stc.prevten = ten;
+    if (next >= 0) st_rebuild(next == stc.fig ? (next + 1 + (int)(stc.seen & 1)) % ST_FIGS : next);
+    int flying = 0;
+    for (int i = 0; i < ST_B; i++) {
+        stc.prog[i] = minf(1, stc.prog[i] + rdt / 2.2f);
+        float s = sat(stc.prog[i]), m = s * s * (3 - 2 * s), arc = vs(3.1415927f * s);
+        flying += s < 1;
+        stc.px[i] = stc.fx[i] + (stc.tx[i] - stc.fx[i]) * m + stc.ax[i] * arc;
+        stc.py[i] = stc.fy[i] + (stc.ty[i] - stc.fy[i]) * m + stc.ay[i] * arc;
+        stc.pz[i] = stc.fz[i] + (stc.tz[i] - stc.fz[i]) * m + stc.az[i] * arc;
+        stc.sz[i] += (stc.szt[i] - stc.sz[i]) * minf(1, rdt / .6f);
+    }
+    /* the notes: a pop from where the pitch class falls on the path, each way in turn */
+    if (vis_nnote != stc.seen) {
+        stc.seen = vis_nnote;
+        int k = 0;
+        for (int i = 1; i < 4; i++)
+            if (stc.wa[i] < stc.wa[k]) k = i;
+        stc.wk[k] = (vis_lastn % 12) * stc.n / 12.f;
+        stc.wa[k] = .5f + .5f * vis_lastv;
+        stc.wd[k] = (vis_nnote & 1) ? 1 : -1;
+    }
+    for (int i = 0; i < 4; i++) {
+        stc.wk[i] += stc.wd[i] * dt * (5 + 8 * act);
+        stc.wa[i] *= 1 - minf(1, dt / 1.2f);
+    }
+    /* the view: down the diagonal while the voices are together; off it as they drift, and while it rebuilds */
+    float want = .5f * (1 - coh) + .25f * sat(ten) + (flying ? .45f : 0);
+    stc.drift += (want - stc.drift) * minf(1, dt / 1.5f);
+    stc.phi += dt * (.25f + .5f * act);
+    stc.spin += dt * (.06f + .25f * act);
+    stc.glowc = music_chord();
+    stc.drawdt = dt;
+    V3 f = unit3((V3){1, 1, 1});
+    V3 r0 = unit3(cross((V3){0, 0, 1}, f)), u0 = cross(f, r0); /* (the diagonal's own right and up) */
+    float tl = stc.drift * .6f;
+    f = unit3((V3){f.x + tl * (vc(stc.phi) * r0.x + vs(stc.phi) * u0.x), f.y + tl * (vc(stc.phi) * r0.y + vs(stc.phi) * u0.y),
+                   f.z + tl * (vc(stc.phi) * r0.z + vs(stc.phi) * u0.z)});
+    V3 rr = unit3(cross((V3){0, 0, 1}, f)), uu = cross(f, rr);
+    float cs = vc(stc.spin * .4f), sn = vs(stc.spin * .4f); /* (turning round the line of sight: the illusion keeps) */
+    V3 R = {cs * rr.x + sn * uu.x, cs * rr.y + sn * uu.y, cs * rr.z + sn * uu.z};
+    V3 U = {-sn * rr.x + cs * uu.x, -sn * rr.y + cs * uu.y, -sn * rr.z + cs * uu.z};
+    st_draw(f, R, U, e);
+    /* the stars stream toward the eye */
+    float v = 60 + 520 * act * act + 160 * vis_hit;
+    for (int i = 0; i < ST_STARS; i++) {
+        stc.sd[i] -= v * dt;
+        if (stc.sd[i] < 20) stc.sd[i] += 1100;
+    }
+}
+static ST_KEEP void st_draw(V3 f, V3 R, V3 U, float e) /* the blocks, as faces in depth order */
+{
+    float dt = stc.drawdt;
+    float gap = .06f + .32f * stc.drift; /* (loosened as it drifts: the blocks part) */
+    float ext = 0;
+    for (int i = 0; i < stc.n; i++) {
+        float X = stc.tx[i] * R.x + stc.ty[i] * R.y + stc.tz[i] * R.z, Y = stc.tx[i] * U.x + stc.ty[i] * U.y + stc.tz[i] * U.z;
+        ext = maxf(ext, maxf(vf(X) + .9f, vf(Y) * 1.25f + .9f));
+    }
+    if (stc.scale <= 0) stc.scale = 95 / maxf(ext, 2);
+    stc.scale += (95 / maxf(ext, 2) - stc.scale) * minf(1, dt / 1.5f);
+    float S = stc.scale * (1 + .3f * gap);
+    for (int i = 0; i < ST_B; i++) {
+        if (stc.sz[i] < .03f) continue;
+        float pop = 0;
+        for (int k = 0; k < 4; k++) {
+            float d = i - stc.wk[k];
+            pop += stc.wa[k] / (1 + d * d * .6f);
+        }
+        pop = minf(pop, 1.2f);
+        float h = .5f * stc.sz[i] * (1 - gap) * (1 + .35f * pop);
+        V3 c = {stc.px[i] * (1 + gap), stc.py[i] * (1 + gap), stc.pz[i] * (1 + gap)};
+        Ink base = fract_palette(.45f * i / maxf(1, stc.n) + stc.glowc, 0);
+        { /* (the palette's hue, its brightness held up: no block lost in the dark) */
+            int mx = base.r > base.g ? (base.r > base.b ? base.r : base.b) : (base.g > base.b ? base.g : base.b);
+            if (mx < 200) base = light(base, 200.f / (mx + 8));
+        }
+        base = mix(base, ink(255, 240, 210), .55f * sat(pop));
+        float depth = c.x * f.x + c.y * f.y + c.z * f.z; /* (far: large) */
+        static const int8_t NRM[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        for (int fc = 0; fc < 6; fc++) {
+            V3 n = {NRM[fc][0], NRM[fc][1], NRM[fc][2]};
+            float facing = -(n.x * f.x + n.y * f.y + n.z * f.z);
+            if (facing <= .02f) continue;
+            V3 a = {n.y ? 1.f : 0, n.z ? 1.f : 0, n.x ? 1.f : 0}, b = cross(n, a); /* (the face's two edges) */
             Quad q = {0};
-            q.c = mix(ink(12, 21, 32), metal, .92f);
-            q.outline = 3;
-            for (int z = 0; z < 4; z++) {
-                float sc = 350 / (330 + p[z].z);
-                q.x[z] = 120 + sc * p[z].x;
-                q.y[z] = 120 + sc * p[z].y;
-                q.z += p[z].z * .25f;
-                V3 cc = rot(knot((i + (z == 1 || z == 2)) * 6.283185307f / 60), .55f + .25f * vs(t * .19f),
-                            .4f + t * .18f, -.2f + t * .06f);
-                V3 nn = unit3(sub(p[z], cc));
-                float l = sat(-.52f * nn.x - .65f * nn.y - .55f * nn.z);
-                float h = sat(-.32f * nn.x - .42f * nn.y - .85f * nn.z);
-                h *= h;
-                h *= h;
-                h *= h;
-                q.shade[z] = (uint8_t)(sat(.17f + .66f * l + .17f * h) * 255);
+            float l = .45f + .55f * sat(.5f * n.z + .35f * n.x - .2f * n.y + .4f);
+            q.c = light(base, (.35f + .75f * l) * (.8f + .3f * e));
+            q.outline = 1;
+            static const int8_t SG[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            for (int k = 0; k < 4; k++) {
+                V3 v = {c.x + h * (n.x + SG[k][0] * a.x + SG[k][1] * b.x), c.y + h * (n.y + SG[k][0] * a.y + SG[k][1] * b.y),
+                        c.z + h * (n.z + SG[k][0] * a.z + SG[k][1] * b.z)};
+                q.x[k] = 120 + S * (v.x * R.x + v.y * R.y + v.z * R.z);
+                q.y[k] = 110 - S * (v.x * U.x + v.y * U.y + v.z * U.z);
             }
+            q.z = depth * 10 - facing;
             quadadd(q);
         }
-        for (int k = 0; k < 10; k++) a[k] = b[k];
+    }
+}
+static ST_KEEP void structure_row(int y) /* the deep behind it: a glow in the chord's colour, the stars streaming */
+{
+    Ink tint = fract_palette(stc.glowc, 0);
+    float dy = (y + .5f - 110) * (y + .5f - 110), flash = .55f + .35f * vis_hit + .2f * vis_chordkick;
+    for (int x = 0; x < 240; x++) {
+        float dx = x + .5f - 120, g = flash / (1 + (dx * dx + dy) * (1 / 2600.f));
+        row[x] = pack(mix(ink(4, 6, 10), tint, .22f * g));
+    }
+    for (int i = 0; i < ST_STARS; i++) {
+        float sc = 280 / stc.sd[i], sy = 110 + stc.sy[i] * sc;
+        if (sy < y - 1.5f || sy > y + 1.5f) continue;
+        float sx = 120 + stc.sx[i] * sc, near = sat(1 - stc.sd[i] / 1100);
+        float len = 1 + 4 * near * sat((60 + 520 * vis_activity * vis_activity) / 300); /* (a streak, outward) */
+        float a = (1 - vf(sy - y) / 1.5f) * (.25f + .75f * near);
+        float dir = sx < 120 ? -1 : 1;
+        for (int k = 0; k < (int)len; k++) blendpx((int)(sx + dir * k), ink(220, 230, 255), a * (1 - k / (len + 1)));
     }
 }
 
@@ -2145,7 +2303,8 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
         }
     }
     if (world == 2 || world == 7) {
-        clearrow(ink(5, 8, 10));
+        if (world == 2) structure_row(y);
+        else clearrow(ink(5, 8, 10));
         for (int i = 0; i < nq; i++) polygonrow(y, &quads[i]);
     } else if (world == 9 || world == 20 || world == 12) /* the deep zooms: a row at once (deep.inc) */
         deep_row(y, ti, c, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom, row);

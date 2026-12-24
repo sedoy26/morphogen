@@ -146,6 +146,12 @@ to choose another (MANDELBROT out of the box). A session keeps the world its sce
 
 Every picture is computed, none stored: a formula or a small simulation, its state in the screen's shared memory.
 
+- **STRUCTURE**: impossible figures built of blocks (a Penrose triangle, a stepped one, a star, a loop climbing for
+  ever, a spiral), each a path of cubes whose ends meet only seen down the cube's diagonal. While the voices are
+  together the view sits there and the figure closes, impossibly; as they drift apart it swings off, showing the
+  figure never closed, and the blocks loosen and part. At a drift (the tension rising, or a chord change after a long
+  hold; at least 8 s apart) it rebuilds: the blocks fly, one after another along the path, into the chord's next
+  figure. A note pops a block out, the pop running along the path; stars stream past as fast as the music moves.
 - **PHYSARUM**: slime mould. Thousands of agents follow the trails they lay. Busy music speeds them; tension widens
   their sensing (calm: long veins, tense: a busy net); each note drops food where its pitch falls.
 - **CYCLIC CA**: every cell is eaten by the next state: spirals. As many states as pitch classes sound (3 to 5);

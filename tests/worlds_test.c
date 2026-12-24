@@ -1,4 +1,4 @@
-/* tests/worlds_test.c: the procedural worlds (21 ..), through morph_row as the screen draws them. It includes core.c
+/* tests/worlds_test.c: the procedural worlds (21 .., and STRUCTURE), through morph_row as the screen draws them. It includes core.c
  * itself. For each world:
  *   - moving: while the music plays, no 2 s without the picture changing;
  *   - it hears the music: playing changes it more than silence;
@@ -103,7 +103,7 @@ static void run(int world, int scene, int playing, int n, float *c, float *flat,
     }
     *hash = sum((n - 1) & 1);
 }
-static const char *const NAME[32] = {[10] = "IFS", [3] = "ATTRACTOR", [5] = "NEBULA", [8] = "QUASICRYSTAL", [11] = "HYPERBOLIC",
+static const char *const NAME[32] = {[2] = "STRUCTURE", [10] = "IFS", [3] = "ATTRACTOR", [5] = "NEBULA", [8] = "QUASICRYSTAL", [11] = "HYPERBOLIC",
                                      [21] = "PHYSARUM", [22] = "CYCLIC CA", [23] = "GYROID", [24] = "APOLLONIAN",
                                      [25] = "FLOW", [26] = "MOIRE", [27] = "FEEDBACK",
                                      [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI"};
@@ -145,6 +145,36 @@ static void world_checks(int w)
     check(what, h == h2, (float)(h == h2));
     snprintf(what, sizeof what, "%s: a world of its own (below WORLD_N, %d)", NAME[w], WORLD_N);
     check(what, w < WORLD_N, (float)w);
+}
+/* STRUCTURE rebuilds itself as the music drifts: over three minutes in each of two scenes, several rebuilds, into at
+ * least three different figures, each a while (no rebuild within 7 s of the last) */
+static void structure_rebuilds(void)
+{
+    char what[96];
+    int changes = 0, seen = 0, soonest = 1 << 30;
+    for (int sc = 0; sc < 2; sc++) {
+        fresh(sc ? 3 : 13, 1);
+        int last = -1, lastfr = -1000;
+        for (int fr = 0; fr < 1800; fr++) {
+            blocks();
+            draw(2, fr & 1);
+            if (stc.fig != last) {
+                if (last >= 0) {
+                    changes++;
+                    if (fr - lastfr < soonest) soonest = fr - lastfr;
+                    lastfr = fr;
+                }
+                last = stc.fig;
+                seen |= 1 << stc.fig;
+            }
+        }
+    }
+    int kinds = 0;
+    for (int f = 0; f < ST_FIGS; f++) kinds += seen >> f & 1;
+    check("STRUCTURE: rebuilds in 2 x 3 minutes", changes >= 4, (float)changes);
+    check("STRUCTURE: different figures built", kinds >= 3, (float)kinds);
+    snprintf(what, sizeof what, "STRUCTURE: each held a while (the shortest, s)");
+    check(what, changes == 0 || soonest >= 70, soonest / 10.f);
 }
 static double picture_ms(int w)
 {
@@ -219,6 +249,8 @@ int main(int argc, char **argv)
     {
         static const int NEWW[5] = {3, 5, 8, 10, 11};
         for (int i = 0; i < 5; i++) world_checks(NEWW[i]);
+        world_checks(2); /* (STRUCTURE: the impossible figures, rebuilding) */
+        structure_rebuilds();
         for (int w = 21; w <= WORLDS_LAST; w++) world_checks(w);
         physarum_spread();
     }
