@@ -1,9 +1,7 @@
-# the scenes, each on its own journey through the visual worlds (31: JOURNEY), on a fresh store, starting at
-# 1 MANDELBROT, 2 HARMONOGRAPH, 3 PHYSARUM, 4 REACTION, 5 CHLADNI, 6 MOIRE, 7 CYCLIC CA, 8 MULTIBROT.
+# the scenes, on a fresh store; the visual world is one for all (9 MANDELBROT): a scene change keeps it.
 wait 600
 expect scene 0
-expect world 31
-expect shown 9
+expect world 9
 expect mask 8
 expect fx16 12
 expect fx17 45
@@ -28,8 +26,7 @@ expect fx35 45
 turn PRESET 1
 wait 100
 expect scene 1
-expect world 31
-expect shown 28
+expect world 9
 expect mask 8
 expect fx16 8
 expect fx17 40
@@ -53,8 +50,7 @@ expect fx34 20
 expect fx35 40
 turn PRESET 1
 wait 100
-expect world 31
-expect shown 21
+expect world 9
 expect mask 8
 expect fx16 4
 expect fx17 35
@@ -78,8 +74,7 @@ expect fx34 25
 expect fx35 45
 turn PRESET 1
 wait 100
-expect world 31
-expect shown 29
+expect world 9
 expect mask 8
 expect fx16 25
 expect fx17 60
@@ -103,8 +98,7 @@ expect fx34 15
 expect fx35 60
 turn PRESET 1
 wait 100
-expect world 31
-expect shown 30
+expect world 9
 expect mask 8
 expect fx16 10
 expect fx17 45
@@ -128,8 +122,7 @@ expect fx34 20
 expect fx35 45
 turn PRESET 1
 wait 100
-expect world 31
-expect shown 26
+expect world 9
 expect mask 8
 expect fx16 15
 expect fx17 50
@@ -153,8 +146,7 @@ expect fx34 20
 expect fx35 55
 turn PRESET 1
 wait 100
-expect world 31
-expect shown 22
+expect world 9
 expect mask 8
 expect fx16 5
 expect fx17 30
@@ -179,8 +171,7 @@ expect fx35 35
 turn PRESET 1
 wait 100
 expect scene 7
-expect world 31
-expect shown 20
+expect world 9
 expect mask 8
 expect fx16 20
 expect fx17 55

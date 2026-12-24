@@ -152,13 +152,6 @@ static union {
         uint8_t v[90][120], h[90][120];
     } gyroid;
     struct {
-        float r[256], m, phase, spin, pulse;
-    } supershapes;
-    struct {
-        uint8_t bit[15][20];
-        float p[15][20], at[15][20], time, ox, oy, size;
-    } truchet;
-    struct {
         float a, b, drift, k1, k2;
     } moire;
     struct {
@@ -176,6 +169,31 @@ static union {
         float cx[6][240], cy[6][180], blend, hi, shake, sharp, sweep, sign;
         int from, to;
     } chladni;
+    struct {
+        uint8_t v[180][240], h[90][120];
+        float x[1500], y[1500], z[1500], rot;
+    } attractor;
+    struct {
+        uint8_t d[90][120], h[90][120];
+        int sx[24], sy[24];
+        float sl[24], t;
+    } nebula;
+    struct {
+        uint8_t v[90][120];
+        float ph, k;
+        int n;
+    } quasi;
+    struct {
+        float t, turn, fade, d, r2, nx, ny, wx, wy;
+        int ch;
+    } hyperbolic;
+    struct {
+        float t, s, zoom, cx, cy, ct, st;
+    } apollonian;
+    struct {
+        uint8_t trail[180][240], hue[90][120];
+        float x[2000], y[2000], t;
+    } flow;
 } scratch MORPH_POOL;
 #define segs scratch.segments
 #define quads scratch.polygons
@@ -680,7 +698,6 @@ typedef struct {
                * detail; 3 the known places of a list */
 } CamHome;
 static const CamHome cam_home[32] = {
-    [8] = {0, 0, .01f, 1, .05f, 4},
     [12] = {-.5f, -.45f, 1.6f, 2.0f, 0, 3},    [13] = {0, 0, .15f, 1, .03f, 4},
     [14] = {0, 0, 1.25f, 3.0f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
     [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, 1.6f, .02f, 2},
@@ -1531,40 +1548,85 @@ static void ifsput(int x, int y)
     int a = (ifsmap[q >> 2] >> s) & 3;
     if (a < 3) ifsmap[q >> 2] += (uint8_t)(1 << s);
 }
+/* IFS: an iterated function system that the chord blends between six classic shapes (fern, spiral, maple leaf,
+ * dragon, Sierpinski, crystal), over three seconds; its maps breathe with the music (tension harder), three copies
+ * turn about the middle at the music's pace, and the view refits itself to the shape as it changes */
+static const float IFS_SET[6][4][7] = {
+    {{0, 0, 0, .16f, 0, 0, .01f}, {.85f, .04f, -.04f, .85f, 0, 1.6f, .85f}, {.2f, -.26f, .23f, .22f, 0, 1.6f, .07f},
+     {-.15f, .28f, .26f, .24f, 0, .44f, .07f}},
+    {{.787879f, -.424242f, .242424f, .859848f, 1.758647f, 1.408065f, .9f},
+     {-.121212f, .257576f, .151515f, .05303f, -6.721654f, 1.377236f, .05f},
+     {.181818f, -.136364f, .090909f, .181818f, 6.086107f, 1.568035f, .05f}, {0, 0, 0, 0, 0, 0, 0}},
+    {{.14f, .01f, 0, .51f, -.08f, -1.31f, .1f}, {.43f, .52f, -.45f, .5f, 1.49f, -.75f, .35f},
+     {.45f, -.49f, .47f, .47f, -1.62f, -.74f, .35f}, {.49f, 0, 0, .51f, .02f, 1.62f, .2f}},
+    {{.824074f, .281482f, -.212346f, .864198f, -1.88229f, -.110607f, .787473f},
+     {.088272f, .520988f, -.463889f, -.377778f, .78536f, 8.095795f, .212527f}, {0, 0, 0, 0, 0, 0, 0},
+     {0, 0, 0, 0, 0, 0, 0}},
+    {{.5f, 0, 0, .5f, 0, 0, .33f}, {.5f, 0, 0, .5f, .5f, 0, .33f}, {.5f, 0, 0, .5f, .25f, .433f, .34f},
+     {0, 0, 0, 0, 0, 0, 0}},
+    {{.255f, 0, 0, .255f, .3726f, .6714f, .25f}, {.255f, 0, 0, .255f, .1146f, .2232f, .25f},
+     {.255f, 0, 0, .255f, .6306f, .2232f, .25f}, {.37f, -.642f, .642f, .37f, .6356f, -.0061f, .25f}}};
+static struct {
+    int init, from, to;
+    uint32_t last;
+    float blend, ph, turn, cx, cy, sc;
+} ifs_st;
 static void ifsprep(float t, float e, float c)
 {
+    (void)t;
+    (void)c;
     for (int i = 0; i < 14400; i++) ifsmap[i] = 0;
+    int ch = bound(cfg[CHORD], 0, 6) % 6;
+    float dt = (vis_ms - ifs_st.last) * .001f;
+    ifs_st.last = vis_ms;
+    if (!ifs_st.init || !(dt >= 0 && dt < .5f)) dt = .05f;
+    if (!ifs_st.init) ifs_st = (__typeof__(ifs_st)){1, ch, ch, vis_ms, 1, 0, 0, 0, 0, 0};
+    if (ch != ifs_st.to) ifs_st.from = ifs_st.to, ifs_st.to = ch, ifs_st.blend = 0;
+    ifs_st.blend = minf(1, ifs_st.blend + dt / 3);
+    float act = vis_activity, ten = clampf(vis_tension * .5f + .5f, 0, 1);
+    ifs_st.ph += dt * (.25f + 1.2f * act);
+    ifs_st.turn += dt * (.06f + .4f * act);
+    if (ifs_st.ph > 6283.185f) ifs_st.ph -= 6283.185f;
+    if (ifs_st.turn > 6283.185f) ifs_st.turn -= 6283.185f;
+    float b = ifs_st.blend, m[4][7], pt = 0;
+    b = b * b * (3 - 2 * b);
+    for (int k = 0; k < 4; k++) {
+        for (int q = 0; q < 7; q++) m[k][q] = IFS_SET[ifs_st.from][k][q] + (IFS_SET[ifs_st.to][k][q] - IFS_SET[ifs_st.from][k][q]) * b;
+        float w = (.04f + .1f * ten) * m[k][6] * 4; /* (each map breathes: a small turn and a sway) */
+        float a = w * vs(ifs_st.ph * (.7f + .37f * k) + k), cs = vc(a), sn_ = vs(a);
+        float a0 = m[k][0], a1 = m[k][1], a2 = m[k][2], a3 = m[k][3];
+        m[k][0] = a0 * cs - a2 * sn_, m[k][1] = a1 * cs - a3 * sn_;
+        m[k][2] = a0 * sn_ + a2 * cs, m[k][3] = a1 * sn_ + a3 * cs;
+        m[k][4] += w * .6f * vc(ifs_st.ph * (.5f + .23f * k));
+        pt += m[k][6];
+    }
     uint32_t r = 0x9e3779b9u;
-    float x = 0, y = 0;
-    float sw = .18f * vs(t * .18f), lean = .10f * vs(t * .11f);
-    int count = 14000 + (int)(e * 10000);
+    float x = 0, y = 0, lox = 1e9f, hix = -1e9f, loy = 1e9f, hiy = -1e9f;
+    int count = 12000 + (int)(e * 8000);
+    float cx = ifs_st.cx, cy = ifs_st.cy, sc = ifs_st.sc > 0 ? ifs_st.sc : 1;
+    float ct[3], st[3];
+    for (int j = 0; j < 3; j++) ct[j] = vc(ifs_st.turn + j * 2.0943951f), st[j] = vs(ifs_st.turn + j * 2.0943951f);
     for (int i = 0; i < count; i++) {
         r ^= r << 13;
         r ^= r >> 17;
         r ^= r << 5;
-        int k = r % 100;
+        float u = (r % 10000) * (pt / 10000);
+        int k = 0;
+        while (k < 3 && u >= m[k][6]) u -= m[k][6], k++;
         float xx = x, yy = y;
-        if (k < 1) {
-            x = 0;
-            y = .16f * yy;
-        } else if (k < 86) {
-            x = .85f * xx + .04f * yy;
-            y = -.04f * xx + .85f * yy + 1.6f;
-        } else if (k < 93) {
-            x = .20f * xx - .26f * yy;
-            y = .23f * xx + .22f * yy + 1.6f;
-        } else {
-            x = -.15f * xx + .28f * yy;
-            y = .26f * xx + .24f * yy + .44f;
-        }
-        if (i < 20) continue; /* Four fronds in a rotationally symmetric botanical print. */
-        float u = (x - .25f) * (12.5f + 2 * c) + lean * y * y, v = (y - .55f) * 10.4f;
-        for (int j = 0; j < 4; j++) {
-            float a = j * 1.5707963f + sw;
-            int px = (int)(120 + u * vc(a) - v * vs(a)), py = (int)(120 + u * vs(a) + v * vc(a));
-            ifsput(px, py);
-        }
+        x = m[k][0] * xx + m[k][1] * yy + m[k][4];
+        y = m[k][2] * xx + m[k][3] * yy + m[k][5];
+        if (!(x > -1e3f && x < 1e3f && y > -1e3f && y < 1e3f)) x = y = 0;
+        if (i < 20) continue;
+        lox = minf(lox, x), hix = maxf(hix, x), loy = minf(loy, y), hiy = maxf(hiy, y);
+        float U = (x - cx) * sc + 52, V = (y - cy) * sc; /* (each copy out from the middle) */
+        for (int j = 0; j < 3; j++) ifsput((int)(120 + U * ct[j] - V * st[j]), (int)(120 + U * st[j] + V * ct[j]));
     }
+    /* the view follows the shape: its middle and size, eased (no jump as the chord changes it) */
+    float ncx = (lox + hix) * .5f, ncy = (loy + hiy) * .5f, ext = maxf(hix - lox, hiy - loy);
+    float nsc = 120 / maxf(ext, 1e-3f), k = ifs_st.sc > 0 ? minf(1, dt * 2) : 1;
+    ifs_st.cx += (ncx - ifs_st.cx) * k, ifs_st.cy += (ncy - ifs_st.cy) * k, ifs_st.sc += (nsc - ifs_st.sc) * k;
+    /* (centred on the shape's middle, a copy reaches from the centre: the three make a rosette) */
 }
 static Ink ifspixel(int x, int y, float c)
 {
@@ -1848,6 +1910,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     if (cachew != world) { /* another world had the shared pool: what the dives and CLIFFORD kept there is gone */
         deep.init = 0;
         cl.tick = -1;
+        ifs_st.init = 0;
         wl.world = -1;
     }
     if (cachew != world || cachet != ti) cam_frame(world); /* a new frame: the camera moves on */
@@ -1860,16 +1923,18 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
         cachec = color;
         if (world == 1) terrainprep(t, e);
         if (world == 2) structureprep(t, e);
-        if (world == 3) plotprep(t, e, c);
+        if (world == 3) attractor_prep(world, e, c);
+        if (world == 5) nebula_prep(world, e, c);
+        if (world == 8) quasi_prep(world, e, c);
+        if (world == 11) hyper_prep(world, e, c);
         if (world == 7) recursionprep(t, e, c);
         if (world == 10) ifsprep(t, e, c);
-        if (world == 11) branchprep(t, e, c);
         if (world == 18) cliffordprep(t, e, c);
         if (world == 21) physarum_prep(world, e, c);
         if (world == 22) cyclic_prep(world, e, c);
         if (world == 23) gyroid_prep(world, e, c);
-        if (world == 24) supershapes_prep(world, e, c);
-        if (world == 25) truchet_prep(world, e, c);
+        if (world == 24) apollonian_prep(world, e, c);
+        if (world == 25) flow_prep(world, e, c);
         if (world == 26) moire_prep(world, e, c);
         if (world == 27) feedback_prep(world, e, c);
         if (world == 28) harmonograph_prep(world, e, c);
@@ -1884,9 +1949,6 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     if (world == 2 || world == 7) {
         clearrow(ink(5, 8, 10));
         for (int i = 0; i < nq; i++) polygonrow(y, &quads[i]);
-    } else if (world == 3 || world == 11) {
-        clearrow(ink(6, 7, 11));
-        for (int i = 0; i < nseg; i++) drawseg(y, &segs[i]);
     } else if (world == 9 || world == 20) /* the deep zooms: a row at once (deep.inc) */
         deep_row(y, ti, c, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom, row);
     else
@@ -1896,8 +1958,10 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 0: a = tunnel(x + .5f, y + .5f, t, e, c); break;
             case 1: a = terrain(x, y, t, e); break;
             case 4: a = matter(x, y, t, e, c); break;
-            case 5: a = signal(x, y, t, e, c, st); break;
-            case 8: a = navjulia(x, y, t, e, c, 0); break;
+            case 3: a = attractor_px(x, y, c); break;
+            case 5: a = nebula_px(x, y, c); break;
+            case 8: a = quasi_px(x, y, c); break;
+            case 11: a = hyper_px(x, y, c); break;
             case 10: a = ifspixel(x, y, c); break;
             case 12: a = burningship(x, y, t, e, c); break;
             case 13: a = newton(x, y, t, e, c); break;
@@ -1913,8 +1977,8 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 21: a = physarum_px(x, y, c); break;
             case 22: a = cyclic_px(x, y, c); break;
             case 23: a = gyroid_px(x, y, c); break;
-            case 24: a = supershapes_px(x, y, c); break;
-            case 25: a = truchet_px(x, y, c); break;
+            case 24: a = apollonian_px(x, y, c); break;
+            case 25: a = flow_px(x, y, c); break;
             case 26: a = moire_px(x, y, c); break;
             case 27: a = feedback_px(x, y, c); break;
             case 28: a = harmonograph_px(x, y, c); break;

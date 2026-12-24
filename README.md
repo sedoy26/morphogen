@@ -97,17 +97,8 @@ The ILLUSION pages (FX button: FX, HALL, ECHO, ILLUSION, ILLUSION 2) play tricks
 ILLUSION 2 also holds the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
 50 by default).
 
-Twenty-eight visual worlds (hold HOME, turn ALGORITHM). Each scene starts in its own: 1 DEEP CURRENT in
-MANDELBROT, 2 COUNTERPOINT in TRUCHET, 3 CELL GARDEN in PHYSARUM, 4 SLOW ASCENT in GYROID, 5 MODAL WALK in
-SUPERSHAPES, 6 PENTA DRIFT in MOIRE, 7 NIGHT ENGINE in CYCLIC CA, 8 CONVERGENCE in MULTIBROT. Out of the box each scene is on a JOURNEY through four worlds of its own (about every half minute, at a
-bar, the picture fades into the next): DEEP CURRENT MANDELBROT, REACTION, JULIA, CLIFFORD; COUNTERPOINT HARMONOGRAPH,
-MOIRE, KALEIDO, NEWTON; CELL GARDEN PHYSARUM, REACTION, CYCLIC CA, IFS; SLOW ASCENT REACTION, BRANCH, LYAPUNOV,
-CHORD JULIA; MODAL WALK CHLADNI, HARMONOGRAPH, PHOENIX, MOIRE; PENTA DRIFT MOIRE, CHLADNI, PLASMA, TRICORN; NIGHT
-ENGINE CYCLIC CA, FEEDBACK, BURNING SHIP, PHYSARUM; CONVERGENCE MULTIBROT, CHORD JULIA, CHLADNI, FEEDBACK. HOME +
-ALGORITHM holds one world instead (or JOURNEY again). A session that kept a scene's old factory world takes its
-journey. A saved session keeps
-the worlds it was saved with (a session saved before these worlds came keeps its dives: turn ALGORITHM under HOME, or
-start fresh).
+Thirty-one visual worlds, one shown for every scene: a scene change keeps the picture; hold HOME and turn ALGORITHM
+to choose another (MANDELBROT out of the box). A session keeps the world its scene showed when it was saved.
 
 Every picture is computed, none stored: a formula or a small simulation, its state in the screen's shared memory.
 
@@ -117,12 +108,20 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
   tension quickens the waves; notes seed new patches.
 - **GYROID**: a slice through a gyroid's surface, moving through it: a living labyrinth. Busy music moves the slice,
   tension thickens the walls, the chord turns it.
-- **SUPERSHAPES**: Gielis's superformula, nested shapes flowing outward. The chord sets the lobes, tension sharpens
-  them into spikes, the hits pulse them.
-- **TRUCHET**: tiles of quarter arcs, joined into long winding paths. Each note sends a wave of tiles turning from
-  where its pitch falls; the tempo sets the tiles' size.
 - **MOIRE**: two sets of rings over each other; their fringes are the interval between the two halves of the
   ensemble: simple ratios stand still, dissonance crawls.
+- **ATTRACTOR**: Aizawa's strange attractor in three dimensions, 1500 points riding it as glowing threads, turning;
+  tension opens its tube, notes throw points out where they fall.
+- **NEBULA**: domain-warped noise (noise warped by noise warped by noise): gas folding and drifting; tension tears it
+  into filaments, notes light stars.
+- **QUASICRYSTAL**: plane waves from 5, 7 or 9 directions (the chord's) added: a never-repeating crystal that moves
+  with the music.
+- **HYPERBOLIC**: the Poincaré disc tiled by triangles {p, q} (the chord's), every point folded by three mirrors;
+  busy music glides the disc through itself.
+- **APOLLONIAN**: an Apollonian packing by repeated folding and inversion: circles in the gaps between circles;
+  tension changes its shape, the music drifts and turns the view.
+- **FLOW**: 2000 particles in a curl-noise current leaving fading trails; tension makes it turbulent, notes release
+  bursts.
 - **HARMONOGRAPH**: four damped pendulums drawing at the ensemble's own ratios, each interval snapped to its
   nearest simple ratio and detuned by the voice's stray: settled voices draw still, closed figures; straying ones
   make them turn and tangle. Notes kick a pendulum.
@@ -155,7 +154,7 @@ The picture keeps what it already computed: as the view zooms, each screen line 
 the spare time each frame refines the lines furthest from where they should be (the XaoS way). A frame costs the
 same at every depth, and the sound never waits for the picture.
 
-JULIA, CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
+CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
 when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
 the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits in the chord's bulb of
 the Mandelbrot set; NEWTON relaxes as the voices scatter. The other fractals dive into their known detail as you

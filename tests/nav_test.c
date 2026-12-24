@@ -188,8 +188,8 @@ static void silence(int world) /* 8 s after the last note, a second: no zoom, no
 }
 int main(void)
 {
-    static const int worlds[3] = {8, 13, 19};
-    for (int i = 0; i < 3; i++) {
+    static const int worlds[2] = {13, 19};
+    for (int i = 0; i < 2; i++) {
         tune(worlds[i]);
         steer(worlds[i]);
         letgo(worlds[i]);

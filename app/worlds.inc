@@ -17,7 +17,8 @@ static struct {
     int world, tick, nnote;
     uint32_t rng;
     float t, z, turn;
-} wl = {-1, 0, 0, 1, 0, 0, 0};
+    uint32_t last; /* (the time of the last picture) */
+} wl = {-1, 0, 0, 1, 0, 0, 0, 0};
 static uint32_t wl_rand(void)
 {
     wl.rng = wl.rng * 1664525u + 1013904223u;
@@ -28,9 +29,8 @@ static float wl_t01(void) { return clampf(vis_tension * .5f + .5f, 0, 1); }
 /* the seconds since the last picture (the music's real time; a picture: at least one step) */
 static float wl_dt(void)
 {
-    static uint32_t last;
-    float dt = (vis_ms - last) * .001f;
-    last = vis_ms;
+    float dt = (vis_ms - wl.last) * .001f;
+    wl.last = vis_ms;
     return dt >= 0 && dt < .5f ? dt : .05f;
 }
 /* new notes since the last picture (at most 4), their places: x by pitch, y by a hash */
@@ -53,6 +53,7 @@ static int wl_enter(int world) /* 1 when the world was just entered (its state t
     wl.nnote = vis_nnote;
     wl.t = wl.z = wl.turn = 0;
     wl.tick = 0;
+    wl.last = vis_ms - 50; /* (the first picture: a twentieth of a second, whatever came before) */
     return 1;
 }
 /* a grid's value between its cells, at screen pixel (x, y) */
@@ -244,115 +245,6 @@ static Ink gyroid_px(int x, int y, float c)
     Ink col = fract_palette(.3f + .3f * gyr.h[j][i] * (1.f / 255) + .2f * c, cfg[SCENE] & 1);
     float lum = .2f + .3f * col.g / 255.f + .3f * col.r / 255.f;
     return mix(ink(6, 7, 16), light(col, (.7f + 1.2f * v) / maxf(.35f, lum)), sat(.1f + v));
-}
-
-/* ---------------------------------------------------------------------------------------------- SUPERSHAPES --- */
-/* Gielis's superformula, r(θ) = (|cos(mθ/4)|^n2 + |sin(mθ/4)|^n3)^(-1/n1): a shape of m lobes, nested in rings
- * that flow out; the chord sets the lobes, tension sharpens them (n1 small: spikes), hits pulse the rings */
-#define sup scratch.supershapes
-static float wl_pow(float x, float y) { return x <= 1e-6f ? 0 : cam_pow2(y * fract_log2(x)); }
-static void supershapes_prep(int world, float e, float c)
-{
-    (void)e;
-    (void)c;
-    if (wl_enter(world)) sup.m = 3 + bound(cfg[CHORD], 0, 6), sup.phase = 0, sup.spin = 0;
-    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
-    sup.m += (3 + bound(cfg[CHORD], 0, 6) - sup.m) * minf(1, dt / 1.5f);
-    sup.phase += dt * (.12f + .9f * act);
-    sup.spin += dt * (.05f + .25f * act) * (cfg[SCENE] & 1 ? -1 : 1);
-    sup.pulse = vis_hit;
-    float n1 = .25f + 2.2f * (1 - ten), n2 = 1.2f + .8f * ten, n3 = 1.2f + .8f * ten;
-    float most = 0;
-    int m0 = (int)sup.m;
-    float mf = sup.m - m0;
-    for (int i = 0; i < 256; i++) { /* (whole lobes only, the two nearest blended: no seam) */
-        float th = i * (6.2831853f / 256), r = 0;
-        for (int h = 0; h < 2; h++) {
-            float m = (float)(m0 + h), a = vf(vc(m * th * .25f)), b = vf(vs(m * th * .25f));
-            r += (h ? mf : 1 - mf) * wl_pow(wl_pow(a, n2) + wl_pow(b, n3), -1 / n1);
-        }
-        sup.r[i] = r;
-        most = maxf(most, r);
-    }
-    for (int i = 0; i < 256; i++) sup.r[i] /= maxf(most, 1e-3f); /* (the widest lobe: 1) */
-}
-static Ink supershapes_px(int x, int y, float c)
-{
-    float X = (x + .5f - 120) / 80, Y = (y + .5f - 110) / 80;
-    float r = rootf(X * X + Y * Y) + 1e-4f, th = anglef(Y, X) + sup.spin;
-    int i = ((int)(th * (256 / 6.2831853f)) % 256 + 256) % 256;
-    float q = r / maxf(sup.r[i], .05f); /* 1 on the shape's edge */
-    float l = fract_log2(q) * 1.5f - sup.phase, band = fract(l), k = flr(l);
-    float edge = 1 - sat(vf(band - .5f) * 2.2f);
-    edge = edge * edge * edge;
-    Ink col = fract_palette(.3f + .11f * k + .2f * c, cfg[SCENE] & 1);
-    float glow = .25f + .9f * edge * (1 + .8f * sup.pulse);
-    return mix(ink(5, 6, 14), light(col, glow * 1.4f), sat(.2f + edge + .25f * sat(1.2f - r)));
-}
-
-/* -------------------------------------------------------------------------------------------------- TRUCHET --- */
-/* a grid of tiles, each two quarter arcs joining its edges' middles, one way or the other: together, long winding
- * paths. A note sends a wave of flips from where its pitch falls (each tile turning a quarter, smoothly); the tempo
- * sets the tiles' size; the grid drifts */
-#define tru scratch.truchet
-#define TRU_W 20
-#define TRU_H 15
-static void truchet_prep(int world, float e, float c)
-{
-    (void)e;
-    (void)c;
-    if (wl_enter(world)) {
-        for (int j = 0; j < TRU_H; j++)
-            for (int i = 0; i < TRU_W; i++) tru.bit[j][i] = (uint8_t)(wl_rand() & 1), tru.p[j][i] = 0, tru.at[j][i] = -1;
-        tru.time = tru.ox = tru.oy = 0;
-        tru.size = 20;
-    }
-    float dt = wl_dt(), act = vis_activity;
-    tru.time += dt;
-    tru.ox += dt * (1.5f + 5 * act);
-    tru.oy += dt * (.8f + 2 * act);
-    tru.size += ((14 + 14 * sat((150 - cfg[BPM]) / 70.f)) - tru.size) * minf(1, dt);
-    if (tru.size < 8) tru.size = 20;
-    int nx[4], ny[4], nn = wl_notes(nx, ny);
-    for (int k = 0; k < nn; k++) { /* a wave of flips from the note's place, outward */
-        int ci = nx[k] * TRU_W / WG_W, cj = ny[k] * TRU_H / WG_H;
-        for (int j = 0; j < TRU_H; j++)
-            for (int i = 0; i < TRU_W; i++) {
-                float d = rootf((float)((i - ci) * (i - ci) + (j - cj) * (j - cj)));
-                if (d < 4 + 4 * act && tru.at[j][i] < 0) tru.at[j][i] = tru.time + d * .08f;
-            }
-    }
-    if (nn == 0 && wl_rand() % 8 == 0) { /* (now and then, one tile alone: never quite still) */
-        int i = (int)(wl_rand() % TRU_W), j = (int)(wl_rand() % TRU_H);
-        if (tru.at[j][i] < 0) tru.at[j][i] = tru.time;
-    }
-    for (int j = 0; j < TRU_H; j++)
-        for (int i = 0; i < TRU_W; i++) {
-            if (tru.at[j][i] < 0 || tru.time < tru.at[j][i]) continue;
-            tru.p[j][i] += dt / .5f;
-            if (tru.p[j][i] >= 1) tru.p[j][i] = 0, tru.bit[j][i] ^= 1, tru.at[j][i] = -1;
-        }
-}
-static Ink truchet_px(int x, int y, float c)
-{
-    float s = tru.size, fx = (x + tru.ox) / s, fy = (y - 20 + tru.oy) / s;
-    int gi = (int)flr(fx), gj = (int)flr(fy);
-    float u = fx - gi - .5f, v = fy - gj - .5f;
-    int i = ((gi % TRU_W) + TRU_W) % TRU_W, j = ((gj % TRU_H) + TRU_H) % TRU_H;
-    float p = tru.p[j][i], ang = p * 1.5707963f; /* a flip: the tile turning a quarter */
-    if (p > 0) {
-        float cr = vc(ang), sr = vs(ang), t = u * cr - v * sr;
-        v = u * sr + v * cr;
-        u = t;
-    }
-    float ax = tru.bit[j][i] ? -.5f : .5f; /* the arcs' corners: (ax, -.5) and (-ax, .5) */
-    float d1 = vf(rootf((u - ax) * (u - ax) + (v + .5f) * (v + .5f)) - .5f);
-    float d2 = vf(rootf((u + ax) * (u + ax) + (v - .5f) * (v - .5f)) - .5f);
-    float d = minf(d1, d2) * s;
-    float line = 1 - sat((d - 1.6f) / 1.2f), glow = sat(1 - d / (s * .35f));
-    Ink col = fract_palette(.35f + .0025f * (x + y) + .03f * tru.time + .2f * c, cfg[SCENE] & 1); /* (one
-                                                                                     * colour along a path) */
-    return mix(light(ink(8, 10, 20), 1 + glow), light(col, 1.3f), line);
 }
 
 /* ----------------------------------------------------------------------------------------------------- MOIRE --- */
@@ -683,4 +575,365 @@ static Ink chladni_px(int x, int y, float c)
     Ink col = mix(ink(255, 238, 205), fract_palette(.55f + .25f * vf(f) + .2f * c, cfg[SCENE] & 1), .35f);
     float halo = sat(1 - vf(f) * 5) * .22f; /* (the plate glows near its still lines) */
     return mix(mix(plate, light(col, .5f), halo), col, sat(sand * 1.5f));
+}
+
+/* ------------------------------------------------------------------------------------------------- the noise --- */
+/* value noise on a hashed lattice, smooth between (for NEBULA and FLOW) */
+static float wl_hash2(int x, int y, int s)
+{
+    uint32_t h = (uint32_t)x * 0x8da6b343u ^ (uint32_t)y * 0xd8163841u ^ (uint32_t)s * 0xcb1ab31fu;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    return (h & 0xFFFF) * (1.f / 65535);
+}
+static float wl_noise(float x, float y, int s)
+{
+    float fx = flr(x), fy = flr(y);
+    int ix = (int)fx, iy = (int)fy;
+    float a = x - fx, b = y - fy;
+    a = a * a * (3 - 2 * a);
+    b = b * b * (3 - 2 * b);
+    float v00 = wl_hash2(ix, iy, s), v10 = wl_hash2(ix + 1, iy, s), v01 = wl_hash2(ix, iy + 1, s),
+          v11 = wl_hash2(ix + 1, iy + 1, s);
+    return mixf(mixf(v00, v10, a), mixf(v01, v11, a), b);
+}
+static float wl_fbm(float x, float y, int s) /* four octaves, 0 .. 1 */
+{
+    float v = 0, a = .5f;
+    for (int o = 0; o < 4; o++, a *= .5f) {
+        v += a * wl_noise(x, y, s + o * 17);
+        float nx = x * 1.6f + y * 1.2f, ny = y * 1.6f - x * 1.2f; /* (turned and doubled: no grid) */
+        x = nx + 3.1f;
+        y = ny + 1.7f;
+    }
+    return v * (1 / .9375f);
+}
+static float wl_grid(const uint8_t g[90][120], int x, int y) /* a 120 x 90 grid at pixel (x, y), smooth */
+{
+    return wl_bilin(g, x, y);
+}
+
+/* ------------------------------------------------------------------------------------------------ ATTRACTOR --- */
+/* 3: Aizawa's strange attractor in three dimensions, 1500 points riding it, seen turning: a glowing dust that wraps
+ * a sphere and spins out through its axis. Busy music turns it and speeds the points; tension opens its tube (the
+ * parameter a) and lets it spin out further; notes scatter points from where they fall */
+#define att scratch.attractor
+#define ATT_N 1500
+static void attractor_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    if (wl_enter(world)) {
+        for (int j = 0; j < 180; j++)
+            for (int i = 0; i < 240; i++) att.v[j][i] = 0, att.h[j >> 1][i >> 1] = 0;
+        for (int k = 0; k < ATT_N; k++)
+            att.x[k] = .1f + wl_randf() * .2f, att.y[k] = wl_randf() * .2f - .1f, att.z[k] = wl_randf() * .5f;
+        att.rot = 0;
+    }
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    for (int j = 0; j < 180; j++)
+        for (int i = 0; i < 240; i++) att.v[j][i] = (uint8_t)(att.v[j][i] * 228 >> 8);
+    att.rot += dt * (.6f + .9f * act);
+    if (att.rot > 6283.185f) att.rot -= 6283.185f;
+    float A = .95f - .25f * ten, B = .7f, C = .6f, D = 3.5f, E = .25f, F = .1f + .05f * ten;
+    float h = .004f + .014f * act, cr = vc(att.rot), sr = vs(att.rot), tilt = .45f, ct = vc(tilt), st = vs(tilt);
+    int nx[4], ny[4], nn = wl_notes(nx, ny);
+    for (int i = 0; i < nn; i++) /* (a note: a handful of points thrown out where it falls) */
+        for (int k = 0; k < 40; k++) {
+            int q = (int)(wl_rand() % ATT_N);
+            att.x[q] = (nx[i] - 60) / 50.f + .05f * wl_randf();
+            att.y[q] = .05f * wl_randf();
+            att.z[q] = (ny[i] - 45) / 40.f;
+        }
+    for (int k = 0; k < ATT_N; k++) {
+        float x = att.x[k], y = att.y[k], z = att.z[k];
+        for (int s = 0; s < 4; s++) { /* (each step drawn: short glowing threads) */
+            float dx = (z - B) * x - D * y, dy = D * x + (z - B) * y;
+            float dz = C + A * z - z * z * z / 3 - (x * x + y * y) * (1 + E * z) + F * z * x * x * x;
+            x += h * dx, y += h * dy, z += h * dz;
+            if (!(x * x + y * y + z * z < 25)) x = .1f + .1f * wl_randf(), y = 0, z = 0; /* (escaped: back on) */
+            float X = x * cr - y * sr, Y = x * sr + y * cr; /* (turned about the axis, tipped toward us) */
+            float Z = z - .6f, sy = Y * st + Z * ct;
+            int px = 120 + (int)(X * 75), py = 92 - (int)(sy * 75);
+            if ((unsigned)px < 240u && (unsigned)py < 180u) {
+                int v = att.v[py][px] + 80;
+                att.v[py][px] = (uint8_t)(v > 255 ? 255 : v);
+                att.h[py >> 1][px >> 1] = (uint8_t)(255 * sat(.5f + .45f * z));
+            }
+        }
+        att.x[k] = x, att.y[k] = y, att.z[k] = z;
+    }
+}
+static Ink attractor_px(int x, int y, float c)
+{
+    int j = y - 20;
+    if (j < 0 || j >= 180) return ink(3, 4, 10);
+    float v = att.v[j][x] * (1.f / 255), g = 0;
+    if (x > 0 && x < 239 && j > 0 && j < 179) g = (att.v[j][x - 1] + att.v[j][x + 1] + att.v[j - 1][x] + att.v[j + 1][x]) * (1.f / 1020);
+    Ink col = fract_palette(.25f + .55f * att.h[j >> 1][x >> 1] * (1.f / 255) + .2f * c, cfg[SCENE] & 1);
+    col = mix(col, ink(255, 245, 230), .25f);
+    return mix(ink(3, 4, 10), light(col, .6f + .9f * v), sat(v * 1.4f + g * .7f));
+}
+
+/* --------------------------------------------------------------------------------------------------- NEBULA --- */
+/* 5: a nebula, noise warped by noise warped by noise (f(p + f(p + f(p)))): gas that folds and drifts, lit from
+ * within. Tension warps it harder (torn filaments); busy music speeds the drift; the chord tints it; notes light
+ * stars that fade */
+#define neb scratch.nebula
+static void nebula_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    if (wl_enter(world)) {
+        neb.t = 0;
+        for (int k = 0; k < 24; k++) neb.sx[k] = 0, neb.sy[k] = 0, neb.sl[k] = 0;
+        for (int k = 0; k < 24; k++) neb.sx[k] = (int)(wl_rand() % 240), neb.sy[k] = (int)(wl_rand() % 180), neb.sl[k] = .3f;
+    }
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    neb.t += dt * (.05f + .4f * act);
+    if (neb.t > 1000) neb.t -= 1000;
+    float w = 1.2f + 2.8f * ten, t = neb.t;
+    /* (computed on a 61 x 46 lattice, every other cell of the grid, then filled in between: a quarter of the work) */
+    for (int j = 0; j < 90; j += 2)
+        for (int i = 0; i < 120; i += 2) {
+            float x = i * .025f, y = j * .025f;
+            float qx = wl_fbm(x + t * .3f, y, 1), qy = wl_fbm(x + 5.2f, y + 1.3f - t * .2f, 2);
+            float rx = wl_fbm(x + w * qx + 1.7f, y + w * qy + 9.2f + t * .15f, 3);
+            float ry = wl_fbm(x + w * qx + 8.3f + t * .1f, y + w * qy + 2.8f, 4);
+            float f = wl_fbm(x + w * rx, y + w * ry, 5);
+            neb.d[j][i] = (uint8_t)(255 * sat(f * f * 1.6f + .15f * qx));
+            neb.h[j][i] = (uint8_t)(255 * sat(.5f * qy + .5f * rx));
+        }
+    for (int j = 0; j < 90; j += 2) /* (the odd cells of the even rows) */
+        for (int i = 1; i < 120; i += 2) {
+            int r = i + 1 < 120 ? i + 1 : i - 1;
+            neb.d[j][i] = (uint8_t)((neb.d[j][i - 1] + neb.d[j][r]) >> 1);
+            neb.h[j][i] = (uint8_t)((neb.h[j][i - 1] + neb.h[j][r]) >> 1);
+        }
+    for (int j = 1; j < 90; j += 2) { /* (the odd rows) */
+        int r = j + 1 < 90 ? j + 1 : j - 1;
+        for (int i = 0; i < 120; i++) {
+            neb.d[j][i] = (uint8_t)((neb.d[j - 1][i] + neb.d[r][i]) >> 1);
+            neb.h[j][i] = (uint8_t)((neb.h[j - 1][i] + neb.h[r][i]) >> 1);
+        }
+    }
+    int nx[4], ny[4], nn = wl_notes(nx, ny);
+    for (int i = 0; i < nn; i++) {
+        int k = (int)(wl_rand() % 24);
+        neb.sx[k] = nx[i] * 2, neb.sy[k] = ny[i] * 2, neb.sl[k] = 1;
+    }
+    for (int k = 0; k < 24; k++) neb.sl[k] = maxf(.25f, neb.sl[k] - dt * .5f);
+}
+static Ink nebula_px(int x, int y, float c)
+{
+    int j = y - 20;
+    if (j < 0 || j >= 180) return ink(2, 2, 8);
+    float d = wl_grid(neb.d, x, y), hh = wl_grid(neb.h, x, y);
+    Ink col = fract_palette(.15f + .5f * hh + .25f * music_chord() + .2f * c, cfg[SCENE] & 1);
+    Ink a = mix(ink(2, 2, 8), light(col, .4f + 1.3f * d), sat(d * 1.5f));
+    for (int k = 0; k < 24; k++) { /* (the stars) */
+        int dx = x - neb.sx[k], dy = j - neb.sy[k];
+        if (dx > -3 && dx < 3 && dy > -3 && dy < 3) {
+            float s = neb.sl[k] * (dx == 0 || dy == 0 ? (dx == 0 && dy == 0 ? 1 : .35f) : 0);
+            a = mix(a, ink(255, 250, 235), sat(s));
+        }
+    }
+    return a;
+}
+
+/* -------------------------------------------------------------------------------------------- QUASICRYSTAL --- */
+/* 8: a quasicrystal: plane waves from N directions, evenly turned, added: a pattern with N-fold symmetry that never
+ * repeats. N follows the chord (5, 7 or 9), the waves move with the music (busy: faster), tension tightens them */
+#define qc scratch.quasi
+static void quasi_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    static const uint8_t NDIR[7] = {5, 7, 9, 5, 7, 9, 7};
+    int n = NDIR[bound(cfg[CHORD], 0, 6)];
+    if (wl_enter(world)) qc.ph = 0, qc.n = n, qc.k = .3f;
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    qc.n = n;
+    qc.ph += dt * (.4f + 2.2f * act);
+    if (qc.ph > 6283.185f) qc.ph -= 6283.185f;
+    qc.k += (.22f + .22f * ten - qc.k) * minf(1, dt / 2);
+    float cs[9], sn9[9];
+    for (int d = 0; d < n; d++) cs[d] = vc(3.14159265f * d / n) * qc.k, sn9[d] = vs(3.14159265f * d / n) * qc.k;
+    for (int j = 0; j < 90; j++)
+        for (int i = 0; i < 120; i++) {
+            float X = (i - 60) * 2.f, Y = (j - 45) * 2.f, s = 0;
+            for (int d = 0; d < n; d++) s += vc(X * cs[d] + Y * sn9[d] + qc.ph * (d & 1 ? 1 : -1));
+            float v = s / n; /* -1 .. 1 */
+            qc.v[j][i] = (uint8_t)(255 * sat(.5f + .5f * v));
+        }
+}
+static Ink quasi_px(int x, int y, float c)
+{
+    int j = y - 20;
+    if (j < 0 || j >= 180) return ink(4, 4, 10);
+    float v = wl_grid(qc.v, x, y);
+    float band = vf(fract(v * 3) - .5f) * 2; /* (contour bands: the crystal's facets) */
+    Ink col = fract_palette(.2f + .6f * v + .2f * c, cfg[SCENE] & 1);
+    float w = sat(.5f + 1.6f * (v - .5f)); /* (more contrast) */
+    return mix(ink(3, 3, 8), light(col, .3f + 1.7f * w * w), sat(1.2f * w - .3f * band));
+}
+
+/* ----------------------------------------------------------------------------------------------- HYPERBOLIC --- */
+/* 11: the hyperbolic plane in the Poincaré disc, tiled by triangles {p, q} (p meeting at each corner of q): every
+ * point folded into the one triangle by its three mirrors, coloured by how many folds it took. The chord picks the
+ * tiling, busy music glides the disc through itself (a Möbius translation), tension turns it */
+#define hyp scratch.hyperbolic
+static void hyper_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    static const uint8_t PQ[7][2] = {{7, 3}, {5, 4}, {4, 5}, {6, 4}, {8, 3}, {4, 6}, {5, 5}};
+    int ch = bound(cfg[CHORD], 0, 6);
+    if (wl_enter(world)) hyp.t = 0, hyp.turn = 0, hyp.fade = 1, hyp.ch = ch;
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    if (ch != hyp.ch) hyp.ch = ch, hyp.fade = 0;
+    hyp.fade = minf(1, hyp.fade + dt / .8f);
+    hyp.t += dt * (.05f + .35f * act);
+    if (hyp.t > 6283.185f) hyp.t -= 6283.185f;
+    hyp.turn += dt * (.02f + .25f * ten);
+    if (hyp.turn > 6283.185f) hyp.turn -= 6283.185f;
+    float a = 3.14159265f / PQ[ch][0], b = 3.14159265f / PQ[ch][1];
+    float sa = vs(a), cb = vc(b);
+    float dd = 1 / rootf(maxf(1e-4f, 1 - sa * sa / (cb * cb)));
+    hyp.d = dd;
+    hyp.r2 = dd * dd - 1;
+    hyp.nx = -sa, hyp.ny = vc(a);
+    float m = .55f * vs(hyp.t * .7f), q = .45f * vs(hyp.t * .43f + 1); /* (where the disc glides to) */
+    hyp.wx = m, hyp.wy = q;
+}
+static Ink hyper_px(int x, int y, float c)
+{
+    float X = (x + .5f - 120) / 88, Y = (y + .5f - 110) / 88, r2 = X * X + Y * Y;
+    if (r2 >= 1) return ink(3, 3, 8);
+    float ct = vc(hyp.turn), st = vs(hyp.turn), zx = X * ct - Y * st, zy = X * st + Y * ct;
+    /* z -> (z + w) / (1 + conj(w) z) */
+    float nr = zx + hyp.wx, ni = zy + hyp.wy;
+    float dr = 1 + hyp.wx * zx + hyp.wy * zy, di = hyp.wx * zy - hyp.wy * zx;
+    float den = 1 / maxf(1e-6f, dr * dr + di * di);
+    zx = (nr * dr + ni * di) * den, zy = (ni * dr - nr * di) * den;
+    int flips = 0, inv = 0;
+    for (int it = 0; it < 28; it++) {
+        int moved = 0;
+        if (zy < 0) zy = -zy, flips++, moved = 1;
+        float t = zx * hyp.nx + zy * hyp.ny;
+        if (t > 0) zx -= 2 * t * hyp.nx, zy -= 2 * t * hyp.ny, flips++, moved = 1;
+        float ex = zx - hyp.d, ey = zy, e2 = ex * ex + ey * ey;
+        if (e2 < hyp.r2) {
+            float k = hyp.r2 / e2;
+            zx = hyp.d + ex * k, zy = ey * k, inv++, flips++, moved = 1;
+        }
+        if (!moved) break;
+    }
+    float ex = zx - hyp.d, ey = zy;
+    float edge = minf(minf(zy, -(zx * hyp.nx + zy * hyp.ny)), rootf(ex * ex + ey * ey) - rootf(hyp.r2));
+    float line = sat(1 - edge * 40 * (1 + 2 * r2));
+    float shade = (flips & 1) ? .55f : 1;
+    Ink col = fract_palette(.15f + .09f * (inv % 7) + .2f * c, cfg[SCENE] & 1);
+    float rim = sat((1 - r2) * 7); /* (the rim, where the tiles are smaller than a pixel: into the dark) */
+    Ink tile = light(col, (.35f + .75f * shade) * (1 - .55f * r2) * (.5f + .5f * hyp.fade) * rim);
+    return mix(tile, ink(250, 240, 220), line * (1 - r2) * .9f * rim);
+}
+
+/* ----------------------------------------------------------------------------------------------- APOLLONIAN --- */
+/* 24: an Apollonian packing: space folded into a cell and inverted in a sphere, over and over, so circles nest in
+ * the gaps between circles without end. Tension changes the inversion's strength (the packing's shape), busy music
+ * drifts and turns the view; the light rides the deepest circles */
+#define apo scratch.apollonian
+static void apollonian_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    if (wl_enter(world)) apo.t = 0, apo.s = 1.2f;
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    apo.t += dt * (.03f + .2f * act);
+    if (apo.t > 6283.185f) apo.t -= 6283.185f;
+    apo.s += (1.08f + .22f * ten - apo.s) * minf(1, dt / 2);
+    apo.zoom = 1.4f + .5f * vs(apo.t * .5f);
+    apo.cx = .3f * vs(apo.t * .37f), apo.cy = .3f * vc(apo.t * .29f);
+    apo.ct = vc(apo.t * .2f), apo.st = vs(apo.t * .2f);
+}
+static Ink apollonian_px(int x, int y, float c)
+{
+    float X = (x + .5f - 120) / 90 * apo.zoom, Y = (y + .5f - 110) / 90 * apo.zoom;
+    float px = X * apo.ct - Y * apo.st + apo.cx, py = X * apo.st + Y * apo.ct + apo.cy;
+    float scale = 1, orb = 1e9f;
+    for (int i = 0; i < 8; i++) {
+        px = -1 + 2 * fract(.5f * px + .5f);
+        py = -1 + 2 * fract(.5f * py + .5f);
+        float r2 = px * px + py * py;
+        orb = minf(orb, r2);
+        float k = apo.s / maxf(r2, 1e-4f);
+        px *= k, py *= k, scale *= k;
+    }
+    float d = .25f * vf(py) / scale; /* (the distance to the packing's circles) */
+    float edge = sat(1 - d * 260);
+    Ink col = fract_palette(.2f + .5f * sat(rootf(orb)) + .2f * c, cfg[SCENE] & 1);
+    Ink fill = light(col, .25f + .8f * sat(rootf(orb) * 1.2f));
+    return mix(fill, ink(255, 246, 228), edge * .85f);
+}
+
+/* ----------------------------------------------------------------------------------------------------- FLOW --- */
+/* 25: a curl-noise current: 2000 particles carried by the curl of a moving noise (a flow that never piles up),
+ * leaving fading trails: smoke, silk, rivers. Tension makes the current finer and more turbulent, busy music faster;
+ * notes release a burst of particles where their pitch falls */
+#define flw scratch.flow
+#define FLW_N 2000
+static void flow_prep(int world, float e, float c)
+{
+    (void)e;
+    (void)c;
+    if (wl_enter(world)) {
+        for (int j = 0; j < 180; j++)
+            for (int i = 0; i < 240; i++) flw.trail[j][i] = 0, flw.hue[j >> 1][i >> 1] = 0;
+        for (int k = 0; k < FLW_N; k++) flw.x[k] = wl_randf() * 240, flw.y[k] = wl_randf() * 180;
+        flw.t = 0;
+    }
+    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
+    for (int j = 0; j < 180; j++)
+        for (int i = 0; i < 240; i++) flw.trail[j][i] = (uint8_t)(flw.trail[j][i] * 232 >> 8);
+    flw.t += dt * (.01f + .35f * act);
+    if (flw.t > 1000) flw.t -= 1000;
+    float sc = .006f + .01f * ten, sp = .2f + 4.6f * act, t = flw.t;
+    int nx[4], ny[4], nn = wl_notes(nx, ny);
+    for (int i = 0; i < nn; i++)
+        for (int k = 0; k < 60; k++) {
+            int q = (int)(wl_rand() % FLW_N);
+            flw.x[q] = nx[i] * 2 + (wl_randf() - .5f) * 10, flw.y[q] = ny[i] * 2 + (wl_randf() - .5f) * 10;
+        }
+    for (int k = 0; k < FLW_N; k++) {
+        float x = flw.x[k], y = flw.y[k];
+        for (int s = 0; s < 2; s++) {
+            float ex = .5f, nx0 = x * sc, ny0 = y * sc;
+            float n1 = wl_noise(nx0 + t, ny0 + ex * sc, 7) + .5f * wl_noise(2 * nx0, 2 * ny0 + 2 * ex * sc + t, 8);
+            float n2 = wl_noise(nx0 + t, ny0 - ex * sc, 7) + .5f * wl_noise(2 * nx0, 2 * ny0 - 2 * ex * sc + t, 8);
+            float n3 = wl_noise(nx0 + ex * sc + t, ny0, 7) + .5f * wl_noise(2 * nx0 + 2 * ex * sc, 2 * ny0 + t, 8);
+            float n4 = wl_noise(nx0 - ex * sc + t, ny0, 7) + .5f * wl_noise(2 * nx0 - 2 * ex * sc, 2 * ny0 + t, 8);
+            float vx = (n1 - n2) / (2 * ex * sc), vy = -(n3 - n4) / (2 * ex * sc);
+            float m = rootf(vx * vx + vy * vy) + 1e-3f;
+            x += vx / m * sp, y += vy / m * sp;
+            int ix = (int)x, iy = (int)y;
+            if ((unsigned)ix < 240u && (unsigned)iy < 180u) {
+                int v = flw.trail[iy][ix] + 60;
+                flw.trail[iy][ix] = (uint8_t)(v > 255 ? 255 : v);
+                flw.hue[iy >> 1][ix >> 1] = (uint8_t)(k * 255 / FLW_N);
+            }
+        }
+        if (x < 0 || x >= 240 || y < 0 || y >= 180 || (wl_rand() & 255) == 0) /* (out, or old: born again) */
+            x = wl_randf() * 240, y = wl_randf() * 180;
+        flw.x[k] = x, flw.y[k] = y;
+    }
+}
+static Ink flow_px(int x, int y, float c)
+{
+    int j = y - 20;
+    if (j < 0 || j >= 180) return ink(4, 5, 10);
+    float v = flw.trail[j][x] * (1.f / 255);
+    Ink col = fract_palette(.2f + .5f * flw.hue[j >> 1][x >> 1] * (1.f / 255) + .2f * c, cfg[SCENE] & 1);
+    return mix(ink(4, 5, 10), light(col, .5f + 1.1f * v), sat(v * 1.6f));
 }

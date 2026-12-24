@@ -103,8 +103,9 @@ static void run(int world, int scene, int playing, int n, float *c, float *flat,
     }
     *hash = sum((n - 1) & 1);
 }
-static const char *const NAME[32] = {[21] = "PHYSARUM", [22] = "CYCLIC CA", [23] = "GYROID", [24] = "SUPERSHAPES",
-                                     [25] = "TRUCHET", [26] = "MOIRE", [27] = "FEEDBACK",
+static const char *const NAME[32] = {[10] = "IFS", [3] = "ATTRACTOR", [5] = "NEBULA", [8] = "QUASICRYSTAL", [11] = "HYPERBOLIC",
+                                     [21] = "PHYSARUM", [22] = "CYCLIC CA", [23] = "GYROID", [24] = "APOLLONIAN",
+                                     [25] = "FLOW", [26] = "MOIRE", [27] = "FEEDBACK",
                                      [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI"};
 static void world_checks(int w)
 {
@@ -187,11 +188,18 @@ int main(int argc, char **argv)
         double most = 0;
         int mw = 0;
         for (int w = 0; w <= 20; w++) {
-            if (w == 9 || w == 20) continue;
+            if (w == 9 || w == 20 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11) continue; /* (the deep zooms; the new worlds) */
             double m = picture_ms(w);
             if (m > most) most = m, mw = w;
         }
         printf("the costliest world before: %d, %.2f ms a picture\n", mw, most);
+        static const int NEWW[5] = {3, 5, 8, 10, 11};
+        for (int i = 0; i < 5; i++) {
+            double m = picture_ms(NEWW[i]);
+            char what[96];
+            snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[NEWW[i]], most * 1.05);
+            check(what, m <= most * 1.05, (float)m);
+        }
         for (int w = 21; w <= WORLDS_LAST; w++) {
             double m = picture_ms(w);
             char what[96];
@@ -200,6 +208,8 @@ int main(int argc, char **argv)
         }
     } else
     {
+        static const int NEWW[5] = {3, 5, 8, 10, 11};
+        for (int i = 0; i < 5; i++) world_checks(NEWW[i]);
         for (int w = 21; w <= WORLDS_LAST; w++) world_checks(w);
         physarum_spread();
     }
