@@ -35,6 +35,9 @@ check(f"every page ({len(names)}) and control ({len(labels)}) named in the help"
 worlds = re.findall(r'"([A-Z][A-Z ]+)"', src[src.index("WORLDS[NWORLDS] = {"):src.index("};", src.index("WORLDS[NWORLDS] = {"))])
 missing = [w for w in worlds if w not in text]
 check(f"every visual world ({len(worlds)}) named", not missing, ", ".join(missing))
+fxs = re.findall(r'"([A-Z][A-Z ]+)"', src[src.index("SCREEN_FX[6] = {"):src.index("};", src.index("SCREEN_FX[6] = {"))])
+missing = [w for w in fxs if w not in text]
+check(f"every screen effect ({len(fxs)}) named", len(fxs) == 6 and not missing, ", ".join(missing))
 if len(sys.argv) > 1:
     built = open(sys.argv[1]).read()
     check("the built page carries the help", 'id="help"' in built and "{{" not in built[built.find('id="help"'):][:20000])

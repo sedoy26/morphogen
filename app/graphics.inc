@@ -1960,6 +1960,67 @@ static Ink cliffordpixel(int x, int y, float c)
  * meet it settles on the chord's own shape */
 #define WORLD_N 31 /* the visual worlds (app.c's NWORLDS the same) */
 static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;
+/* THE SCREEN EFFECTS (HOME + the first row's buttons, printed OP1 .. OP6), over any world, a row at a time:
+ * 1 MIRROR the left half mirrored onto the right; 2 PIXELS blocks of 4, 8 or 12 pixels (busier: bigger), the block's
+ * top row kept for the rows under it; 4 POSTER four levels a channel; 8 DUOTONE the brightness between two colours of
+ * the chord's; 16 STROBE a beat brightens the picture; 32 HUE DRIFT the colours turn round the grey axis, faster as
+ * the music moves. What a picture needs is set at its first row (the picture's rows come in order, top down) */
+static struct {
+    int block;
+    float ang, last, m[3][3];
+    Ink lo, hi;
+    float gain;
+    uint16_t top[240];
+} sfx = {4, 0, 0, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {0, 0, 0}, {255, 255, 255}, 1, {0}};
+static void screen_fx(int y, int fx, uint16_t *row)
+{
+    if (y == 20) { /* a new picture */
+        float now = vis_ms * .001f, dt = now - sfx.last;
+        if (!(dt >= 0 && dt < .5f)) dt = 0;
+        sfx.last = now;
+        sfx.block = vis_activity > .66f ? 12 : vis_activity > .33f ? 8 : 4;
+        sfx.ang += dt * (.15f + .6f * vis_activity + .9f * vis_motion);
+        if (sfx.ang > 6.2831853f) sfx.ang -= 6.2831853f;
+        float c = vc(sfx.ang), sn = vs(sfx.ang), k = (1 - c) / 3, r = .57735027f * sn; /* (about (1, 1, 1)) */
+        sfx.m[0][0] = sfx.m[1][1] = sfx.m[2][2] = c + k;
+        sfx.m[0][1] = sfx.m[1][2] = sfx.m[2][0] = k - r;
+        sfx.m[0][2] = sfx.m[1][0] = sfx.m[2][1] = k + r;
+        float ch = music_chord();
+        sfx.lo = light(fract_palette(.1f + .7f * ch, cfg[SCENE] & 1), .18f);
+        sfx.hi = fract_palette(.55f + .7f * ch, cfg[SCENE] & 1);
+        sfx.hi = mix(sfx.hi, ink(255, 250, 240), .35f);
+        float b = maxf(vis_kick, vis_hit);
+        sfx.gain = 1 + 1.6f * b * b;
+    }
+    if (fx & 1)
+        for (int x = 120; x < 240; x++) row[x] = row[239 - x];
+    int yy = y - 20, B = sfx.block;
+    if ((fx & 2) && yy % B) { /* (under a block's top row: the top row's, as it was drawn) */
+        for (int x = 0; x < 240; x++) row[x] = sfx.top[x];
+        return;
+    }
+    if (fx & 2)
+        for (int x = 0; x < 240; x++) row[x] = row[x - x % B];
+    if (fx & 60)
+        for (int x = 0; x < 240; x++) {
+            Ink a = unpack(row[x]);
+            if (fx & 32)
+                a = ink(sfx.m[0][0] * a.r + sfx.m[0][1] * a.g + sfx.m[0][2] * a.b,
+                        sfx.m[1][0] * a.r + sfx.m[1][1] * a.g + sfx.m[1][2] * a.b,
+                        sfx.m[2][0] * a.r + sfx.m[2][1] * a.g + sfx.m[2][2] * a.b);
+            if (fx & 8) a = mix(sfx.lo, sfx.hi, sat((.3f * a.r + .59f * a.g + .11f * a.b) / 255));
+            if ((fx & 16) && sfx.gain > 1) a = light(a, sfx.gain);
+            uint16_t q = pack(a);
+            if (fx & 4) { /* (each channel to the nearest of 0, 1/3, 2/3, all: black stays black) */
+                int r = ((q >> 11) * 3 + 15) / 31, g = ((q >> 5 & 63) * 3 + 31) / 63, b = ((q & 31) * 3 + 15) / 31;
+                q = (uint16_t)((r * 31 / 3) << 11 | (g * 21) << 5 | b * 31 / 3);
+            }
+            row[x] = q;
+        }
+    if (fx & 2)
+        for (int x = 0; x < 240; x++) sfx.top[x] = row[x];
+}
+
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
     y = bound(y, 0, 239);
@@ -2065,6 +2126,7 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
             row[x] = pack(a);
         }
+    if ((effect >> 16 & 63) && y >= 20 && y < 200) screen_fx(y, effect >> 16 & 63, row);
     for (int x = 0; x < 240; x++) {
         if (effect & (1 << 10)) row[x] = pack(light(unpack(row[x]), .12f));
         if (effect & (1 << 6)) row[x] ^= 0xffff;

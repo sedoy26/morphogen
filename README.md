@@ -133,6 +133,13 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
 - **FEEDBACK**: video feedback, each picture the last one zoomed, turned and fading, its colours drifting; the notes
   mark the rim by pitch class, a figure turns in the middle as loud as the music.
 
+Over any world, the screen effects: hold HOME and press a button of the first row (printed OP1 … OP6) to turn one
+on or off; several at once; saved with the session, like the world. FX: MIRROR (the left half mirrored); SEL:
+PIXELS (blocks of 4, 8 or 12 pixels, bigger as the music gets busy); ENV: POSTER (four levels a channel); LFO:
+DUOTONE (the brightness between two of the chord's colours); EDIT: STROBE (beats and hits flash the picture); GLO:
+HUE DRIFT (the colours turn, faster as the music moves). Drawn a row at a time after the world's own row, so they
+cost little and need no picture memory. `tests/screen_test.c` and `tests/host/screen.txt` check them.
+
 The dives, MANDELBROT (z² + c), MULTIBROT (z³ + c) and BURNING SHIP ((|x| + i|y|)² + c), are an endless zoom both
 ways, in plain floats.
 

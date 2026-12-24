@@ -253,7 +253,9 @@ static struct {
     uint32_t save_ack;
     int save_rc;
     uint32_t saves;
-} st = {0, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0};
+    int screen;                             /* the screen effects on (HOME + the first row: bits 0 .. 5) */
+} st = {0, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0};
+static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
 /* the visual world is one for the whole instrument (kept in every scene's slot of the session, alike): the scenes
  * change the sound, HOME + ALGORITHM the picture */
 static int the_world(void) { return st.world[0] % NWORLDS; }
@@ -299,6 +301,7 @@ static int session_load(void)
     morph_set(G_SYNC, ses.sync & 1);
     st.kbd = ses.kbd % 3u;
     morph_set(G_ARP, ses.rsv[0] & 1); /* (rsv[0]: ARP; 0 in sessions from before it) */
+    st.screen = ses.rsv[1] & 63;      /* (rsv[1]: the screen effects; none in sessions from before them) */
     st.octave = clamp((int8_t)ses.octave, -2, 2);
     morph_scene(ses.slot & 7, 0);
     return 1;
@@ -323,6 +326,7 @@ static void session_build(void)            /* the engine's scenes into ses (the 
     ses.sync = (uint8_t)snap_g[G_SYNC];
     ses.kbd = (uint8_t)st.kbd;
     ses.rsv[0] = (uint8_t)(snap_g[G_ARP] & 1);
+    ses.rsv[1] = (uint8_t)(st.screen & 63);
     ses.octave = (uint8_t)(int8_t)st.octave;
     for (int s = 0; s < 8; s++) ses.world[s] = st.world[s];
     ses.sum = ses_sum(&ses);
@@ -702,6 +706,15 @@ static void button_down(uint32_t b, uint32_t btn)
 {
     int sel = btn >> B_SEL & 1u;
     if (b != B_SEL && sel) ui.sel_used = 1;
+    if ((btn >> B_HOME & 1u) && b <= B_GLO) { /* HOME + the first row (printed OP1 .. OP6): a screen effect on or off */
+        static const uint8_t BIT[6] = {[B_FX] = 0, [B_SEL] = 1, [B_ENV] = 2, [B_LFO] = 3, [B_EDIT] = 4, [B_GLO] = 5};
+        int i = BIT[b];
+        st.screen ^= 1 << i;
+        st.dirty = 1;
+        if (b == B_SEL) ui.sel_used = 1; /* (not the MIX page at its release) */
+        app_say(SCREEN_FX[i], st.screen >> i & 1 ? "ON" : "OFF");
+        return;
+    }
     switch (b) {
     case B_SEL: ui.sel_used = 0; break;
     case B_HOME: ui.page = P_HOME; break;
@@ -937,7 +950,7 @@ static int draw_rows(int n)
     int y0 = VIS_Y0 + ui.strip * 12;
     for (; n > 0 && ui.row < 12; n--, ui.row++) {
         const uint16_t *p = morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
-                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX]);
+                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16);
         uint16_t *d = &strip_px[ui.row * 240];
         for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
     }
@@ -1040,6 +1053,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arp")) *got = snap_g[G_ARP];
     else if (!strcmp(what, "arplit")) *got = (int)(lit_last >> B_ARP & 1u);
     else if (!strcmp(what, "world")) *got = the_world();
+    else if (!strcmp(what, "screen")) *got = st.screen;
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "level")) *got = snap_l[focus()][L_LEVEL];
