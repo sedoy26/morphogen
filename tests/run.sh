@@ -56,6 +56,10 @@ cc -O2 -ffp-contract=off tests/fabric_test.c -o "$OUT/fabric_cost" -lm
 "$OUT/fabric_cost" cost | tee "$OUT/fabric-cost.log" | tail -1
 grep -q "fabric: all ok" "$OUT/fabric-cost.log" || { cat "$OUT/fabric-cost.log"; fail "fabric cost"; }
 
+echo "== the emulator page's help"
+$PY tests/help_check.py > "$OUT/help.log" 2>&1 || { cat "$OUT/help.log"; fail "emulator help"; }
+tail -1 "$OUT/help.log"
+
 echo "== FM-1 build and its checks"
 $PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }
 grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
@@ -111,6 +115,7 @@ if [ -f "$HOME/emsdk/emsdk_env.sh" ]; then
 fi
 if command -v emcc > /dev/null; then
     $PY base/tools/build.py app --web > "$OUT/web-build.log" 2>&1 || fail "web build"
+    $PY tests/help_check.py app/build/emu/index.html > "$OUT/help-built.log" 2>&1 || { cat "$OUT/help-built.log"; fail "emulator help (built)"; }
     $NODE tests/emu_test.mjs | tee "$OUT/emu.log" | tail -3
     grep -q "FAIL" "$OUT/emu.log" && fail emulator
     $NODE tests/emu_sound_test.mjs > "$OUT/emu-sound.log" 2>&1; tail -1 "$OUT/emu-sound.log"
