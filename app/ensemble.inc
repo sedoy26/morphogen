@@ -94,6 +94,25 @@ static struct {
     float bdec[EN_N];              /* ... its fall back, a control tick */
 } pul;
 static float pul_force = -9; /* (the tests: the tension forced, -1 .. 1; else the music's own, vis_tension) */
+/* the phrases: now and then one voice sings a few notes out of the drift, answering the last heard, and sinks back */
+static struct {
+    int voice, last;        /* the voice singing (-1: none), the one last sung (gliding back) */
+    int n, i, wait;         /* its notes, the one now, sixteenths to the next */
+    float notes[7], cur;    /* the notes (as the voices' targets), the one sung now */
+    float lift;             /* how far it stands out (0 .. 1) */
+    uint32_t rng;
+} phr = {-1, -1, 0, 0, 0, {0}, 0, 0, 1};
+static float phr_force = -9; /* (the tests: the activity forced, 0 .. 1; else vis_activity) */
+#ifdef PUL_LOG
+#define PHR_LOGN 128
+static struct phr_entry {
+    long t;
+    int voice, n, h[3], hn;
+    float notes[7]; /* (as heard: with the OCTAVE) */
+} phr_log[PHR_LOGN];
+static int phr_logn;
+static float phr_dev_dbg, phr_lift_dbg;
+#endif
 #ifdef PUL_LOG /* (the tests: every strike) */
 #define PUL_LOGN 512
 static struct pul_entry {
@@ -150,6 +169,9 @@ static void convergence_reset(void)
     pul = (__typeof__(pul)){0};
     arp_n = arp_six = 0;
     arp_count = 0;
+    phr.voice = phr.last = -1;
+    phr.lift = 0;
+    phr.rng = 1;
     cv_timbre_reset();
     illusion_reset();
 }
@@ -857,6 +879,100 @@ static void pulse_step(int voices, const int *p, int step)
     pul_logn++;
 #endif
 }
+/* --------------------------------------------------------------------------------------------- phrases --- */
+static uint32_t phr_next(void)
+{
+    phr.rng ^= phr.rng << 13;
+    phr.rng ^= phr.rng >> 17;
+    phr.rng ^= phr.rng << 5;
+    return phr.rng;
+}
+static float phr_pitch(int d) { return (float)(36 + cfg[ROOT] + degree(d)); }
+/* a phrase note's length in sixteenths: an eighth or a quarter, longer when settled */
+static int phr_len(void)
+{
+    float ten = pul_force >= -1 ? pul_force : clampf(vis_tension, -1, 1), tp = .5f + .5f * ten;
+    return (float)(phr_next() & 1023) < 1024.f * (.25f + .5f * (1 - tp)) ? 4 : 2;
+}
+/* a sixteenth: the phrase's next note; at a bar, perhaps a new phrase (OFTEN, more when the music is busy) */
+static void phrase_step(int voices, const int *p)
+{
+    float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
+    if (phr.voice >= 0) {
+        if (--phr.wait > 0) return;
+        if (++phr.i >= phr.n) { /* the end: it glides back into the drift */
+            phr.last = phr.voice;
+            phr.voice = -1;
+            return;
+        }
+        phr.cur = phr.notes[phr.i];
+        phr.wait = phr_len();
+        vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0);
+        return;
+    }
+    if (step % 16 || fxp[FX_HOFTEN] == 0) return;
+    float act = phr_force >= 0 ? phr_force : clampf(vis_activity, 0, 1);
+    uint32_t h = (uint32_t)cfg[SEED] * 0x5bd1e995u ^ (uint32_t)step * 0x27d4eb2fu;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12;
+    if ((float)(h & 1023) >= 1024.f * .6f * fxp[FX_HOFTEN] * .01f * (.3f + .7f * act)) return;
+    phr.rng = h | 1;
+    /* it starts near the last note heard (the pulse's, the keys'), sung by the voice nearest it */
+    float base = -1;
+    int j = -1;
+    if (heard_n) base = heard[0] - oct;
+    for (int k = 0; k < voices && k < EN_N; k++) {
+        if (cv[k].env < .5f) continue;
+        if (base < 0) base = cv[k].pitch;
+        if (j < 0 || absf(cv[k].pitch - base) < absf(cv[j].pitch - base)) j = k;
+    }
+    if (j < 0) return;
+    int d = 0;
+    for (int k = -14; k < 64; k++)
+        if (absf(phr_pitch(k) - base) < absf(phr_pitch(d) - base)) d = k;
+    int n = 3 + (fxp[FX_HLEN] * 4 + 50) / 100;
+    float span = 4.f + (fxp[FX_HRANGE] * 8 + 50) / 100, lo = phr_pitch(d), hi = lo;
+    int c[2] = {0, 0}; /* the answer: the last three heard's steps, turned over */
+    if (heard_n >= 3) {
+        int a = heard[1] - heard[2], b = heard[0] - heard[1];
+        c[0] = a > 0 ? -1 : a < 0 ? 1 : 0;
+        c[1] = b > 0 ? -1 : b < 0 ? 1 : 0;
+    }
+    phr.notes[0] = phr_pitch(d);
+    for (int q = 1; q < n; q++) {
+        int dir = phr_next() & 1 ? 1 : -1, st = 1 + (phr_next() & 1);
+        if (q <= 2 && c[q - 1] && (float)(phr_next() & 1023) < 1024.f * fxp[FX_HANSWER] * .01f) dir = c[q - 1];
+        int e = d + dir * st;
+        for (int t = 0; t < 3; t++) { /* within RANGE's span: turned back, a smaller step, or held */
+            float x = phr_pitch(e);
+            if (maxf(hi, x) - minf(lo, x) <= span) break;
+            e = t == 0 ? d - dir * st : t == 1 ? d - dir : d;
+        }
+        d = e;
+        phr.notes[q] = phr_pitch(d);
+        lo = minf(lo, phr.notes[q]);
+        hi = maxf(hi, phr.notes[q]);
+    }
+    phr.voice = j;
+    phr.n = n;
+    phr.i = 0;
+    phr.cur = phr.notes[0];
+    phr.wait = phr_len();
+    vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0);
+#ifdef PUL_LOG
+    if (phr_logn < PHR_LOGN) {
+        struct phr_entry *e = &phr_log[phr_logn];
+        e->t = pul_t;
+        e->voice = j;
+        e->n = n;
+        e->hn = heard_n;
+        for (int k = 0; k < 3; k++) e->h[k] = heard[k];
+        for (int k = 0; k < n; k++) e->notes[k] = phr.notes[k] + oct;
+    }
+    phr_logn++;
+#endif
+}
 static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
 {
 #ifdef PUL_LOG
@@ -877,6 +993,10 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
             active = -1;
     }
     int on = active >= 0 && active == cv_layer && cfg[RUN] && !(fxmask & (1 << 10));
+    if (!on && phr.voice >= 0) { /* (stopped or muted: the phrase breaks off, its voice back to the drift) */
+        phr.last = phr.voice;
+        phr.voice = -1;
+    }
     cv_gain += ((on ? 1.f : 0.f) - cv_gain) / (1 + sr * (on ? .25f : .6f));
     if (cv_gain < .00001f && !on) {
         cv_gain = 0;
@@ -904,6 +1024,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         cv_fraction = 0;
         if ((cv_arp && arp_n && cfg[RUN]) || (on && j0 == 0 && fxp[FX_PLEVEL] > 0 && step >= 0))
             if (step >= 0) pulse_step(voices, p, step);
+        if (on && j0 == 0 && step >= 0 && (fxp[FX_HOFTEN] > 0 || phr.voice >= 0)) phrase_step(voices, p);
     } else if (cfg[RUN])
         cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
     if (cv_arp && arp_n && !cfg[RUN]) { /* ARP, the transport stopped: the held keys pulse on its own sixteenths */
@@ -993,7 +1114,17 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 w->wander += (w->wtarget - w->wander) * glide * w->speed * .6f;
                 float home = w->target + (p[RANGE] == 1 || p[RANGE] == 4 ? cv_just(w->deg) * cv_cohere : 0);
                 float desired = home + scatter * (w->wander + w->sway);
-                w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
+                if (j == phr.voice) /* singing a phrase: its notes, each glided into quickly */
+                    w->pitch += (phr.cur - w->pitch) * .3f;
+                else {
+                    w->pitch += (desired - w->pitch) * clampf(glide * w->speed * (1 + 3 * cv_cohere), 0, 1);
+                    if (j == phr.last) { /* after one: gliding back into the drift */
+                        w->pitch += (desired - w->pitch) * .004f;
+#ifdef PUL_LOG
+                        phr_dev_dbg = absf(desired - w->pitch);
+#endif
+                    }
+                }
                 oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
             }
             if (!key && (pul.bend[j] != 0 || pul.bendv[j] != 0)) { /* a stray: there and gliding back */
@@ -1074,6 +1205,14 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
                 w->panv = w->pan;
             } else {
                 w->amp = (.55f + .45f * cv_cohere) * (1 - .55f * scatter * own);
+                if (j == phr.voice || j == phr.last) { /* the phrase's voice stands out, then sinks back */
+                    phr.lift += ((j == phr.voice) - phr.lift) * (j == phr.voice ? .03f : .006f);
+                    if (j != phr.voice && phr.lift < .0005f) phr.lift = 0, phr.last = -1;
+                    w->amp *= 1 + .4f * phr.lift;
+#ifdef PUL_LOG
+                    phr_lift_dbg = phr.lift;
+#endif
+                }
                 w->panv = clampf(w->pan * (1 + .5f * scatter) + .18f * scatter * sn(t * .007f + j * .29f), -.9f, .9f);
             }
             /* timbre controls: formants for the choir (ah when together, a vowel of its own apart), partials */
@@ -1115,6 +1254,7 @@ static void convergence_render(float *L, float *R, float *sl, float *srout, floa
         CVoice *w = &cv[j];
         int key = j >= EN_N;
         float bright = bright_all;
+        if (j == phr.voice || (j == phr.last && phr.lift > 0)) bright += .2f * phr.lift;
         if (pon && !key) {
             if (pul.atk[j]) {
                 pul.art[j] += pul.ainc[j];

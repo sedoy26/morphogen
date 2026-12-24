@@ -5,6 +5,8 @@
  *   pulse: a figure struck on the ensemble's own voices (every strike logged: PUL_LOG), shaped by tension; its
  *   SHAPE, LENGTH, SPAN, STRAY, DENSITY, LEVEL; it keeps time, stops with the transport, never clicks.
  *   ARP: held keys become the pulse's figure, struck on the key voices; no pull; it runs with the transport stopped.
+ *   phrases: one voice at a time sings 3..7 notes of the scale out of the drift, answering the last notes heard,
+ *   then glides back; OFTEN with how busy it is; they stop with the transport.
  *   (`fabric_test cost`, built -O2: what a key voice costs beside an ensemble voice) */
 #define PUL_LOG 1
 #include "../app/core.c"
@@ -596,6 +598,125 @@ static void arp_test(void)
     snprintf(what, sizeof what, "ARP: ... no click (step / the sound around it, against no toggling)");
     check(what, worst <= 1.5f * step_local(0, 44100 * 3), worst / step_local(0, 44100 * 3));
 }
+/* --------------------------------------------------------------------------------------------- phrases --- */
+/* a factory scene playing, the phrases set (often, length, range, answer), the music's activity forced (-9: its own),
+ * the pulse as given (level) */
+static void phrase_setup(int scene, int often, int len, int range, int answer, float act, int level)
+{
+    pulse_setup(scene, 70, 50, 80, level, 3, 100, 0, 50, -9);
+    int val[4] = {often, len, range, answer};
+    for (int i = 0; i < 4; i++) morph_set(70 + FX_HOFTEN + i, val[i]);
+    phr_force = act;
+    phr_logn = 0;
+}
+static int phrases(void) { return phr_logn < PHR_LOGN ? phr_logn : PHR_LOGN; }
+static int in_scale(int n)
+{
+    for (int d = 0; d < 7; d++)
+        if (((n - cfg[ROOT]) % 12 + 12) % 12 == ((degree(d) % 12) + 12) % 12) return 1;
+    return 0;
+}
+static int sgn(float x) { return x > .5f ? 1 : x < -.5f ? -1 : 0; }
+static void phrase_test(void)
+{
+    char what[112];
+    phrase_setup(0, 0, 50, 50, 50, 1, 60);
+    render(0, 44100 * 12);
+    for (int k = 0; k < 4; k++) render(0, 44100 * 12);
+    check("phrases: OFTEN 0: none in 60 s", phrases() == 0, phrases());
+    int busy = 0, sparse = 0, most = 0;
+    for (int sc = 0; sc < 3; sc++) {
+        int c[3];
+        for (int k = 0; k < 3; k++) {
+            phrase_setup(sc, k == 2 ? 100 : 50, 50, 50, 50, k == 1 ? 0 : 1, 60);
+            for (int b = 0; b < 5; b++) render(0, 44100 * 12);
+            c[k] = phrases();
+        }
+        busy += c[0];
+        sparse += c[1];
+        most = sc == 0 || c[2] < most ? c[2] : most;
+    }
+    snprintf(what, sizeof what, "phrases: OFTEN 100, busy: at least 4 a minute (the fewest of 3 scenes)");
+    check(what, most >= 4, most);
+    snprintf(what, sizeof what, "phrases: OFTEN 50: busy at least 1.5x sparse (%d / %d, 3 scenes)", busy, sparse);
+    check(what, sparse > 0 && busy >= 1.5 * sparse, (double)busy / (sparse ? sparse : 1));
+
+    /* each phrase: 3 .. 7 notes of the scale, within RANGE's span, starting within a fifth of the last note heard */
+    for (int k = 0; k < 2; k++) {
+        int len = k ? 100 : 0, range = k ? 100 : 0, want = k ? 7 : 3, span = k ? 12 : 4;
+        phrase_setup(1, 100, len, range, 50, 1, 60);
+        for (int b = 0; b < 5; b++) render(0, 44100 * 12);
+        int n = phrases(), bad = 0;
+        for (int i = 0; i < n; i++) {
+            const struct phr_entry *e = &phr_log[i];
+            float lo = 1e9f, hi = -1e9f;
+            bad += e->n != want;
+            for (int q = 0; q < e->n; q++) {
+                bad += !in_scale((int)(e->notes[q] + 100.5f) - 100);
+                if (e->notes[q] < lo) lo = e->notes[q];
+                if (e->notes[q] > hi) hi = e->notes[q];
+            }
+            bad += hi - lo > span + .01f;
+            bad += e->hn > 0 && fabsf(e->notes[0] - e->h[0]) > 7.01f;
+        }
+        snprintf(what, sizeof what, "phrases: LENGTH %d RANGE %d: %d notes of the scale within %d, near the last heard (%d)",
+                 len, range, want, span, n);
+        check(what, n >= 3 && bad == 0, bad);
+    }
+    /* ANSWER 100: its first steps the last heard notes' contour, turned over */
+    phrase_setup(2, 100, 100, 100, 100, 1, 60);
+    for (int b = 0; b < 5; b++) render(0, 44100 * 12);
+    int n = phrases(), bad = 0, tested = 0;
+    for (int i = 0; i < n; i++) {
+        const struct phr_entry *e = &phr_log[i];
+        if (e->hn < 3) continue;
+        int h1 = sgn((float)(e->h[1] - e->h[2])), h2 = sgn((float)(e->h[0] - e->h[1]));
+        int p1 = sgn(e->notes[1] - e->notes[0]), p2 = sgn(e->notes[2] - e->notes[1]);
+        if (h1) bad += p1 != -h1, tested++;
+        if (h2) bad += p2 != -h2, tested++;
+    }
+    snprintf(what, sizeof what, "phrases: ANSWER 100: the first steps the heard contour inverted (%d steps)", tested);
+    check(what, tested >= 4 && bad == 0, bad);
+
+    /* afterwards the voice glides back into the drift within 2 s */
+    phrase_setup(1, 100, 0, 50, 50, 1, 60);
+    int guard = 0;
+    while (phrases() == 0 && guard++ < 200) render(0, 4096);
+    morph_set(70 + FX_HOFTEN, 0); /* (no next one) */
+    guard = 0;
+    while (phr.voice >= 0 && guard++ < 200) render(0, 1024);
+    render(0, 44100 * 2);
+    snprintf(what, sizeof what, "phrases: 2 s after, the voice back in its drift (cents off; lift %.3f)", phr_lift_dbg);
+    check(what, phrases() > 0 && phr.voice < 0 && phr_dev_dbg < .1f && phr_lift_dbg < .01f, phr_dev_dbg * 100);
+
+    /* they stop with the transport and with the ensemble muted */
+    phrase_setup(0, 100, 50, 50, 50, 1, 60);
+    render(0, 44100 * 2);
+    morph_set(62, 0);
+    render(0, 4096);
+    phr_logn = 0;
+    for (int b = 0; b < 2; b++) render(0, 44100 * 12);
+    check("phrases: the transport stopped: none", phrases() == 0 && phr.voice < 0, phrases());
+    phrase_setup(0, 100, 50, 50, 50, 1, 60);
+    morph_set(MASK, 0);
+    for (int b = 0; b < 2; b++) render(0, 44100 * 12);
+    check("phrases: the ensemble muted: none", phrases() == 0, phrases());
+
+    /* no click; the same twice */
+    double r[2];
+    for (int k = 0; k < 2; k++) {
+        phrase_setup(1, k ? 100 : 0, 100, 100, 50, 1, 0);
+        render(0, 44100 * 12);
+        r[k] = step_local(0, 44100 * 12);
+    }
+    check("phrases: no click (step / the sound around it, against none)", r[1] <= 1.5 * r[0], r[1] / r[0]);
+    phrase_setup(3, 80, 50, 50, 50, -9, 60);
+    render(0, 44100 * 8);
+    uint32_t h1 = hash(44100 * 8);
+    phrase_setup(3, 80, 50, 50, 50, -9, 60);
+    render(0, 44100 * 8);
+    check("phrases: the same twice", h1 == hash(44100 * 8), 0);
+}
 /* ns a sample of the whole engine: 8 ensemble voices in timbre t, and k keys held */
 static double now_ns(void)
 {
@@ -650,6 +771,7 @@ int main(int argc, char **argv)
         keys_test();
         pulse_test();
         arp_test();
+        phrase_test();
     }
     printf(fails ? "fabric: %d FAILED\n" : "fabric: all ok\n", fails);
     return fails != 0;
