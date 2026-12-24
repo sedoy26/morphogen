@@ -35,6 +35,10 @@ echo "== the screen effects (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/screen_test.c -o "$OUT/screen_test" -lm
 "$OUT/screen_test" | tee "$OUT/screen.log" | tail -1
 grep -q "screen: all ok" "$OUT/screen.log" || { cat "$OUT/screen.log"; fail screen; }
+echo "== the VISUALS page's picture settings (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/vistune_test.c -o "$OUT/vistune_test" -lm
+"$OUT/vistune_test" | tee "$OUT/vistune.log" | tail -1
+grep -q "vistune: all ok" "$OUT/vistune.log" || { cat "$OUT/vistune.log"; fail vistune; }
 echo "== the envelope and LFO ranges (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/ranges_test.c -o "$OUT/ranges_test" -lm
 "$OUT/ranges_test" | tee "$OUT/ranges.log" | tail -1
@@ -82,7 +86,7 @@ grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
 scenarios() {   # $1: the simulator
-    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs corrupt-a; do
+    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs visuals corrupt-a; do
         "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
         echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"

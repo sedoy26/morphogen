@@ -1972,8 +1972,9 @@ static struct {
     float gain;
     uint16_t top[240];
 } sfx = {4, 0, 0, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {0, 0, 0}, {255, 255, 255}, 1, {0}};
-static void screen_fx(int y, int fx, uint16_t *row)
+static void screen_fx(int y, int fx, uint16_t *row) /* fx: the effects' bits, COLOUR << 8 */
 {
+    int turn = fx >> 8 & 127;
     if (y == 20) { /* a new picture */
         float now = vis_ms * .001f, dt = now - sfx.last;
         if (!(dt >= 0 && dt < .5f)) dt = 0;
@@ -1981,7 +1982,8 @@ static void screen_fx(int y, int fx, uint16_t *row)
         sfx.block = vis_activity > .66f ? 12 : vis_activity > .33f ? 8 : 4;
         sfx.ang += dt * (.15f + .6f * vis_activity + .9f * vis_motion);
         if (sfx.ang > 6.2831853f) sfx.ang -= 6.2831853f;
-        float c = vc(sfx.ang), sn = vs(sfx.ang), k = (1 - c) / 3, r = .57735027f * sn; /* (about (1, 1, 1)) */
+        float an = (fx & 32 ? sfx.ang : 0) + bound(turn, 0, 100) * .062831853f;
+        float c = vc(an), sn = vs(an), k = (1 - c) / 3, r = .57735027f * sn; /* (about (1, 1, 1)) */
         sfx.m[0][0] = sfx.m[1][1] = sfx.m[2][2] = c + k;
         sfx.m[0][1] = sfx.m[1][2] = sfx.m[2][0] = k - r;
         sfx.m[0][2] = sfx.m[1][0] = sfx.m[2][1] = k + r;
@@ -2001,10 +2003,10 @@ static void screen_fx(int y, int fx, uint16_t *row)
     }
     if (fx & 2)
         for (int x = 0; x < 240; x++) row[x] = row[x - x % B];
-    if (fx & 60)
+    if ((fx & 60) || turn)
         for (int x = 0; x < 240; x++) {
             Ink a = unpack(row[x]);
-            if (fx & 32)
+            if ((fx & 32) || turn)
                 a = ink(sfx.m[0][0] * a.r + sfx.m[0][1] * a.g + sfx.m[0][2] * a.b,
                         sfx.m[1][0] * a.r + sfx.m[1][1] * a.g + sfx.m[1][2] * a.b,
                         sfx.m[2][0] * a.r + sfx.m[2][1] * a.g + sfx.m[2][2] * a.b);
@@ -2126,7 +2128,9 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             a = light(a, .9f + .15f * vis_hit + .2f * vis_kick + .2f * vis_chordkick + .12f * vis_bloom);
             row[x] = pack(a);
         }
-    if ((effect >> 16 & 63) && y >= 20 && y < 200) screen_fx(y, effect >> 16 & 63, row);
+    /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
+    if ((effect >> 16 & 63 || effect >> 24 & 127) && y >= 20 && y < 200)
+        screen_fx(y, (effect >> 16 & 63) | (effect >> 24 & 127) << 8, row);
     for (int x = 0; x < 240; x++) {
         if (effect & (1 << 10)) row[x] = pack(light(unpack(row[x]), .12f));
         if (effect & (1 << 6)) row[x] ^= 0xffff;

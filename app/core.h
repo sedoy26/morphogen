@@ -28,3 +28,4 @@ float morph_attack_s(int x);
 float morph_release_s(int x);
 float morph_lfo_hz(int x);
 float morph_gate_beats(int x);
+void morph_vis_tune(int speed, int react); /* the pictures' pace and their flashes' strength, 0 .. 100 (50 as before) */

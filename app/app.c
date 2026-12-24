@@ -235,7 +235,7 @@ static union {
  * session, loaded with it; missing (a session from before them) or bad, those scenes start from the factory */
 #define NSCENES 16
 #define BANK_MAGIC 0x3246524Du              /* "MRF2" */
-#define BANK_VERSION 1u
+#define BANK_VERSION 2u                     /* (2: the VISUALS page's settings) */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -243,6 +243,7 @@ typedef struct {
     uint8_t layer[8][4 * L_N];
     uint8_t pattern[8][128];
     uint8_t fx[8][FX_N];
+    uint8_t vis[4];                         /* the VISUALS page: SPEED, REACT, COLOUR, (spare) */
     uint32_t sum;
 } bank_t;
 static bank_t bank;
@@ -270,11 +271,18 @@ static struct {
     int save_rc;
     uint32_t saves;
     int screen;                             /* the screen effects on (HOME + the first row: bits 0 .. 5) */
-} st = {0, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0};
+    int vis[3];                             /* the VISUALS page: SPEED, REACT (50 the middle), COLOUR (0 none) */
+} st = {0, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}};
 static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
 /* the visual world is one for the whole instrument (kept in every scene's slot of the session, alike): the scenes
  * change the sound, HOME + ALGORITHM the picture */
 static int the_world(void) { return st.world[0] % NWORLDS; }
+static void set_world(int w)
+{
+    for (int s = 0; s < 8; s++) st.world[s] = (uint8_t)w;
+    st.dirty = 1;
+}
+static void vis_apply(void) { morph_vis_tune(st.vis[0], st.vis[1]); }
 
 static void bank_load(void) /* scenes 9 .. 16 as saved, if they are */
 {
@@ -282,6 +290,8 @@ static void bank_load(void) /* scenes 9 .. 16 as saved, if they are */
     if (n != (int)sizeof bank || bank.magic != BANK_MAGIC || bank.version != BANK_VERSION || bank.size != sizeof bank
         || bank.sum != sum_of(&bank, (uint32_t)offsetof(bank_t, sum)))
         return;
+    for (int i = 0; i < 3; i++) st.vis[i] = clamp(bank.vis[i], 0, 100);
+    vis_apply();
     for (int s = 0; s < 8; s++) {
         int t = s + 8;
         for (int f = 0; f < 32; f++) morph_scene_set(t, f, bank.global[s][f]);
@@ -354,6 +364,8 @@ static void session_build(void)            /* the engine's scenes into ses (the 
         for (int f = 0; f < 128; f++) bank.pattern[s][f] = (uint8_t)morph_scene_get(t, 32 + 4 * L_N + f);
         for (int f = 0; f < FX_N; f++) bank.fx[s][f] = (uint8_t)morph_scene_get(t, 32 + 4 * L_N + 128 + f);
     }
+    for (int i = 0; i < 3; i++) bank.vis[i] = (uint8_t)st.vis[i];
+    bank.vis[3] = 0;
     plat_unlock(f);
     bank.magic = BANK_MAGIC;
     bank.version = BANK_VERSION;
@@ -438,10 +450,12 @@ static const int SCALE_STEPS[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9,
 
 enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
        F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV, F_FIGURE, F_PNOTES, F_HNOTES,
-       F_ATT, F_REL, F_HZ, F_GATE }; /* (the last four: a grid layer's 0 .. 200, said as what they mean) */
+       F_ATT, F_REL, F_HZ, F_GATE, /* (a grid layer's 0 .. 200, said as what they mean) */
+       F_WORLD };
 typedef struct {
     const char *label;
-    uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter */
+    uint8_t layer;                          /* 0: a global (engine id), 1: the focused layer's parameter, 2: the
+                                             * VISUALS page's own (id 0 WORLD, 1 SPEED, 2 REACT, 3 COLOUR) */
     uint8_t id, step, fmt;
 } control_t;
 typedef struct {
@@ -449,7 +463,8 @@ typedef struct {
     control_t c[4];
 } page_t;
 enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV,
-       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_KEYS, P_PULSE, P_FIGURE, P_PHRASES, P_SENDS, P_N };
+       P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_KEYS, P_PULSE, P_FIGURE, P_PHRASES, P_SENDS,
+       P_VISUALS, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -500,6 +515,9 @@ static const page_t PAGES[P_N] = {
                  {"RANGE", 0, G_FXP + FX_HRANGE, 2, F_NUM}, {"ANSWER", 0, G_FXP + FX_HANSWER, 2, F_NUM}}},
     {"SENDS", {{"PULSE ECHO", 0, G_FXP + FX_SPE, 2, F_NUM}, {"PULSE HALL", 0, G_FXP + FX_SPH, 2, F_NUM},
                {"KEYS ECHO", 0, G_FXP + FX_SKE, 2, F_NUM}, {"KEYS HALL", 0, G_FXP + FX_SKH, 2, F_NUM}}},
+    /* the picture (EDIT, EDIT again): which world, how fast it moves, how much the beats flash, its colours turned */
+    {"VISUALS", {{"WORLD", 2, 0, 1, F_WORLD}, {"SPEED", 2, 1, 2, F_NUM}, {"REACT", 2, 2, 2, F_NUM},
+                 {"COLOUR", 2, 3, 2, F_NUM}}},
 };
 
 static struct {
@@ -560,6 +578,7 @@ static void int_text(int32_t v, char *b)
 
 static int control_value(const control_t *c)
 {
+    if (c->layer == 2) return c->id == 0 ? the_world() : st.vis[c->id - 1];
     return c->layer ? snap_l[focus()][c->id] : snap_g[c->id];
 }
 
@@ -630,6 +649,7 @@ static void value_text(const control_t *c, int v, char *b)
         text_cat(b, " NOTES");
         return;
     case F_CHAN: int_text(v + 1, b); return;
+    case F_WORLD: s = WORLDS[(unsigned)v % NWORLDS]; break;
     case F_ATT:
     case F_REL: { /* "12 MS", "1.4 S" */
         float t = c->fmt == F_ATT ? morph_attack_s(v) : morph_release_s(v);
@@ -686,7 +706,7 @@ static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .
     int v = control_value(c) + (c->step == 2 && knob >= 0 ? (int)e * knob_speed(knob, e) : (int)e * c->step);
     int further = c->fmt == F_ATT || c->fmt == F_REL || c->fmt == F_HZ || c->fmt == F_GATE;
     if (further) v = clamp(v, 0, 200);
-    else if (c->layer && (c->id == L_ATTACK || c->id == L_RELEASE || c->id == L_LFO_RATE || c->id == L_GATE))
+    else if (c->layer == 1 && (c->id == L_ATTACK || c->id == L_RELEASE || c->id == L_LFO_RATE || c->id == L_GATE))
         v = clamp(v, 0, 100); /* (the same values on the ensemble's pages: its own 0 .. 100) */
     char t[16];
     if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
@@ -695,6 +715,21 @@ static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .
     if (c->fmt == F_FIGURE) v = clamp(v, 0, 3);
     if (c->fmt == F_PNOTES || c->fmt == F_HNOTES) v = clamp(v, 0, 100);
     if (c->fmt == F_COHERE && v < -1) v = -1;
+    if (c->layer == 2) { /* the VISUALS page: the app's own */
+        char t[16];
+        if (c->id == 0) {
+            v = (v % NWORLDS + NWORLDS) % NWORLDS; /* (round the worlds, as HOME + ALGORITHM) */
+            set_world(v);
+        } else {
+            v = clamp(v, 0, 100);
+            st.vis[c->id - 1] = v;
+            vis_apply();
+            st.dirty = 1;
+        }
+        value_text(c, v, t);
+        app_say(c->label, t);
+        return;
+    }
     if (c->layer) post(C_LAYER, focus() * 32 + c->id, v);
     else post(C_SET, c->id, v);
     st.dirty = 1;
@@ -844,7 +879,7 @@ static void button_down(uint32_t b, uint32_t btn)
                   : ui.page == P_ILLUSION2 ? P_SENDS
                                           : P_FX;
         break;
-    case B_EDIT: ui.page = P_EDIT; break;
+    case B_EDIT: ui.page = ui.page == P_EDIT ? P_VISUALS : P_EDIT; break; /* SOUND (or TIMBRE), VISUALS */
     case B_ENV: ui.page = ui.page == P_ENV ? P_KEYS : P_ENV; break; /* BREATH (or ENVELOPE), KEYS */
     case B_LFO: ui.page = P_LFO; break;
     case B_PLAY:
@@ -915,8 +950,7 @@ static void input(void)
     if ((e = plat_enc(EN_ALGO)) != 0) {
         if (btn >> B_HOME & 1u) {           /* HOME + ALGORITHM: the visual world */
             int w = ((the_world() + e) % NWORLDS + NWORLDS) % NWORLDS;
-            for (int s = 0; s < 8; s++) st.world[s] = (uint8_t)w;
-            st.dirty = 1;
+            set_world(w);
             app_say("WORLD", WORLDS[w]);
         } else {
             control_t c = {"GENERATOR", 1, L_GEN, 1, F_GEN};
@@ -935,7 +969,7 @@ static void lights(void)
 {
     static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO,  B_GLO,  B_FX,  B_EDIT, B_ENV, B_LFO, B_SEL,
                                           B_HOME, B_SEQ, B_EDIT, B_ENV, B_LFO, B_SEL, B_FX,  B_FX,
-                                          B_FX,   B_FX,  B_ENV,  B_SEQ, B_SEQ, B_SEQ, B_FX};
+                                          B_FX,   B_FX,  B_ENV,  B_SEQ, B_SEQ, B_SEQ, B_FX,  B_EDIT};
     static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
     uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
@@ -1052,7 +1086,7 @@ static int draw_rows(int n)
     int y0 = VIS_Y0 + ui.strip * 12;
     for (; n > 0 && ui.row < 12; n--, ui.row++) {
         const uint16_t *p = morph_row(y0 + ui.row, world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR],
-                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16);
+                                      snap_g[G_STEP] & 0xFFFF, snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24);
         uint16_t *d = &strip_px[ui.row * 240];
         for (int x = 0; x < 240; x++) d[x] = swap16(p[x]);
     }
@@ -1156,6 +1190,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arplit")) *got = (int)(lit_last >> B_ARP & 1u);
     else if (!strcmp(what, "world")) *got = the_world();
     else if (!strcmp(what, "screen")) *got = st.screen;
+    else if (!strcmp(what, "vspeed")) *got = st.vis[0];
+    else if (!strcmp(what, "vreact")) *got = st.vis[1];
+    else if (!strcmp(what, "vcolour")) *got = st.vis[2];
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "level")) *got = snap_l[focus()][L_LEVEL];

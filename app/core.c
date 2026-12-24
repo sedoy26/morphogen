@@ -132,6 +132,7 @@ static uint32_t vis_ms, vis_samples; /* real time, from the samples rendered */
 /* the instant links, sound to picture: the loudness envelope against its own recent average (PUMP: the accents),
  * a bass note's punch, the other notes' nudges (an angle from the pitch) and colour kicks, a chord change */
 static float vis_kick, vis_nudge, vis_chordkick;
+static float vis_speed = 1, vis_react = 1, vis_msacc; /* the VISUALS page: the clocks' pace, the flashes' strength */
 static int vis_lastchord;
 /* THE ZOOM IS THE MELODY: each note sets the zoom's speed from its step from the last note (up: in, down: out; the
  * bigger the leap, the faster); held a moment, then dying away: with nothing played, no zoom. The notes played (keys,
@@ -309,7 +310,7 @@ static void vis_note(int n, int l, float hv, int manual)
         vis_keyage = 0;
         vis_keys++;
     }
-    if (hv > vis_hit) vis_hit = hv;
+    if (hv * vis_react > vis_hit) vis_hit = hv * vis_react;
     if (manual || (vis_manualage > 4.f && l != 0 && lp[l][GEN] != 9)) {
         if (manual) vis_manualage = 0;
         int ln = manual ? 4 : l; /* a step within its own line, not between lines */
@@ -330,7 +331,7 @@ static void vis_note(int n, int l, float hv, int manual)
         }
     }
     if (l == 0 || n < 45) {
-        if (hv > vis_kick) vis_kick = hv;
+        if (hv * vis_react > vis_kick) vis_kick = hv * vis_react;
     } else {
         vis_pal += .03f * hv;                                   /* the colour bands step with each note */
         vis_nudge += (((n % 12) - 5.5f) / 5.5f) * .10f * hv; /* and the view flicks a little, by the pitch */
@@ -344,6 +345,11 @@ static float cv_exp2(float x);
 static float further(float at100, float octaves, int x) /* at100, then up by octaves over 100 .. 200 */
 {
     return at100 * cv_exp2(octaves * (x - 100) * .01f);
+}
+void morph_vis_tune(int speed, int react) /* the VISUALS page: SPEED 0 .. 100 (a quarter .. 4x), REACT 0 .. 100 (0 .. 2x) */
+{
+    vis_speed = cv_exp2((bound(speed, 0, 100) - 50) * .04f);
+    vis_react = bound(react, 0, 100) * .02f;
 }
 float morph_attack_s(int x)
 {
@@ -1528,7 +1534,7 @@ void morph_render(float *out, int frames)
         vis_chordkick *= 1 - clampf(dt / .6f, 0, 1);
         if (cfg[CHORD] != vis_lastchord) {
             if (vis_lastchord >= 0) {
-                vis_chordkick = 1;
+                vis_chordkick = vis_react;
                 vis_pal += .12f;
             }
             vis_lastchord = cfg[CHORD];
@@ -1551,7 +1557,7 @@ void morph_render(float *out, int frames)
     vis_hit *= 1 - clampf(frames / (sr * .22f), 0, 1);
     vis_bass *= 1 - clampf(frames / (sr * .30f), 0, 1);
     vis_bloom *= 1 - clampf(frames / (sr * 1.6f), 0, 1);
-    if (cv_cohere > .85f && vis_prevcohere <= .85f) vis_bloom = 1;
+    if (cv_cohere > .85f && vis_prevcohere <= .85f) vis_bloom = vis_react;
     vis_prevcohere = cv_cohere;
     {   /* how the music moves; the visuals' clock runs with it */
         float dt = frames / (float)sr;
@@ -1575,7 +1581,7 @@ void morph_render(float *out, int frames)
         float d = clampf(vis_drift / 1.1f, 0, 2.2f);
         float m = .8f * d * (.35f + .65f * d - .12f * d * d) + .12f * clampf(vis_rate / 10, 0, 1) + .1f * vis_hit + .1f * vis_bloom;
         vis_motion += (m - vis_motion) * clampf(dt / (m > vis_motion ? .25f : 1.5f), 0, 1);
-        vis_clock += dt * (.25f + 1.3f * vis_motion);
+        vis_clock += dt * vis_speed * (.25f + 1.3f * vis_motion);
         /* the dives' steering. Busy: the notes' rate and the music's motion, over ~1.5 s. Tense: the ensemble's voices
          * apart from their chord (its coherence low) and the recent notes' dissonance (seconds, tritones over thirds,
          * fourths, fifths); without the ensemble, the dissonance alone */
@@ -1601,7 +1607,10 @@ void morph_render(float *out, int frames)
         vis_samples += (uint32_t)frames;
         while (vis_samples >= (uint32_t)(sr / 50)) { /* 20 ms at a time: exact over any span */
             vis_samples -= (uint32_t)(sr / 50);
-            vis_ms += 20;
+            vis_msacc += 20 * vis_speed; /* (the pictures' real time, at the VISUALS page's SPEED) */
+            int n = (int)vis_msacc;
+            vis_ms += (uint32_t)n;
+            vis_msacc -= (float)n;
         }
         if (vis_clock > 7200) vis_clock -= 7200;
         vis_pal += dt * (.006f + .06f * vis_bloom + .025f * vis_hit);
