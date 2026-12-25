@@ -7,5 +7,6 @@
   "video": "https://sedoy26.github.io/morphogen/img/morphogen.mp4",
   "image": "docs/card.png",
   "color": "#F0A63C",
-  "sounds": "none"
+  "sounds": "none",
+  "verify": "hub-fe3d51ac"
 }
