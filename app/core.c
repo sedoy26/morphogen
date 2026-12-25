@@ -11,7 +11,9 @@ static inline __attribute__((always_inline)) void *ens_far(void *fn) /* (flash c
     return held;
 }
 #define ENS_FAR(fn) ((__typeof__(&(fn)))ens_far((void *)&(fn)))
+#define PIC_RAM __attribute__((section(".app_ram"), noinline)) /* (the main loop's, in RAM: ENS_FAR to call it) */
 #else
+#define PIC_RAM
 #define ENS_RAM
 #define ENS_INL
 #define ENS_DATA
@@ -103,12 +105,16 @@ enum {
 };
 /* the scene's effects: the hall (size, damping, mix, modulation) and the delay (time, feedback); morph_get/set 70.. */
 /* a scene's effect values (morph_get/set 70 + i): the hall and the delay; the ensemble's illusions (ensemble.inc);
- * three controls the newer timbres share (DENSITY, TENSION, SPREAD); two spare; then the sound fabric's (16 ..): the
+ * three controls the newer timbres share (DENSITY, TENSION, SPREAD); the ensemble's first LFO's rate and depth (its
+ * shape and target are the layer's); then the sound fabric's (16 ..): the
  * keys' envelope, the pulse, its figure, the phrases, the pulse's and the keys' sends */
 enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER,
-       FX_CONT, FX_T1, FX_T2, FX_T3, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
+       FX_CONT, FX_T1, FX_T2, FX_T3, FX_ELR, FX_ELD, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
        FX_FSHAPE, FX_FSPAN, FX_FSTRAY, FX_FACCENT, FX_HOFTEN, FX_HLEN, FX_HRANGE, FX_HANSWER, FX_SPE, FX_SPH, FX_SKE,
-       FX_SKH, FXP_N };
+       FX_SKH,
+       /* the MACROS, the director, the lines (director.inc, ensemble.inc); one spare; each layer's second LFO: its
+        * rate, depth, shape, target */
+       FX_DENS, FX_MEM, FX_TENS, FX_DIR, FX_DSTATE, FX_DPACE, FX_DDEPTH, FX_SECOND, FX_SIL, FX_LANES, FX_VARY, FX_L2 = 48, FXP_N = FX_L2 + 16 };
 static int fxp[FXP_N];
 static void layer_defaults(int *p)
 {
@@ -122,6 +128,11 @@ static void layer_defaults(int *p)
 static void fx_extras(void) /* the illusions off, the timbre controls centred: every factory scene, every old save */
 {
     for (int i = FX_HAAS; i < FX_KA; i++) fxp[i] = i >= FX_T1 && i <= FX_T3 ? 50 : 0;
+    fxp[FX_ELR] = 90;
+    for (int l = 0; l < 4; l++) { /* (the second LFOs: 0.3 Hz, DEPTH 0, a sine, on the filter) */
+        int *q = &fxp[FX_L2 + 4 * l];
+        q[0] = 90, q[1] = q[2] = 0, q[3] = 4;
+    }
 }
 static void fx_defaults(void)
 {
@@ -132,10 +143,15 @@ static void fx_defaults(void)
     fxp[DLY_FDBK] = 40;
     fxp[HALL_MOD] = 50;
     fx_extras();
+    for (int i = FX_DENS; i < FX_L2; i++) fxp[i] = i <= FX_TENS || i == FX_DPACE || i == FX_DDEPTH ? 50 : 0;
 }
+#define LFO_TARGETS 14 /* (what an LFO can move: app.c's names; a grid layer the first twelve) */
 static int fx_hi(int i)
 {
-    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i == FX_FSHAPE ? 3 : i < FXP_N && (i <= FX_T3 || i >= FX_KA) ? 100 : 0;
+    if (i >= FX_L2) return i % 4 == 0 ? 200 : i % 4 == 1 ? 100 : i % 4 == 2 ? 3 : LFO_TARGETS - 1;
+    if (i == FX_KA || i == FX_KD || i == FX_KR || i == FX_ELR) return 200;
+    if (i == FX_ELD) return 100;
+    return i == DLY_TIME ? 4 : i == DLY_FDBK ? 95 : i == FX_FSHAPE ? 3 : i == FX_DIR ? 2 : i == FX_DSTATE ? 7 : i <= FX_VARY && (i <= FX_T3 || i >= FX_KA) ? 100 : 0;
 }
 /* what the visual worlds hear: loudness, note hits, bass hits, the ensemble meeting (decaying 0..1) */
 ENS_INL static float minf(float a, float b)
@@ -148,6 +164,7 @@ ENS_INL static float maxf(float a, float b)
 }
 static float vis_level, vis_hit, vis_bass, vis_bloom, vis_prevcohere;
 static float vis_clock, vis_pal; /* the visual worlds' clock (seconds, paced by the music) and palette drift */
+static float vis_palgo; /* (how far the notes have still to turn it: it glides there, a tenth of a second or so) */
 /* how the music moves, for the visuals: the ensemble's pitch drift (semitones a second, its sounding voices'
  * mean), the note rate (a second), the voices' mean signed stray from their chord tones, and MOTION, all of them
  * (0 still .. ~1.5 busy) */
@@ -198,6 +215,7 @@ static int hallpos, hallphase, halllen[8], hallaplen[2], hallapos;
 static int dp, rp, fxphase, composition, manual_harmony, bass_before;
 /* load control (the platform's governor): voices the allocator may use, convergence voices allowed */
 static int voice_cap = 16, cv_cap = 8;
+static int cv_share; /* 1 (the FM-1): the keys' voices and the ensemble's within cv_cap together (ensemble.inc cv_make_room) */
 static int clock_span, clock_count, bpm_q4; /* the clock's tempo, measured a beat at a time */
 /* sync: 0 AUTO (an incoming Start takes over, PLAY without a clock runs on the internal one), 1 INTERNAL only */
 static int sync_internal;
@@ -243,12 +261,18 @@ typedef struct {
 static Voice v[16];
 static uint16_t row[240];
 typedef struct {
-    int global[32];
-    uint8_t layer[4][LPARAMS], pattern[4][32], fx[FXP_N];
-    int valid;
+    uint16_t global[32];
+    uint8_t layer[4][LPARAMS], pattern[4][16], fx[FXP_N]; /* (a pattern: two steps, 0 .. 6, a byte) */
+    uint8_t valid;
 } Scene;
-#define NSCENES 16 /* (a power of two: morph_preset_name) */
+#define NSCENES 24
 static Scene scenes[NSCENES] MORPH_POOL;
+static int pat_get(const Scene *p, int l, int i) { return p->pattern[l][i >> 1] >> (i & 1) * 4 & 15; }
+static void pat_put(Scene *p, int l, int i, int d)
+{
+    uint8_t *b = &p->pattern[l][i >> 1];
+    *b = (uint8_t)((*b & (i & 1 ? 0x0F : 0xF0)) | d << (i & 1) * 4);
+}
 ENS_INL static int bound(int x, int a, int b)
 {
     return x < a ? a : x > b ? b : x;
@@ -307,8 +331,11 @@ static void reseed(void)
     }
     harmony_reset();
 }
-static const int scales[6][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
-                                 {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14}};
+#define NSCALES 10 /* dorian, major, minor, phrygian, mixolydian, pentatonic; lydian, harmonic minor, phrygian
+                    * dominant, pelog (the nearest in twelve) */
+static const int scales[NSCALES][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
+                                 {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14},
+                                 {0, 2, 4, 6, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 11}, {0, 1, 4, 5, 7, 8, 10}, {0, 1, 3, 6, 7, 8, 10}};
 ENS_INL static int degree(int d)
 {
     int count = cfg[SCALE] == 5 ? 5 : 7;
@@ -319,6 +346,7 @@ ENS_INL static int degree(int d)
     }
     return scales[cfg[SCALE]][r] + 12 * q;
 }
+#include "director.inc"
 #include "harmony.inc"
 static void keys_arp(int on); /* (ensemble.inc: ARP, the held keys as the pulse's notes) */
 static int mot_degree(int i, int bar, int strong); /* (ensemble.inc: the motif's i-th note, for a grid layer) */
@@ -361,16 +389,16 @@ ENS_INL static void vis_note(int n, int l, float hv, int manual)
     if (l == 0 || n < 45) {
         if (hv * vis_react > vis_kick) vis_kick = hv * vis_react;
     } else {
-        vis_pal += .03f * hv;                                   /* the colour bands step with each note */
+        vis_palgo += .03f * hv;                                 /* the colour bands step with each note */
         vis_nudge += (((n % 12) - 5.5f) / 5.5f) * .10f * hv; /* and the view flicks a little, by the pitch */
     }
     if ((l == 0 || n < 48) && hv > vis_bass) vis_bass = hv;
 }
-/* the grid layers' ATTACK, RELEASE, LFO RATE and GATE, 0 .. 200: 0 .. 100 the curves they always had (the factory
- * scenes and saved sessions sound as they did), 100 .. 200 on to ATTACK 4 s, RELEASE 8 s, LFO 20 Hz, GATE 2 beats, each
- * step the same ratio */
+/* the grid layers' ATTACK, RELEASE, LFO RATE and GATE, 0 .. 250: 0 .. 100 the curves they always had (the factory
+ * scenes and saved sessions sound as they did), 200 ATTACK 4 s, RELEASE 8 s, LFO 20 Hz, GATE 2 beats, 250 45 s,
+ * 95 s, 56 Hz, 3.7 beats, each step from 100 the same ratio */
 static float cv_exp2(float x);
-static float further(float at100, float octaves, int x) /* at100, then up by octaves over 100 .. 200 */
+static float further(float at100, float octaves, int x) /* at100, then up by octaves a hundred */
 {
     return at100 * cv_exp2(octaves * (x - 100) * .01f);
 }
@@ -381,27 +409,52 @@ void morph_vis_tune(int speed, int react) /* the VISUALS page: SPEED 0 .. 100 (a
 }
 float morph_attack_s(int x)
 {
-    x = bound(x, 0, 200);
+    x = bound(x, 0, 250);
     return x <= 100 ? .001f + x * x * .000003f : further(.031f, 7.01159f, x);
 }
 float morph_release_s(int x)
 {
-    x = bound(x, 0, 200);
+    x = bound(x, 0, 250);
     return x <= 100 ? .006f + x * x * .000005f : further(.056f, 7.15843f, x);
 }
 float morph_lfo_hz(int x)
 {
-    x = bound(x, 0, 200);
+    x = bound(x, 0, 250);
     return x <= 100 ? .035f + x * .025f : further(2.535f, 2.97994f, x);
 }
 float morph_gate_beats(int x)
 {
-    x = bound(x, 0, 200);
+    x = bound(x, 0, 250);
     return x <= 100 ? (30 + x) / 220.f : further(130 / 220.f, 1.75899f, x);
 }
 /* the block's sequencer pass (morph_render) runs ahead of the voices: a note's voice starts, and a release lands, at
  * its own sample in the voices' pass, from this queue; the rest of a note (what it tells the harmony, the pictures)
  * at once */
+/* the KEYS page's times (ATTACK linear to full; DECAY, RELEASE to -40 dB), 0 .. 200: 0 .. 100 the curves they had, on to
+ * 33 s, 64 s, 65 s */
+float morph_key_attack_s(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .001f * cv_exp2(.13f * x) : further(8.192f, 2, x);
+}
+float morph_key_decay_s(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .01f * cv_exp2(.0964f * x) : further(7.979f, 3, x);
+}
+float morph_key_release_s(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .001f * cv_exp2(.13f * x) : further(8.192f, 3, x);
+}
+/* the ensemble's GLIDE: half a tenth to 2 s as it was, 200: 12 s */
+float morph_glide_s(int x)
+{
+    x = bound(x, 0, 200);
+    return x <= 100 ? .05f + x * .02f : further(2.05f, 2.5f, x);
+}
+/* the ensemble's LFO and every layer's second: 0 .. 200, 200 s a turn to 50 a second */
+float morph_lfo2_hz(int x) { return .005f * cv_exp2(.0664f * bound(x, 0, 200)); }
 typedef struct {
     int16_t at;
     int8_t kind, l, manual; /* kind 0 a note, 1 a release */
@@ -413,6 +466,10 @@ static int vqn, seq_defer, seq_at;
 /* the step as the ensemble hears it: the sequencer's, at its own sample (the block's step changes, queued) */
 static int ens_step, ens_step0, stqn, stq_step[8];
 static int16_t stq_at[8];
+static float lfo_now[4], lfo_b[4], lfo_bp[4], lfo_off[4]; /* the layers' LFOs: the first, the second and its phase; the turns
+                                                         * the second has moved the first's on (target LFO RATE) */
+static float lay_g[4], lay_l[4], chop = 1, lastL, lastR, offL, offR; /* (morph_render's: smoothed) */
+static int declick; /* the synth voices' sound is about to jump: the step is taken out, let go over a few ms */
 static int voice_start(int n, int l, int vel, int dur, int manual);
 static void note(int n, int l, int vel, int dur, int manual)
 {
@@ -440,6 +497,7 @@ static int voice_start(int n, int l, int vel, int dur, int manual) /* the voice 
             k = i;
         }
     }
+    if (v[k].env > .002f) declick = 1; /* (a voice still sounding, taken) */
     v[k] = (Voice){
         .inc = hz[n] / sr,
         .vel = (vel / 127.f) * (.55f + .45f * vel / 127.f),
@@ -463,10 +521,10 @@ static void release(void)
 static void scene_store(int s)
 {
     Scene *p = &scenes[s];
-    for (int i = 0; i < 32; i++) p->global[i] = cfg[i];
+    for (int i = 0; i < 32; i++) p->global[i] = (uint16_t)cfg[i];
     for (int l = 0; l < 4; l++) {
         for (int j = 0; j < LPARAMS; j++) p->layer[l][j] = lp[l][j];
-        for (int j = 0; j < 32; j++) p->pattern[l][j] = seq[l][j];
+        for (int j = 0; j < 32; j++) pat_put(p, l, j, bound(seq[l][j], 0, 6));
     }
     for (int i = 0; i < FXP_N; i++) p->fx[i] = (uint8_t)fxp[i];
     p->global[STEP] = composition;
@@ -481,7 +539,7 @@ static void scene_load(int s)
     for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++) cfg[ids[i]] = p->global[ids[i]];
     for (int l = 0; l < 4; l++) {
         for (int j = 0; j < LPARAMS; j++) lp[l][j] = p->layer[l][j];
-        for (int j = 0; j < 32; j++) seq[l][j] = p->pattern[l][j];
+        for (int j = 0; j < 32; j++) seq[l][j] = pat_get(p, l, j);
         rng[l] = (uint32_t)(cfg[SEED] + 1) * (l + 12345u);
         cursor[l] = 0;
     }
@@ -490,7 +548,9 @@ static void scene_load(int s)
     composition = bound(p->global[STEP], 0, COMP_N - 1);
     manual_harmony = !!p->global[FX];
     harmony_reset();
+    director_reset();
     release();
+    declick = 1; /* (the voices still sounding take the new scene's settings: no step) */
 }
 void morph_scene(int s, int save)
 {
@@ -530,7 +590,7 @@ void morph_init(int rate)
     bass_before = 0;
     fxclear();
     fx_defaults();
-    vis_level = vis_hit = vis_bass = vis_bloom = vis_prevcohere = vis_clock = vis_pal = 0;
+    vis_level = vis_hit = vis_bass = vis_bloom = vis_prevcohere = vis_clock = vis_pal = vis_palgo = 0;
     vis_drift = vis_rate = vis_stray = vis_motion = 0;
     vis_kick = vis_nudge = vis_chordkick = 0;
     vis_lastchord = -1;
@@ -552,6 +612,12 @@ void morph_init(int rate)
     }
     vis_notes = 0;
     for (int j = 0; j < 8; j++) vis_prevpitch[j] = 0;
+    for (int l = 0; l < 4; l++) lfo_now[l] = lfo_b[l] = lfo_bp[l] = lfo_off[l] = lay_g[l] = lay_l[l] = 0;
+    chop = 1;
+    lastL = lastR = offL = offR = 0;
+    declick = 0;
+    for (int i = 0; i < MD_N; i++) dir_v[i] = md_v[i] = 0;
+    director_reset();
     convergence_reset();
     for (int l = 0; l < 4; l++) motif_hit[l] = 0;
     for (int i = 0; i < 16; i++) v[i] = (Voice){0};
@@ -641,13 +707,14 @@ void morph_layer_set(int l, int p, int val)
         hi = 8;
         break;
     case LFO_SHAPE: hi = 3; break;
-    case LFO_TARGET: hi = 3; break;
+    case LFO_TARGET: hi = LFO_TARGETS - 1; break;
     case LOCK: hi = 1; break;
     case OCTAVE: hi = 4; break;
+    case DETUNE: hi = 200; break; /* (the ensemble's GLIDE; a grid layer's stays 0 .. 100) */
     case ATTACK:
     case RELEASE:
     case LFO_RATE:
-    case GATE: hi = 200; break; /* (the ensemble reads them as 0 .. 100: ens_p) */
+    case GATE: hi = 250; break; /* (the ensemble reads them as 0 .. 100: ens_p) */
     }
     lp[l][p] = bound(val, lo, hi);
     if (p == MODE || p == MACHINE)
@@ -709,6 +776,7 @@ void morph_set(int id, int val)
     case 61: cv_cap = bound(val, 2, 8); return;
     case 62: transport_toggle(); return;
     case 63: sync_internal = !!val; return;
+    case 66: cv_share = !!val; return; /* the keys' voices within the ensemble's cap (ensemble.inc cv_make_room) */
     case 65: keys_arp(val); return; /* ARP: held keys become the pulse's notes */
     }
     if (id >= 70 && id < 70 + FXP_N) {
@@ -733,7 +801,7 @@ void morph_set(int id, int val)
     case FREEZE:
     case CMD:
     case ARM: hi = 1; break;
-    case SCALE: hi = 5; break;
+    case SCALE: hi = NSCALES - 1; break;
     case CHORD: hi = 6; break;
     case ACT:
     case EVO:
@@ -817,7 +885,7 @@ int morph_get(int id)
     case 60: return voice_cap;
     case 61: {
         int n = 0;
-        for (int i = 0; i < 16; i++) n += v[i].gate != 0 || v[i].env >= .00005f;
+        for (int i = 0; i < 16; i++) n += v[i].gate != 0 || v[i].env >= .0002f;
         return n;
     }
     case 62: return clock_live();
@@ -905,7 +973,7 @@ static int markov_degree(int l, int motif, int k, uint32_t rv)
         int dist = ab(d - prev);
         if (dist > 3) dist = 7 - dist;
         int w = dist == 0 ? 4 : dist == 1 ? 10 : dist == 2 ? 5 : 1;
-        if (d == motif) w += 30 + (100 - cfg[EVO]) / 4;
+        if (d == motif) w += 30 + (100 - md_evo) / 4;
         if (k % 4 == 0 && d % 2 == 0) w += 12;
         weights[d] = w;
         sum += w;
@@ -945,6 +1013,7 @@ static void advance(void)
 {
     step = (step + 1) & 0xfffff;
     int s = step;
+    director_step(s);
     if (s % 16 == 0) {
         if (cap_end && s >= cap_end) {
             cfg[MASK] = cap_mask;
@@ -990,14 +1059,22 @@ static void advance(void)
         int k = (pos + p[ROTATE]) % len;
         if (fxmask & (1 << 3)) k = len - 1 - k;
         int hits = bound(p[HITS] + (cfg[ACT] - 50) / 14, 0, len);
+        if (hits && md_v[MD_DENS] != 0) /* (DENSITY: toward every step, or toward one) */
+            hits = md_v[MD_DENS] > 0 ? hits + (int)((len - hits) * .7f * md_v[MD_DENS] + .5f)
+                                     : bound((int)(hits * (1 + .75f * md_v[MD_DENS]) + .5f), 1, len);
         int gate = arranged_gate(l, k, hits, len, pos);
+        if (p[GEN] == 6 && md_v[MD_DENS] != 0) { /* (cells take no HITS: some more of them, or fewer) */
+            const float more = (float)(dir_hash((uint32_t)(k * 8 + l) + 501u) & 1023) * (1 / 1024.f);
+            gate = md_v[MD_DENS] > 0 ? gate || more < .6f * md_v[MD_DENS] : gate && more >= -.7f * md_v[MD_DENS];
+        }
+        if (tacet >> l & 1) gate = 0;
         if (p[MODE] == 2) continue; /* frozen/capture patterns use index-derived probability, not evolving RNG */
         uint32_t rv = (cfg[FREEZE] || p[LOCK] || (fxmask & (1 << 4)))
                           ? (uint32_t)(k * 7919 + l * 131 + cfg[SEED] * 17)
                           : random_l(l);
         if (k == 0) motif_hit[l] = 0; /* (MOTIF: the motif from its start each time round the pattern) */
         if (!cfg[FREEZE] && !p[LOCK] && !(fxmask & (1 << 4)) && s % 32 == 0 && p[GEN] != 10 &&
-            rv % 100 < (uint32_t)((cfg[EVO] + p[MUTATION]) / 2)) {
+            rv % 100 < (uint32_t)((md_evo + p[MUTATION] * (100 - bound(fxp[FX_MEM], 50, 100)) / 50) / 2)) {
             if (p[GEN] == 1) {
                 save_undo();
                 int j = bound(len - 1 - (int)(random_l(l) % ((len + 3) / 4)), 0, len - 1);
@@ -1013,7 +1090,7 @@ static void advance(void)
             } else
                 mutate(l);
         }
-        if (!gate || rv % 100 >= (uint32_t)p[PROB]) continue;
+        if (!gate || rv % 100 >= (uint32_t)toward(p[PROB], maxf(md_v[MD_DENS], 0))) continue;
         int d = seq[l][k], g = p[GEN];
         if (g == 2)
             d = (cfg[FREEZE] || p[LOCK] || (fxmask & (1 << 4))) ? seq[l][k] : (cursor[l] + (int)(rv % 3) - 1 + 7) % 7;
@@ -1026,15 +1103,28 @@ static void advance(void)
         else if (g == 6)
             d = (seq[l][k] + seq[l][(k + 1) % len]) % 7;
         else if (g == 7 && !cfg[FREEZE] && !p[LOCK] && !(fxmask & (1 << 4))) {
-            if (rv % 100 < (uint32_t)(25 + cfg[EVO] / 2)) d = markov_degree(l, d, k, rv >> 8);
+            if (rv % 100 < (uint32_t)(25 + md_evo / 2)) d = markov_degree(l, d, k, rv >> 8);
         } else if (g == 8 && !cfg[FREEZE] && !p[LOCK] && !(fxmask & (1 << 4)))
             d = counter_degree(l, d, k);
         else if (g == 10) /* MOTIF: the ensemble's own motif, a note a hit, developed through the form */
             d = mot_degree(motif_hit[l]++, pos / 16, k % 4 == 0);
+        /* LANES: the pitches, the accents and the lengths each go round in a time of their own (7 to 13 steps, prime
+         * to each other and to the bar): the same few notes, minutes before they fall together the same way again */
+        static const uint8_t lane_p[4] = {11, 7, 13, 9}, lane_v[4] = {5, 9, 7, 11}, lane_g[4] = {7, 5, 9, 13};
+        const int lanes = fxp[FX_LANES];
+        if (lanes && g != 4 && g != 5) {
+            int at = pos % lane_p[l];
+            if (at * 37 % 100 < lanes) d = seq[l][at];
+        }
         cursor[l] = d;
         if (fxmask & (1 << 6)) d = 6 - d;
         int machine = p[MACHINE] > 7 ? 7 : p[MACHINE], dur = (int)(beat * morph_gate_beats(p[GATE])), bar = (pos / 16) % 8;
         int vel = 68 + (int)(rv % 17) + (k % 4 == 0 ? 11 : 0);
+        if (lanes) {
+            int a = pos % lane_v[l] * 3 % lane_v[l], b = pos % lane_g[l] * 2 % lane_g[l];
+            vel = bound(vel + (a * 40 / lane_v[l] - 18) * lanes / 100, 30, 115);
+            dur = dur * (100 + (b * 160 / lane_g[l] - 60) * lanes / 100) / 100;
+        }
         if (composition) { /* phrase arc: statement, answer, extension, return. */
             if (l == 2) {
                 if (bar == 0 && k % 3 == 0) continue;
@@ -1236,6 +1326,10 @@ void morph_midi(int st, int a, int b)
                 morph_set(34, a - 83);
             else if (a >= 86 && a <= 93) /* (scenes 9 .. 16) */
                 morph_scene(a - 78, 0);
+            else if (a >= 94 && a <= 101) /* (17 .. 24) */
+                morph_scene(a - 78, 0);
+            else if (a >= 102 && a <= 109) /* (the director's states) */
+                morph_set(70 + FX_DSTATE, a - 102);
         } else {
             for (int l = 0; l < 4; l++)
                 if ((cfg[MASK] & (1 << l)) && lp[l][MODE] == 0) note(a, l, b, -1, 1);
@@ -1261,6 +1355,7 @@ void morph_midi(int st, int a, int b)
         if (a == 27) morph_layer_set(3, DETUNE, b * 100 / 127);
         if (a >= 28 && a <= 31) morph_layer_set(cv_layer >= 0 ? cv_layer : 3, CUTOFF + a - 28, b * 100 / 127);
         if (a >= 85 && a <= 90) morph_set(70 + a - 85, b * fx_hi(a - 85) / 127);
+        if (a >= 102 && a <= 112) morph_set(70 + FX_DENS + a - 102, b * fx_hi(FX_DENS + a - 102) / 127);
         if (a == 123) {
             for (int i = 0; i < 16; i++) v[i].gate = 0;
             keys_all_off();
@@ -1472,24 +1567,219 @@ void morph_sync(void)
     if (morph_par_wait() != 0) ENS_FAR(ens_block)((uint32_t)ens_pframes);
     ens_pending = 0;
 }
+/* ------------------------------------------------------------------------------------------ a layer's voice ---
+ * A run of up to 16 samples of one voice (morph_render splits the block at the notes, so nothing starts inside one):
+ * what moves slowly (the strike's decay, the filter, the level, the pan) is worked out at the run's two ends, a line
+ * between; only the envelope, the phases and the oscillators run a sample at a time. */
+#define VRUN 16
+#define V_END .0002f /* a released voice ends here (-74 dB under its note, before its layer's level) */
+typedef struct {
+    float lfo0, lfo1, g0, g1, slow, attack, release; /* the layer over the run: its LFO, its level (mute, chop) */
+    float m0, m1;                                    /* ... the level for the keys' voices (never muted) */
+    float b0, b1;                                    /* ... its second LFO */
+    int off;                                         /* ... muted: its envelopes run on, nothing is synthesised */
+} LRun;
+ENS_INL static float sn1(float p) /* sn for a phase already in 0 .. 1 */
+{
+    float x = p * 256;
+    int i = (int)x;
+    return msin[i & 255] + (msin[(i + 1) & 255] - msin[i & 255]) * (x - i);
+}
+ENS_INL static float step1(float p) { return p >= 1 ? p - 1 : p; }
+ENS_INL static float saw1(float p, float dt, float idt) /* saw, its division done once a run */
+{
+    float s = 2 * p - 1;
+    if (p < dt) {
+        float t = p * idt;
+        s -= t + t - t * t - 1;
+    } else if (p > 1 - dt) {
+        float t = (p - 1) * idt;
+        s -= t * t + t + t + 1;
+    }
+    return s;
+}
+static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)[256], int at)
+{
+    Voice *const w = &v[k];
+    const int *const p = lp[w->layer];
+    const int m = p[MACHINE] > 7 ? 7 : p[MACHINE], age0 = w->age + 1;
+    const float inv_sr = 1.f / sr;
+    float e[VRUN], z[VRUN];
+    {   /* the envelope: held for the gate's samples, then let go (shed by the load governor: a 3 ms fade) */
+        if (shed) w->gate = 0;
+        const int on = w->gate < 0 ? n : w->gate > n ? n : w->gate > 0 ? w->gate - 1 : 0;
+        const float down = (1 - c->release) * (shed ? .992f : 1);
+        float env = w->env;
+        int s = 0;
+        for (; s < on; s++) e[s] = env += (w->vel - env) * c->attack;
+        for (; s < n; s++) e[s] = env *= down;
+        w->env = env;
+        if (w->gate > 0) w->gate = w->gate > n ? w->gate - n : 0;
+        w->age += n;
+    }
+    if (c->off && !w->manual) return;
+    const int *const l2 = &fxp[FX_L2 + 4 * w->layer], ta = p[LFO_TARGET], tb = l2[3];
+#define LFO_ON(t) ((ta == (t) ? lfo : 0) + (tb == (t) ? lfo2 : 0)) /* what the two LFOs move target t by, -1 .. 1 (each) */
+    const float lfo2 = .5f * (c->b0 + c->b1), slow = c->slow, lfo = .5f * (c->lfo0 + c->lfo1), fall = (m == 5 ? 5.f : m == 1 ? 7.f : 12.f) * inv_sr;
+    const float tr0 = 1 / (1 + age0 * fall), tr1 = 1 / (1 + (age0 + n) * fall), in = n == VRUN ? 1.f / VRUN : 1.f / n;
+    const float dtr = (tr1 - tr0) * in;
+    float idx = .12f + (cfg[COLOR] + p[INDEX]) * .006f + .2f * md_v[MD_BRI];
+    idx += LFO_ON(0) * .3f;
+    float inc = w->inc * (1 + slow * .0009f);
+    if (fxmask & (1 << 8)) inc *= 1 + .012f * lfo;
+    if (ta == 1 || tb == 1) inc *= cv_exp2(minf(lfo_semis(ta == 1 ? lfo : 0, p[LFO_DEPTH]) + lfo_semis(tb == 1 ? lfo2 : 0, l2[1]), 24) / 12);
+    float ratio = p[RATIO] * (m == 4 ? 1.414f : 1.f);
+    if (ta == 10 || tb == 10) ratio *= cv_exp2(LFO_ON(10));
+    const float back_p = clampf(p[FEEDBACK] + 80 * LFO_ON(11), 0, 100), det = clampf(p[DETUNE] + 100 * LFO_ON(5), 0, 200);
+    const float most = m == 4 ? .09f : .18f; /* (GLITCH plays it doubled: under 8 kHz, bright, not a spit) */
+    if (inc * ratio > most) ratio = most / inc;
+    idx = clampf(idx, .04f, 1.3f);
+    const float iq = inc * ratio, ir = inc * (1 + det * .00033f), iu = inc * .5f * (1 - det * .00013f);
+    const float dt = clampf(inc, .000001f, .48f), idt = m == 0 || m == 3 || m == 6 ? 1 / dt : 0;
+    float P = w->p, Q = w->q, R = w->r, U = w->u, F = w->filter, tr = tr0;
+    switch (m) {
+    case 0: { /* warm bass: alias-reduced saw, sub, envelope-driven resonant two-pole filter. */
+        const float base = .018f + cfg[COLOR] * .0017f + p[INDEX] * .00065f, open = .10f * w->accent;
+        const float rate_k = 44100.f * inv_sr, res = back_p * .013f;
+        float cut = clampf((base + tr0 * open + c->lfo0 * .025f) * rate_k, .012f, .40f);
+        const float dcut = (clampf((base + tr1 * open + c->lfo1 * .025f) * rate_k, .012f, .40f) - cut) * in;
+        float F2 = w->filter2;
+        for (int s = 0; s < n; s++) {
+            P = step1(P + inc), U = step1(U + iu);
+            float osc = .65f * saw1(P, dt, idt) + .35f * sn1(U);
+            F += cut * (osc - F - res * (F - F2));
+            F2 += cut * (F - F2);
+            cut += dcut;
+            z[s] = soft(F2 * 2.7f) + .17f * sn1(P);
+        }
+        w->filter2 = F2;
+        break;
+    }
+    case 1: { /* two parallel FM stacks: soft chord body and transient bell. */
+        for (int s = 0; s < n; s++, tr += dtr) {
+            P = step1(P + inc), Q = step1(Q + iq), R = step1(R + ir);
+            float mod = idx * (.11f + .27f * tr);
+            float x = .62f * sn(P + mod * sn1(Q)) + .28f * sn(R + mod * .45f * sn(Q * 2 + .02f * slow)) + .10f * sn1(P);
+            F += clampf(.065f + idx * .11f + tr * .17f, .03f, .42f) * (x - F);
+            z[s] = F * 1.25f;
+        }
+        break;
+    }
+    case 2: { /* evolving three-operator FM pluck, dynamic index & controllable feedback. */
+        const float back = back_p * .0009f, i8 = idx * .08f;
+        float fb = w->fb;
+        for (int s = 0; s < n; s++, tr += dtr) {
+            P = step1(P + inc), Q = step1(Q + iq), R = step1(R + ir);
+            float mod = sn(Q + sn(R * 2) * i8 + fb * back);
+            fb = sn(P + mod * idx * (.11f + .32f * tr)) + .19f * sn1(R);
+            F += .22f * (fb - F);
+            z[s] = .7f * F + .3f * fb;
+        }
+        w->fb = fb;
+        break;
+    }
+    case 3: { /* detuned ensemble + sub and slow spectral movement. */
+        const float mod = idx * (.12f + .09f * slow), cut = clampf(.035f + idx * .085f + slow * .017f, .015f, .22f);
+        for (int s = 0; s < n; s++) {
+            P = step1(P + inc), Q = step1(Q + iq), R = step1(R + ir), U = step1(U + iu);
+            float x = .35f * sn1(P) + .27f * sn(R + slow * .035f) + .18f * sn1(U) + .20f * sn(P + sn1(Q) * mod) +
+                      .16f * saw1(R, dt, idt);
+            F += cut * (x - F);
+            z[s] = F * 1.2f;
+        }
+        break;
+    }
+    case 4: {
+        float up = age0 * inv_sr * 400; /* (its first 2.5 ms rising: a tick, not a click) */
+        for (int s = 0; s < n; s++, tr += dtr, up += 400 * inv_sr) {
+            P = step1(P + inc), Q = step1(Q + iq), R = step1(R + ir);
+            z[s] = (.64f * sn(P + sn1(Q) * idx * .48f) * sn(Q * 2) + .36f * sn(P + sn(R * 3) * tr * .25f)) * minf(1, up);
+        }
+        break;
+    }
+    case 5:
+        for (int s = 0; s < n; s++, tr += dtr) {
+            P = step1(P + inc), Q = step1(Q + iq), R = step1(R + ir);
+            z[s] = .66f * sn1(P) + .23f * sn1(Q) * tr + .11f * sn(R * 3) * tr * tr;
+        }
+        break;
+    case 6:
+        for (int s = 0; s < n; s++) {
+            P = step1(P + inc), Q = step1(Q + iq), R = step1(R + ir);
+            F += .09f * (.48f * sn1(P) + .28f * sn(R + sn1(Q) * .12f) + .24f * saw1(P, dt, idt) - F);
+            z[s] = F * 1.3f;
+        }
+        break;
+    default: {
+        const float soften = .015f + idx * .065f;
+        float N = w->noise;
+        for (int s = 0; s < n; s++) {
+            P = step1(P + inc);
+            uint32_t h = (uint32_t)(ph + s) * 1664525u + (uint32_t)k * 1013904223u;
+            h ^= h >> 13;
+            N += ((float)(h & 65535) / 32768.f - 1 - N) * soften;
+            F += .006f * (N - F);
+            z[s] = (N - F) * 1.8f + sn1(P) * .12f;
+        }
+        w->noise = N;
+        break;
+    }
+    }
+    w->p = P, w->q = Q, w->r = R, w->u = U, w->filter = F;
+    if (ta == 4 || tb == 4) { /* the LFOs' filter: open at the top of their swing, down by six octaves at the bottom */
+        const float down = (ta == 4 ? p[LFO_DEPTH] * .01f - lfo : 0) + (tb == 4 ? l2[1] * .01f - lfo2 : 0);
+        const float a = clampf(6.2831853f * 14000 * inv_sr * cv_exp2(-3 * down), .004f, 1);
+        float x = w->filter3;
+        for (int s = 0; s < n; s++) z[s] = x += a * (z[s] - x);
+        w->filter3 = x;
+    }
+    if (ta == 8 || tb == 8) {
+        const float d = .5f * ((ta == 8 ? p[LFO_DEPTH] * .01f + lfo : 0) + (tb == 8 ? l2[1] * .01f + lfo2 : 0));
+        const float in_g = 1 + 6 * d, out_g = 1 / (1 + 1.6f * d);
+        for (int s = 0; s < n; s++) z[s] = soft(z[s] * in_g) * out_g;
+    }
+    /* the level and the sides at the run's ends */
+    float g0 = w->manual ? c->m0 : c->g0, g1 = w->manual ? c->m1 : c->g1;
+    const float own = m == 0 ? .33f : m == 1 || m == 6 ? .13f : m == 3 ? .115f : .20f;
+    g0 *= own, g1 *= own;
+    if (!w->manual && (m == 1 || m == 2 || m == 4 || m == 5)) g0 *= .38f + .62f * tr0, g1 *= .38f + .62f * tr1;
+    if (ta == 2) g0 *= 1 - .4f * c->lfo0, g1 *= 1 - .4f * c->lfo1;
+    if (tb == 2) g0 *= 1 - .4f * c->b0, g1 *= 1 - .4f * c->b1;
+    const float side = w->pan + (m == 3 ? slow * .13f : 0), sway = ta == 3 ? .3f : 0, sway2 = tb == 3 ? .6f : 0;
+    const float pan0 = clampf(side + sway * c->lfo0 + sway2 * c->b0, -.9f, .9f), pan1 = clampf(side + sway * c->lfo1 + sway2 * c->b1, -.9f, .9f);
+    float l = g0 * (1 - pan0), r = g0 * (1 + pan0);
+    const float dl = (g1 * (1 - pan1) - l) * in, dr = (g1 * (1 + pan1) - r) * in;
+    const float dly = clampf(p[DELAY] * .01f + LFO_ON(6), 0, 1), hall = clampf(p[REVERB] * .005f + .5f * LFO_ON(7), 0, .5f); /* (the hall: both sides' half) */
+    float *const vL = vb[0] + at, *const vR = vb[1] + at, *const sL = vb[2] + at, *const sR = vb[3] + at, *const rv = vb[4] + at;
+    for (int s = 0; s < n; s++) {
+        l += dl, r += dr;
+        float x = z[s] * e[s], xl = x * l, xr = x * r;
+        vL[s] += xl;
+        vR[s] += xr;
+        sL[s] += xl * dly;
+        sR[s] += xr * dly;
+        rv[s] += (xl + xr) * hall;
+    }
+}
 void morph_render(float *out, int frames)
 {
     uint32_t (*const clk)(void) = morph_clock;
     uint32_t t0 = clk ? clk() : 0, tb = t0, pv = 0, pf = 0;
     if (frames > 256) frames = 256;
     morph_sync();
+    macro_now();
     const int pipe = morph_pipe && morph_par_run && frames == 256;
     int esick = 0;
     if (pipe) esick = ens_sick, ens_sick = 0;
     if (!pipe) pipe_prev = 0;
     float (*const vb)[256] = vbuf[vcur];
-    float attack[4], rel[4], lfos[4] = {0}, slows[4] = {0};
-    const float inv_sr = 1.f / sr, rate_k = 44100.f / sr;
+    LRun lr[4] = {0};
+    const float inv_sr = 1.f / sr;
     const int rat_period = sr * 15 / cfg[BPM] / ((fxmask & 1) ? 4 : 2);
     for (int l = 0; l < 4; l++) {
         int *p = lp[l];
-        attack[l] = 1.f / (1 + sr * morph_attack_s(p[ATTACK]));
-        rel[l] = 1.f / (1 + sr * morph_release_s(p[RELEASE]));
+        lr[l].attack = 1.f / (1 + sr * morph_attack_s(p[ATTACK]));
+        lr[l].release = 1.f / (1 + sr * morph_release_s(p[RELEASE]));
     }
     /* 1. the sequencer, sample by sample: its voices' starts and releases queued */
     const int ph0 = phase;
@@ -1532,7 +1822,7 @@ void morph_render(float *out, int frames)
         for (int k = 0; k < vqn; k++) held |= vq[k].kind == 0 && vq[k].manual;
         ens_held = held;
     }
-    ens_tension = vis_tension, ens_activity = vis_activity;
+    ens_tension = clampf(vis_tension + .8f * md_v[MD_TENS], -1, 1), ens_activity = vis_activity;
     eb = ebuf[pipe ? ecur : 0];
     int par = morph_par_run && morph_par_run(ens_block, (uint32_t)frames);
     if (pipe) {
@@ -1541,13 +1831,15 @@ void morph_render(float *out, int frames)
         ens_pframes = frames;
     }
     /* 3. the synth voices: only those sounding, and those the queue starts */
+    float lfo_d[4] = {0}, lfo_bd[4] = {0};
+    const float lay_k = 1.f / (1 + sr * .004f), lfo_k = clampf(16.f / (sr * .0025f), 0, 1), off_k = 1 - 1.f / (sr * .003f);
     if (clk) t0 = clk();
     int act[16], na = 0, q = 0;
     for (int k = 0; k < 16; k++) {
-        if (v[k].gate == 0 && v[k].env < .00005f) v[k].env = 0; /* (no denormal tail) */
+        if (v[k].gate == 0 && v[k].env < V_END) v[k].env = 0; /* (no denormal tail) */
         else act[na++] = k;
     }
-    for (int i = 0; i < frames; i++) {
+    for (int i = 0, n; i < frames; i += n) { /* (a run: to the next 16 samples, or the next note) */
         const int ph = (ph0 + i + 1) & 0x3fffffff;
         for (; q < vqn && vq[q].at <= i; q++) {
             if (vq[q].kind == 1) {
@@ -1559,127 +1851,57 @@ void morph_render(float *out, int frames)
             for (int a = 0; a < na; a++) in |= act[a] == k;
             if (!in) act[na++] = k;
         }
-        float L = 0, R = 0, sendL = 0, sendR = 0, rev = 0;
+        n = VRUN - i % VRUN;
+        if (n > frames - i) n = frames - i;
+        if (q < vqn && vq[q].at - i < n) n = vq[q].at - i;
         if (i % 16 == 0)
             for (int l = 0; l < 4; l++) {
                 int *p = lp[l];
-                slows[l] = sn((float)(ph % (sr * 64)) * inv_sr * .078125f + l * .217f);
-                float x = sn((float)(ph % (sr * 64)) / sr * morph_lfo_hz(p[LFO_RATE]));
-                if (p[LFO_SHAPE] == 1)
-                    x = x > 0 ? 1 : -1;
-                else if (p[LFO_SHAPE] == 2)
-                    x = x < 0 ? -1 - 2 * x : 1 - 2 * x;
-                else if (p[LFO_SHAPE] == 3)
-                    x = sn((float)((ph / (sr / 8)) % 37) * .618f);
-                lfos[l] = x * p[LFO_DEPTH] * .01f;
+                lr[l].slow = sn((float)(ph % (sr * 64)) * inv_sr * .078125f + l * .217f);
+                const int *const l2 = &fxp[FX_L2 + 4 * l];
+                const float hz = morph_lfo_hz(p[LFO_RATE]);
+                if (l2[1] && l2[3] == 9) /* (the second on the first's rate: up to three octaves either way) */
+                    lfo_off[l] = lfo_turn(lfo_off[l] + hz * (cv_exp2(3 * lfo_b[l]) - 1) * 16 * inv_sr);
+                float x = lfo_wave(p[LFO_SHAPE], (float)(ph % (sr * 64)) / sr * hz + lfo_off[l]);
+                float hz2 = morph_lfo2_hz(l2[0]);
+                if (p[LFO_TARGET] == 9) hz2 *= cv_exp2(3 * lfo_now[l]);
+                lfo_bp[l] = lfo_turn(lfo_bp[l] + hz2 * 16 * inv_sr);
+                lfo_bd[l] = (l2[1] || lfo_b[l] != 0) ? (lfo_wave(l2[2], lfo_bp[l]) * l2[1] * .01f - lfo_b[l]) * lfo_k * .0625f : 0;
+                if (!l2[1] && absf(lfo_b[l]) < 1e-5f) lfo_b[l] = lfo_bd[l] = 0;
+                /* (square and random step: over about 3 ms, a line between: no click) */
+                lfo_d[l] = (x * p[LFO_DEPTH] * .01f - lfo_now[l]) * lfo_k * .0625f;
             }
+        /* a layer on or off, its LEVEL: over 4 ms; the chop twice as fast */
+        const float ease = n * lay_k * (1 - .5f * (n - 1) * lay_k), ch0 = chop;
+        if (fxmask & (1 << 7) || chop < .999f)
+            chop += (((fxmask & (1 << 7)) && (ph / (sr / 16)) % 2 ? .18f : 1.f) - chop) * minf(1, 2 * ease);
+        for (int l = 0; l < 4; l++) {
+            const int open = (cfg[MASK] >> l & 1) && !(fxmask & (1 << 10));
+            lr[l].lfo0 = lfo_now[l], lr[l].lfo1 = lfo_now[l] += lfo_d[l] * n;
+            lr[l].b0 = lfo_b[l], lr[l].b1 = lfo_b[l] += lfo_bd[l] * n;
+            lr[l].m0 = lay_l[l] * ch0, lr[l].g0 = lr[l].m0 * lay_g[l];
+            lay_g[l] += (open - lay_g[l]) * ease;
+            lay_l[l] += (lp[l][LEVEL] * .01f - lay_l[l]) * ease;
+            lr[l].m1 = lay_l[l] * chop, lr[l].g1 = lr[l].m1 * lay_g[l];
+            lr[l].off = !open && lay_g[l] < .001f;
+        }
+        for (int c = 0; c < 5; c++)
+            for (int s = i; s < i + n; s++) vb[c][s] = 0;
         for (int a = 0; a < na; a++) {
             int k = act[a];
-            Voice *w = &v[k];
-            if (w->gate > 0) w->gate--;
-            if (w->gate == 0 && w->env < .00005f) {
-                w->env = 0; /* (no denormal tail) */
-                continue;
-            }
-            if (k >= voice_cap) { /* shed by the load governor: a 3 ms fade */
-                w->gate = 0;
-                w->env *= .992f;
-            }
-            int *p = lp[w->layer];
-            int m = p[MACHINE] > 7 ? 7 : p[MACHINE];
-            float target = w->gate != 0 ? w->vel : 0;
-            w->env += (target - w->env) * (w->gate ? attack[w->layer] : rel[w->layer]);
-            w->age++;
-            if (!w->manual && (!(cfg[MASK] & (1 << w->layer)) || (fxmask & (1 << 10))))
-                continue; /* a muted layer: its envelope runs on, nothing is synthesised */
-            float age = w->age * inv_sr;
-            float tr = 1 / (1 + age * (m == 5 ? 5.f : m == 1 ? 7.f : 12.f));
-            float lfo = lfos[w->layer];
-            float slow = slows[w->layer];
-            float idx = .12f + (cfg[COLOR] + p[INDEX]) * .006f;
-            if (p[LFO_TARGET] == 0) idx += lfo * .3f;
-            float inc = w->inc * (1 + slow * .0009f);
-            if (fxmask & (1 << 8)) inc *= 1 + .012f * lfo;
-            if (p[LFO_TARGET] == 1) inc *= 1 + .012f * lfo;
-            float ratio = p[RATIO] * (m == 4 ? 1.414f : 1.f);
-            if (inc * ratio > .18f) ratio = .18f / inc;
-            idx = clampf(idx, .04f, 1.3f);
-            w->p = wrap(w->p + inc);
-            w->q = wrap(w->q + inc * ratio);
-            w->r = wrap(w->r + inc * (1 + p[DETUNE] * .00033f));
-            w->u = wrap(w->u + inc * .5f * (1 - p[DETUNE] * .00013f));
-            float a = sn(w->p), b = sn(w->q), z = 0;
-            switch (m) {
-            case 0: { /* warm bass: alias-reduced saw, sub, envelope-driven resonant two-pole filter. */
-                float osc = .65f * saw(w->p, inc) + .35f * sn(w->u);
-                float cut =
-                    clampf((.018f + cfg[COLOR] * .0017f + p[INDEX] * .00065f + tr * .10f * w->accent + lfo * .025f) *
-                               rate_k,
-                           .012f, .40f);
-                float resonance = p[FEEDBACK] * .013f;
-                w->filter += cut * (osc - w->filter - resonance * (w->filter - w->filter2));
-                w->filter2 += cut * (w->filter - w->filter2);
-                z = soft(w->filter2 * 2.7f) + .17f * a;
-                break;
-            }
-            case 1: { /* two parallel FM stacks: soft chord body and transient bell. */
-                float mod = idx * (.11f + .27f * tr);
-                float body = sn(w->p + mod * b);
-                float glass = sn(w->r + mod * .45f * sn(w->q * 2 + .02f * slow));
-                float x = .62f * body + .28f * glass + .10f * a;
-                w->filter += clampf(.065f + idx * .11f + tr * .17f, .03f, .42f) * (x - w->filter);
-                z = w->filter * 1.25f;
-                break;
-            }
-            case 2: { /* evolving three-operator FM pluck, dynamic index & controllable feedback. */
-                float mod = sn(w->q + sn(w->r * 2) * idx * .08f + w->fb * p[FEEDBACK] * .0009f);
-                z = sn(w->p + mod * idx * (.11f + .32f * tr)) + .19f * sn(w->r);
-                w->fb = z;
-                w->filter += .22f * (z - w->filter);
-                z = .7f * w->filter + .3f * z;
-                break;
-            }
-            case 3: { /* detuned ensemble + sub and slow spectral movement. */
-                float body = .35f * a + .27f * sn(w->r + slow * .035f) + .18f * sn(w->u) +
-                             .20f * sn(w->p + sn(w->q) * idx * (.12f + .09f * slow));
-                float x = body + .16f * saw(w->r, inc);
-                w->filter += clampf(.035f + idx * .085f + slow * .017f, .015f, .22f) * (x - w->filter);
-                z = w->filter * 1.2f;
-                break;
-            }
-            case 4:
-                z = .64f * sn(w->p + b * idx * .48f) * sn(w->q * 2) + .36f * sn(w->p + sn(w->r * 3) * tr * .25f);
-                break;
-            case 5: z = .66f * a + .23f * b * tr + .11f * sn(w->r * 3) * tr * tr; break;
-            case 6: {
-                float x = .48f * a + .28f * sn(w->r + b * .12f) + .24f * saw(w->p, inc);
-                w->filter += .09f * (x - w->filter);
-                z = w->filter * 1.3f;
-                break;
-            }
-            default: {
-                uint32_t h = (uint32_t)ph * 1664525u + (uint32_t)k * 1013904223u;
-                h ^= h >> 13;
-                float noise = (float)(h & 65535) / 32768.f - 1;
-                w->noise += (noise - w->noise) * (.015f + idx * .065f);
-                w->filter += .006f * (w->noise - w->filter);
-                z = (w->noise - w->filter) * 1.8f + a * .12f;
-                break;
-            }
-            }
-            if (!w->manual && (m == 1 || m == 2 || m == 4 || m == 5)) z *= .38f + .62f * tr;
-            z *= w->env * p[LEVEL] * .01f * (m == 0 ? .33f : m == 1 || m == 6 ? .13f : m == 3 ? .115f : .20f);
-            if (p[LFO_TARGET] == 2) z *= 1 - .4f * lfo;
-            if (fxmask & (1 << 7)) z *= (ph / (sr / 16)) % 2 ? .18f : 1;
-            float pan = clampf(w->pan + (p[LFO_TARGET] == 3 ? .3f * lfo : 0) + (m == 3 ? slow * .13f : 0), -.9f, .9f);
-            float zl = z * (1 - pan), zr = z * (1 + pan);
-            L += zl;
-            R += zr;
-            sendL += zl * p[DELAY] * .01f;
-            sendR += zr * p[DELAY] * .01f;
-            rev += z * p[REVERB] * .01f;
+            if (v[k].gate == 0 && v[k].env < V_END) v[k].env = 0; /* (no denormal tail) */
+            else voice_run(k, &lr[v[k].layer], k >= voice_cap, ph, n, vb, i);
         }
-        vb[0][i] = L, vb[1][i] = R, vb[2][i] = sendL, vb[3][i] = sendR, vb[4][i] = rev;
+        if (declick) { /* the step from the last sample to this one, taken out and let go */
+            offL = lastL - vb[0][i], offR = lastR - vb[1][i];
+            declick = 0;
+        }
+        for (int s = i; s < i + n && (offL != 0 || offR != 0); s++) {
+            vb[0][s] += offL, vb[1][s] += offR;
+            offL *= off_k, offR *= off_k;
+            if (absf(offL) + absf(offR) < 1e-6f) offL = offR = 0;
+        }
+        lastL = vb[0][i + n - 1], lastR = vb[1][i + n - 1];
     }
     for (; q < vqn; q++) /* (none left: each lands within the block) */
         if (vq[q].kind == 0) voice_start(vq[q].n, vq[q].l, vq[q].vel, vq[q].dur, vq[q].manual);
@@ -1776,7 +1998,7 @@ void morph_render(float *out, int frames)
         if (cfg[CHORD] != vis_lastchord) {
             if (vis_lastchord >= 0) {
                 vis_chordkick = vis_react;
-                vis_pal += .12f;
+                vis_palgo += .12f;
             }
             vis_lastchord = cfg[CHORD];
         }
@@ -1845,16 +2067,23 @@ void morph_render(float *out, int frames)
         vis_tension += (ten - vis_tension) * clampf(dt / .5f, 0, 1);
         float act = clampf(.65f * clampf(vis_rate / 16, 0, 1) + .35f * clampf(vis_motion, 0, 1), 0, 1);
         vis_activity += (act - vis_activity) * clampf(dt / 1.5f, 0, 1);
-        vis_samples += (uint32_t)frames;
-        while (vis_samples >= (uint32_t)(sr / 50)) { /* 20 ms at a time: exact over any span */
-            vis_samples -= (uint32_t)(sr / 50);
-            vis_msacc += 20 * vis_speed; /* (the pictures' real time, at the VISUALS page's SPEED) */
+        /* (a millisecond at a time, the rest kept: exact over any span, and no picture's step longer than the next's: in
+         * steps of 20 ms, 20 pictures a second moved by 40 and 60 in turn) */
+        vis_samples += (uint32_t)frames * 1000u;
+        {
+            const uint32_t whole = vis_samples / (uint32_t)sr;
+            vis_samples -= whole * (uint32_t)sr;
+            vis_msacc += (float)whole * vis_speed; /* (the pictures' real time, at the VISUALS page's SPEED) */
             int n = (int)vis_msacc;
             vis_ms += (uint32_t)n;
             vis_msacc -= (float)n;
         }
         if (vis_clock > 7200) vis_clock -= 7200;
-        vis_pal += dt * (.006f + .06f * vis_bloom + .025f * vis_hit);
+        {
+            const float go = vis_palgo * minf(1, dt * 9);
+            vis_palgo -= go;
+            vis_pal += go + dt * (.006f + .06f * vis_bloom + .025f * vis_hit);
+        }
         vis_pal -= (float)(int)vis_pal;
     }
     /* decaying states never reach the denormal range (slow on some FPUs): flushed once a block. A state that is not
@@ -1902,6 +2131,8 @@ void morph_block(int frames)
     if (frames > 0 && frames <= 256) morph_render(outbuf, frames);
 }
 #include "graphics.inc"
+#include "blocks.inc"
+#include "direct.inc"
 /* Explicit state export for browser session storage; no raw pointer/flash format. */
 int morph_pattern_get(int l, int i)
 {
@@ -1919,7 +2150,7 @@ int morph_scene_get(int s, int field)
     field -= 32;
     if (field < 4 * LPARAMS) return p->layer[field / LPARAMS][field % LPARAMS];
     field -= 4 * LPARAMS;
-    if (field < 128) return p->pattern[field / 32][field % 32];
+    if (field < 128) return pat_get(p, field / 32, field % 32);
     return p->fx[field - 128];
 }
 void morph_scene_set(int s, int field, int value)
@@ -1946,11 +2177,11 @@ void morph_scene_set(int s, int field, int value)
         case SEED: hi = 65535; break;
         case FOCUS: hi = 3; break;
         case FREEZE: hi = 1; break;
-        case SCALE: hi = 5; break;
+        case SCALE: hi = NSCALES - 1; break;
         case CHORD: hi = 6; break;
         default: break;
         }
-        p->global[field] = bound(value, lo, hi);
+        p->global[field] = (uint16_t)bound(value, lo, hi);
     } else if (field < 32 + 4 * LPARAMS) {
         field -= 32;
         int i = field % LPARAMS, lo = 0, hi = 100;
@@ -1972,19 +2203,20 @@ void morph_scene_set(int s, int field, int value)
             lo = 1;
             hi = 8;
             break;
-        case LFO_SHAPE:
-        case LFO_TARGET: hi = 3; break;
+        case LFO_SHAPE: hi = 3; break;
+        case LFO_TARGET: hi = LFO_TARGETS - 1; break;
+        case DETUNE: hi = 200; break;
         case LOCK: hi = 1; break;
         case OCTAVE: hi = 4; break;
         case ATTACK:
         case RELEASE:
         case LFO_RATE:
-        case GATE: hi = 200; break;
+        case GATE: hi = 250; break;
         }
         p->layer[field / LPARAMS][i] = bound(value, lo, hi);
     } else {
         field -= 4 * LPARAMS + 32;
-        p->pattern[field / 32][field % 32] = bound(value, 0, 6);
+        pat_put(p, field / 32, field % 32, bound(value, 0, 6));
     }
     p->valid = 1;
 }

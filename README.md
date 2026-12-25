@@ -31,7 +31,7 @@ the ensemble's own timbre and tuning, on four voices of their own (see The sound
 | 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | MULTIBROT |
 | 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
 
-The first eight are the ensemble alone with its pulse and phrases. The second eight are genres, each with the grid
+The first eight are the ensemble alone with its pulse and phrases. The other sixteen are genres, each with the grid
 parts its style needs switched on:
 
 | # | Scene | Key | Harmony | Layers playing | Ensemble |
@@ -45,9 +45,23 @@ parts its style needs switched on:
 | 15 | LO-FI KEYS | F dorian | chord walk, swung | round bass, hats, soft chords, a bell motif | TABLE |
 | 16 | ARP RUSH | A minor | COSMIC | offbeat bass, a fast climbing arpeggio, a motif lead | SHIMMER |
 
-PRESET goes 1 .. 16 and round; MIDI command notes 65 .. 72 pick scenes 1 .. 8 and 86 .. 93 scenes 9 .. 16, Program
-Change 0 .. 15 any. The tempo is the instrument's (or the MPC's clock), not the scene's. The session keeps scenes 1 .. 8
-in one store object and 9 .. 16 in a second (a session saved before them loads, the new eight from the factory).
+The third eight:
+
+| # | Scene | Key | Harmony | Layers playing | Ensemble |
+|---|---|---|---|---|---|
+| 17 | CINE TENSION | C harmonic minor | LAMENT | a low ticking ostinato, a far bell | BOWED |
+| 18 | ALIEN SIGNAL | B lydian | chord walk | bleeps in 11, a line in 13 steps | XENAKIS, in the harmonic series |
+| 19 | TINTINNABULI | A minor | PEDAL | a few bells | GLASS, every phrase with its bell voice |
+| 20 | BERLIN SCHOOL | E minor | SLOW | a running sequencer, its shadow in 12 | TABLE |
+| 21 | GAMELAN | D pelog | PEDAL | a gong a cycle, two metal parts interlocking | PARTIALS |
+| 22 | PSYDUB | F phrygian dominant | PEDAL | an offbeat bass, chords into the echo, ticks in 13 | VAPOR |
+| 23 | DRONE METAL | C# phrygian | DARK | one driven bass note, held | FOLD |
+| 24 | FELT PIANO | G major | chord walk | soft hammered notes, a quiet chord | STRING |
+
+PRESET goes 1 .. 24 and round; MIDI command notes 65 .. 72 pick scenes 1 .. 8, 86 .. 93 scenes 9 .. 16 and 94 .. 101
+scenes 17 .. 24, Program Change 0 .. 23 any. The tempo is the instrument's (or the MPC's clock), not the scene's. The session keeps scenes 1 .. 8
+in one store object, 9 .. 16 in a second and 17 .. 24 in a third (a session saved before them loads, the missing ones
+from the factory).
 `tests/genres_test.c` checks each genre: named, selectable, its own layers playing, as loud as the first eight, no
 clipping, and the genres apart in how busy they are; `tests/host/scenes16.txt` and `v4load.txt` the PRESET walk and
 the save.
@@ -55,6 +69,27 @@ the save.
 Measured by `tests/engine_test.c` over 64 bars each: the ensemble strays 2.5–5.4 semitones from its chord tones and
 meets again within 0.01–0.12, passes through 350–440 different harmonies (to a quarter tone), 4–6 distinct chords,
 31–43 chord changes.
+
+## The big controls and the director
+
+HOME tapped again pages to **MACROS**, then **DIRECTOR** (`app/director.inc`). They act on top of what the scene's own
+pages say and never rewrite it.
+
+- **MACROS**: DENSITY (the patterns' hits, the pulse, the phrases), MEMORY (up: patterns, chord walk and motif change
+  less and the scene's theme comes back; down: they change more), TENSION (up: the voices wander further and meet less,
+  the harmony puts off the tonic; down: it comes home), EVOLVE. 50 is the middle: nothing changed.
+- **DIRECTOR**: OFF, AUTO or HOLD; STATE (STILL, EMERGE, ORBIT, GATHER, RESOLVE, FRACTURE, DISSOLVE, RETURN), turned to
+  go there at once; PACE; DEPTH. It moves the same controls and the ensemble's coherence. A COHERENCE set by hand, a
+  held key, FREEZE and a capture come first.
+- **LINES** (SEQ, after PHRASES; on a grid layer SEQ again): SECOND, a second voice with a phrase (by turns a chord tone
+  under each note, as in Pärt's tintinnabuli, or a canon an octave under); SILENCE, notes left out and parts resting for
+  two bars; LANES, a grid pattern's pitches, accents and lengths each looping in a time of its own (5 to 13 steps); VARY,
+  phrases backward, slower, quicker or broken up.
+- MIDI: CC 102 .. 112 are DENSITY, MEMORY, TENSION, DIRECTOR, STATE, PACE, DEPTH, SECOND, SILENCE, LANES, VARY; command
+  notes 102 .. 109 the director's states.
+
+Every factory scene starts with the director in AUTO. `tests/director_test.c` checks all this, `tests/clicks_test.c` that
+switching a layer, a scene, a level or a stepped LFO under a sounding note makes no click.
 
 ## The sound fabric
 
@@ -77,12 +112,15 @@ there, in MIXER, for anyone who wants them); instead:
   BEATING DRONES and DARK AMBIENT), a voice of the drift soars to a high tone of the new chord, an octave or more over
   it, shines out three beats and sinks back.
 - **Forms** (HARMONY: FORM): MANUAL, DEEP, ASCENT, CINEMA, WALK, and COSMIC (a 16-bar form whose key lifts a major
-  third every 16 bars: home, +4, +8, home), PEDAL (two chords, hypnotic), DARK (the flat second against the tonic).
+  third every 16 bars: home, +4, +8, home), PEDAL (two chords, hypnotic), DARK (the flat second against the tonic), SLOW (four bars a
+  chord), LAMENT (the bass stepping down).
   SLOW ASCENT, CONVERGENCE, BEATING DRONES and ARP RUSH take COSMIC. `tests/harmony_test.c`, `melody_test.c` and
   `stars_test.c` check them.
 - **Keys** (ENV: KEYS): the keys and MIDI notes on the scene's channel play in the ensemble's timbre and tuning, with
   their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
   keep the focused layer's own voice.
+- On the FM-1 a block of sound has time for six voices of the ensemble, the keys' among them (five of PARTIALS): each key
+  past that has one of the ensemble's step aside, never the melody's, and it comes back when the keys fall silent.
 - **ARP**: on (lit), the held keys become the pulse's notes, shaped by tension (and running, at the tempo, with the
   transport stopped); they no longer pull the voices together. Let go, the pulse returns to the ensemble.
   SEL + ARP steps the keyboard's layouts (NOTES, CHORDS, CHROMA), as ARP alone used to.
@@ -90,12 +128,20 @@ there, in MIXER, for anyone who wants them); instead:
 
 **The knobs.** Turned slowly, a detent moves a value by 1; turned fast, the steps grow (x2 from the 4th detent in
 quick succession, x4 from the 10th, x8 from the 24th), so one quick spin crosses the whole range and a slow one sets it
-exactly. A grid layer's ATTACK goes 1 ms to 4 s, RELEASE 6 ms to 8 s, LFO RATE 0.04 to 20 Hz, GATE half a step to 8
-steps (0 .. 200, shown as the time itself; 0 .. 100 as they always were, so scenes and saves sound the same).
-`tests/ranges_test.c` and `tests/host/knobs.txt` check them.
+exactly. A grid layer's ATTACK goes 1 ms to 45 s, RELEASE 6 ms to 95 s, LFO RATE 0.04 to 56 Hz, GATE half a step to 15
+steps (0 .. 250, shown as the time itself; 0 .. 100 as they always were, so scenes and saves sound the same).
+The KEYS page's ATTACK goes 1 ms to 33 s, DECAY 10 ms to 64 s, RELEASE 1 ms to 66 s (KEYS HALL and KEYS ECHO, on SENDS,
+ring on after a short one), the ensemble's GLIDE 50 ms to 12 s. `tests/ranges_test.c`, `tests/lfo_test.c` and
+`tests/host/knobs.txt` check them.
+
+**The LFOs.** Each layer has two (LFO: LFO, LFO 2; on the ensemble TONE, LFO 1, LFO 2), each its own RATE, DEPTH, SHAPE
+(SINE, SQUARE, TRI, RANDOM: a level a turn) and TARGET, on the ensemble's voices and the keys'. The ensemble's and every LFO 2
+go from 200 s a turn to 50 a second. A grid layer's targets: INDEX, PITCH, AMP, PAN, CUTOFF, DETUNE, ECHO, HALL, DRIVE,
+LFO RATE (the other LFO's), RATIO, FEEDBACK. The ensemble's: BRIGHT, PITCH, LEVEL, PAN, CUTOFF, UNISON, ECHO, HALL,
+DRIVE, LFO RATE, RESON, WIDTH, COHERE, DRIFT. PITCH at DEPTH 100 is an octave each way. `tests/lfo_test.c` checks them.
 
 Each button pages through its screens: ENV is BREATH (ENVELOPE on a grid layer) then KEYS; SEQ on the ensemble is
-PULSE, FIGURE, PHRASES, CYCLE (on a grid layer its SEQUENCE); FX is EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2,
+PULSE, FIGURE, PHRASES, LINES, CYCLE (on a grid layer SEQUENCE, LINES); FX is EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2,
 SENDS. Each scene has its own pulse, figure, phrase and key settings. When the FM-1 runs short of time, the pulse
 and phrases give way before any key voice.
 
@@ -120,16 +166,19 @@ voices scattering, or meeting on the chord, changes the sound, and BRIGHT colour
 | 16 | FM6 | three operators, the top one fed back on itself (TENSION), the ratios the scene's |
 
 The ILLUSION pages (FX button: FX, HALL, ECHO, ILLUSION, ILLUSION 2) play tricks on the ear with the ensemble, each
-0 = off (every factory scene has them off and sounds as before). Use headphones for HAAS and DEUTSCH.
+0 = off (every factory scene has them off and sounds as before). Headphones suit HAAS and DEUTSCH best;
+all five are heard on one speaker too. They act on the ensemble, not on the keys or the grid layers. All five at 100
+over a heavy scene (GAMELAN) are more than the FM-1 has time for: voices drop out.
 
-- **HAAS**: alternate voices reach one ear first and the other up to 30 ms later: one wide sound, leaning.
-- **TARTINI**: the combination tones of neighbouring voices (f2 − f1, 2f1 − f2), synthesised about 12 dB under them,
-  so the low phantom notes slide and beat under the drift.
+- **HAAS**: alternate voices reach one ear first and the other up to 30 ms later, the lag swaying: one wide sound,
+  leaning; a chorus on one speaker.
+- **TARTINI**: the combination tones of neighbouring voices (f2 − f1, 2f1 − f2), synthesised a few dB under them
+  (their octaves too, for a small speaker), so the low phantom notes slide and beat under the drift.
 - **DEUTSCH**: on every beat the voices change ears, neighbours by pitch on opposite sides: melodies heard across the
-  ears that neither ear plays (Deutsch's scale illusion).
+  ears that neither ear plays (Deutsch's scale illusion). Every other beat the other line leads.
 - **DOPPLER**: each voice flies around you as it wanders: its pitch bends with its speed (under a semitone), quieter
-  and duller far away.
-- **CONTINUITY**: while the voices scatter, short gaps (60–250 ms) cut into them, each filled with a noise burst about
+  and duller far away, from side to side, louder as it passes.
+- **CONTINUITY**: short gaps (60–250 ms) cut into the voices (up to about one a second), each filled with a noise burst about
   6 dB louder in their register: you hear the tone go on through the noise.
 
 ILLUSION 2 also holds the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
@@ -141,7 +190,7 @@ at 50, twice at 100), K4 COLOUR (the colours turned round the grey axis, brightn
 turn). For the whole instrument, like the world; SAVE keeps them (in the second store object).
 `tests/vistune_test.c` and `tests/host/visuals.txt` check them.
 
-Thirty-one visual worlds, one shown for every scene: a scene change keeps the picture; hold HOME and turn ALGORITHM
+Twenty-nine visual worlds, one shown for every scene: a scene change keeps the picture; hold HOME and turn ALGORITHM
 to choose another (MANDELBROT out of the box). A session keeps the world its scene showed when it was saved.
 
 Every picture is computed, none stored: a formula or a small simulation, its state in the screen's shared memory.
@@ -157,8 +206,6 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
   their sensing (calm: long veins, tense: a busy net); each note drops food where its pitch falls.
 - **CYCLIC CA**: every cell is eaten by the next state: spirals. As many states as pitch classes sound (3 to 5);
   tension quickens the waves; notes seed new patches.
-- **GYROID**: a slice through a gyroid's surface, moving through it: a living labyrinth. Busy music moves the slice,
-  tension thickens the walls, the chord turns it.
 - **MOIRE**: two sets of rings over each other; their fringes are the interval between the two halves of the
   ensemble: simple ratios stand still, dissonance crawls.
 - **ATTRACTOR**: Aizawa's strange attractor in three dimensions, 1500 points riding it as glowing threads, turning;
@@ -191,6 +238,12 @@ DUOTONE (the brightness between two of the chord's colours); EDIT: STROBE (beats
 HUE DRIFT (the colours turn, faster as the music moves). Drawn a row at a time after the world's own row, so they
 cost little and need no picture memory. `tests/screen_test.c` and `tests/host/screen.txt` check them.
 
+Pictures are drawn at the screen's own 240 x 180: every other pixel each way, then the ones between wherever their
+neighbours differ, and only smooth colour blended. A whole picture waits in the memory its world leaves free, exact in
+all but a few worlds (`app/blocks.inc`). The aim is 20 pictures a second: a heavy world blends a little more to get
+there, each to its own limit (`FS_MOST`, `app/app.c`), and past it comes later, not softer. Half the worlds are drawn
+from tables made once a picture (`app/quick.inc`), the same pictures as their formulas (`tests/blocks_test.c`).
+
 The dives, MANDELBROT (z² + c), MULTIBROT (z³ + c) and BURNING SHIP ((|x| + i|y|)² + c), are an endless zoom both
 ways, in plain floats.
 
@@ -215,11 +268,11 @@ The picture keeps what it already computed: as the view zooms, each screen line 
 the spare time each frame refines the lines furthest from where they should be (the XaoS way). A frame costs the
 same at every depth, and the sound never waits for the picture.
 
-CHORD JULIA and NEWTON are navigated too, through their invariance: a Julia set's map takes it onto itself, so
+CHORD JULIA is navigated too, through its invariance: a Julia set's map takes it onto itself, so
 when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
 the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits near the rim of the
-chord's bulb of the Mandelbrot set (inside, where the arms branch and spiral); NEWTON relaxes as the voices scatter.
-Deep in, their constants wait for a wider view to change (the smallest change leaps the fine edges), the edge is held
+chord's bulb of the Mandelbrot set (inside, where the arms branch and spiral).
+Deep in, its constant waits for a wider view to change (the smallest change leaps the fine edges), the edge is held
 gently, and the frame slides to centre the detail. PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
 (voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail, a chord
 turning the view slowly the short way round, and never stop at a depth: at float precision's floor (or a flat place)
@@ -233,8 +286,8 @@ sparse; the keys pick different branches, and an early key re-aims without a jum
 second; no frame's iterations go over its budget. `tests/worlds_test.c` checks the computed worlds: each moves while
 the music plays and more than in silence, is never blank, gives the same pictures for the same notes, and costs no
 more than the worlds before it. `tests/emu_vis_test.mjs` steps the browser emulator through every world while
-playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia and
-Newton navigation.
+playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia
+navigation.
 
 ## Building and testing
 

@@ -1,17 +1,17 @@
-# sixteen scenes: PRESET walks 1 .. 16 and round; a scene of the second eight saved and back after a reboot, with the
-# first eight's left as they were (the session in two store objects)
+# twenty-four scenes: PRESET walks 1 .. 24 and round; a scene of the second eight saved and back after a reboot, with the
+# first eight's left as they were (the session in three store objects)
 wait 600
 expect scene 0
-turn PRESET 15
+turn PRESET 23
 wait 100
-expect scene 15
+expect scene 23
 turn PRESET 1
 wait 100
 expect scene 0
 turn PRESET -1
 wait 100
-expect scene 15
-turn PRESET -3
+expect scene 23
+turn PRESET -11
 wait 100
 expect scene 12
 turn SELECT 1
@@ -22,7 +22,7 @@ expect act 87
 tap SAVE
 wait 200
 expect save_rc 0
-expect store_writes 2
+expect store_writes 3
 reboot
 wait 800
 expect scene 12
@@ -31,3 +31,21 @@ turn PRESET -12
 wait 100
 expect scene 0
 expect act 58
+# one of the third eight, saved and back
+turn PRESET 19
+wait 100
+expect scene 19
+tap HOME
+wait 60
+expect page 25
+turn K1 5
+wait 100
+expect fx36 57
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 19
+expect fx36 57
+expect fx45 60

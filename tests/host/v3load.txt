@@ -6,7 +6,8 @@ reboot
 wait 800
 expect scene 2
 expect act 72
-expect world 23
+# (saved on GYROID, 23, since gone: CYCLIC CA)
+expect world 22
 expect mask 8
 expect fx16 4
 expect fx17 35

@@ -22,7 +22,20 @@ tap(B.PLAY);
 emu.run(1000);
 said();
 let world = 0, names = [];
-const fps = [];
+const fps = [], soft = [];
+// how much of a picture is a smaller one scaled up: of the pixels at odd x, even y between two that differ, the share
+// that are just the two's mean (each channel to a step or two). A picture scaled up from 120 x 90: nearly all
+const softness = (fb) => {
+  const ch = (v) => { v = (v >> 8 | v << 8) & 0xffff; return [v >> 11, v >> 5 & 63, v & 31]; };
+  let n = 0, mean = 0;
+  for (let y = 24; y < 196; y += 2) for (let x = 1; x < 238; x += 2) {
+    const a = ch(fb[y * 240 + x - 1]), m = ch(fb[y * 240 + x]), b = ch(fb[y * 240 + x + 1]);
+    if (Math.max(2 * Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), 2 * Math.abs(a[2] - b[2])) < 12) continue;
+    n++;
+    if ([0, 1, 2].every((i) => Math.abs(m[i] - (a[i] + b[i]) / 2) <= (i === 1 ? 2 : 1))) mean++;
+  }
+  return n < 100 ? 0 : mean / n;
+};
 const first = +(process.argv[3] || 0), last = process.argv[4] !== undefined ? +process.argv[4] : 99;
 for (let w = 0; w <= last; w++) {
   {                                                // HOME + ALGORITHM: the next world
@@ -65,26 +78,35 @@ for (let w = 0; w <= last; w++) {
     r = measure(1);
   }
   const { max, p99 } = r;
-  // pictures a second: the picture's last strip (rows 188 .. 199) changes once a picture; 2 s of the page's time
+  // pictures a second: a strip of 12 rows changes once a picture; three of them (a curve may not reach the last one),
+  // the busiest; 2 s of the page's time
   emu.take("frame");
   {
-    let last = "", pics = 0;
+    const from = [32, 104, 188], last = ["", "", ""], pics = [0, 0, 0];
+    let fb = null;
     for (let i = 0; i < 2000 / 10; i++) {
       emu.run(10);
       for (const f of emu.take("frame")) {
         if (!f.fb) continue;
-        let h = 0;
-        for (let k = 188 * 240; k < 200 * 240; k += 7) h = (h * 31 + f.fb[k]) | 0;
-        const key = String(h);
-        if (key !== last) pics++, last = key;
+        fb = f.fb;
+        from.forEach((y, n) => {
+          let h = 0;
+          for (let k = y * 240; k < (y + 12) * 240; k += 7) h = (h * 31 + f.fb[k]) | 0;
+          const key = String(h);
+          if (key !== last[n]) pics[n]++, last[n] = key;
+        });
       }
     }
-    fps.push([w, names[names.length - 1], pics / 2]);
+    fps.push([w, names[names.length - 1], Math.max(...pics) / 2]);
+    soft.push([w, names[names.length - 1], fb ? softness(fb) : 1]);
   }
   check(max <= 2.6 && p99 <= 1.3, `world ${w} ${names[names.length - 1]}: quantum worst ${max.toFixed(2)} ms, p99 ${p99.toFixed(2)} ms${again}`);
   world = w;
 }
-check(names.length >= 28, `worlds stepped through: ${names.length}`);
+if (last === 99) check(names.length >= 28, `worlds stepped through: ${names.length}`);
 // at least 15 pictures a second, every world (the spec)
 for (const [w, name, n] of fps) check(n >= 15, `world ${w} ${name}: ${n.toFixed(1)} pictures a second`);
+// its own detail at the screen's resolution, every world (scaled up from 120 x 90: 100 %; PHYSARUM's trails
+// and REACTION's cells are soft of themselves: they live on grids of 120 x 90 and 80 x 60)
+for (const [w, name, s] of soft) check(s <= .8 || name === "PHYSARUM" || name === "REACTION", `world ${w} ${name}: ${(s * 100).toFixed(0)}% of its edges blended`);
 done();

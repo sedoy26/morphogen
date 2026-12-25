@@ -1,0 +1,71 @@
+# a session of sixteen scenes saved before the director (version 4 and its second object: v4b.img.gz, made by
+# v4bmake.txt) loads: every value as saved, the new ones (the MACROS, the director, the lines) from the factory, the
+# eight new scenes too; saved again and back, the same
+flash_load out:v4b.img
+reboot
+wait 800
+expect scene 12
+expect act 87
+expect vspeed 69
+expect fx20 72
+expect fx37 30
+expect fx39 1
+expect fx45 70
+turn PRESET -11
+wait 100
+expect scene 1
+expect fx28 52
+expect fx31 75
+expect fx35 40
+expect fx43 70
+turn PRESET 15
+wait 100
+expect scene 16
+expect fx38 62
+# BEATING DRONES saved with its old eight voices: five now
+turn PRESET -3
+wait 100
+expect scene 13
+expect hits 5
+turn PRESET 3
+wait 100
+expect scene 16
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 16
+turn PRESET -4
+wait 100
+expect scene 12
+expect act 87
+expect fx45 70
+tap PLAY
+wait 1500
+expect run 1
+expect dropped 0
+expect sick 0
+# ... an eight the player sets and saves since is kept
+tap PLAY
+wait 200
+turn PRESET 1
+wait 100
+expect scene 13
+expect hits 5
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+tap SEQ
+wait 60
+turn K2 3
+wait 100
+expect hits 8
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 13
+expect hits 8

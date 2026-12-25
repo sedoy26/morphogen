@@ -1,6 +1,6 @@
-/* tests/genres_test.c: the sixteen scenes. The first eight as they were; the eight genres after them (9 DUB TECHNO ..
- * 16 ARP RUSH), each:
- *   - named, selectable (the engine, MIDI command notes 86 .. 93, Program Change 0 .. 15);
+/* tests/genres_test.c: the twenty-four scenes. The first eight as they were; the sixteen genres after them (9 DUB
+ * TECHNO .. 24 FELT PIANO), each:
+ *   - named, selectable (the engine, MIDI command notes 86 .. 101, Program Change 0 .. 23);
  *   - playing its own layers (the grid parts its genre needs on, the others silent);
  *   - as loud as the first eight (their median, within half to twice), never clipping;
  *   - itself: the busiest and the calmest far apart in notes a bar.
@@ -15,8 +15,10 @@ static void check(const char *what, int ok, float v)
     printf("%-66s %10.4g  %s\n", what, v, ok ? "ok" : "FAIL");
     fails += !ok;
 }
-static const char *const GENRES[8] = {"DUB TECHNO", "ACID LINE",    "MINIMAL PULSE", "DARK AMBIENT",
-                                      "IDM GLITCH", "BEATING DRONES", "LO-FI KEYS",  "ARP RUSH"};
+static const char *const GENRES[16] = {"DUB TECHNO", "ACID LINE",    "MINIMAL PULSE", "DARK AMBIENT",
+                                      "IDM GLITCH", "BEATING DRONES", "LO-FI KEYS",  "ARP RUSH",
+                                      "CINE TENSION", "ALIEN SIGNAL", "TINTINNABULI", "BERLIN SCHOOL",
+                                      "GAMELAN",    "PSYDUB",       "DRONE METAL", "FELT PIANO"};
 static void start(int scene)
 {
     morph_init(44100);
@@ -47,7 +49,7 @@ static void listen(int scene, float *rms, float *peak, int notes[4])
 int main(void)
 {
     char what[112];
-    for (int s = 8; s < 16; s++) {
+    for (int s = 8; s < 24; s++) {
         snprintf(what, sizeof what, "scene %d is %s", s + 1, GENRES[s - 8]);
         check(what, !strcmp(morph_preset_name(s), GENRES[s - 8]), s + 1);
     }
@@ -65,14 +67,21 @@ int main(void)
     check("command note 67: scene 3, as before", morph_get(SCENE) == 2, morph_get(SCENE));
     start(0);
     morph_set(RUN, 0);
+    morph_midi(0xC0 | morph_get(CHAN), 23, 0);
+    check("Program Change 23: scene 24", morph_get(SCENE) == 23, morph_get(SCENE));
+    morph_set(CMD, 1);
+    morph_midi(0x90 | morph_get(CHAN), 94, 100);
+    check("command note 94: scene 17", morph_get(SCENE) == 16, morph_get(SCENE));
+    morph_midi(0x90 | morph_get(CHAN), 107, 100);
+    check("command note 107: the director's FRACTURE", morph_get(70 + FX_DSTATE) == 5, morph_get(70 + FX_DSTATE));
     morph_midi(0xC0 | morph_get(CHAN), 15, 0);
     check("Program Change 15: scene 16", morph_get(SCENE) == 15, morph_get(SCENE));
     morph_midi(0xC0 | morph_get(CHAN), 4, 0);
     check("Program Change 4: scene 5", morph_get(SCENE) == 4, morph_get(SCENE));
 
-    float rms[16], peak[16], old[8];
-    int notes[16][4];
-    for (int s = 0; s < 16; s++) listen(s, &rms[s], &peak[s], notes[s]);
+    float rms[24], peak[24], old[8];
+    int notes[24][4];
+    for (int s = 0; s < 24; s++) listen(s, &rms[s], &peak[s], notes[s]);
     for (int i = 0; i < 8; i++) old[i] = rms[i];
     for (int i = 0; i < 8; i++)
         for (int j = i + 1; j < 8; j++)
@@ -83,7 +92,7 @@ int main(void)
     float med = .5f * (old[3] + old[4]);
     printf("the first eight's loudness, median RMS %.4f\n", med);
     float most = 0, least = 1e9f;
-    for (int s = 8; s < 16; s++) {
+    for (int s = 8; s < 24; s++) {
         const char *g = GENRES[s - 8];
         snprintf(what, sizeof what, "%s: loudness against the first eight's (RMS ratio)", g);
         check(what, rms[s] > .5f * med && rms[s] < 2 * med, rms[s] / med);

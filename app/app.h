@@ -12,10 +12,10 @@
 #define APP_HOST_EXPECT                   /* app_expect: the host simulator's checks */
 #define APP_HOST_CMD                      /* app_host_cmd: the host's "badstart" */
 
-/* the store: the session (scenes 1 .. 8 and the settings), the platform's panel calibration, scenes 9 .. 16 (the
+/* the store: the session (scenes 1 .. 8 and the settings), the platform's panel calibration, scenes 9 .. 16, 17 .. 24 (the
  * objects' numbers kept from release to release: the new one last) */
-enum { OBJ_SESSION, OBJ_PANEL, OBJ_BANK2, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDA000u}
+enum { OBJ_SESSION, OBJ_PANEL, OBJ_BANK2, OBJ_BANK3, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDA000u, 0xD8000u}
 
 void app_init(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);

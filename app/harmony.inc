@@ -11,7 +11,8 @@
 /* COSMIC is a 16-bar form whose key lifts a major third every 16 bars (home, +4, +8, home: the three keys a major
  * third apart, each arrival a new sky); PEDAL two chords, hypnotic (dub, minimal); DARK the flat second against the
  * tonic (phrygian's own), sinking. (the numbers kept from release to release: sessions store them) */
-enum { COMP_MANUAL, COMP_DEEP, COMP_ASCENT, COMP_CINEMATIC, COMP_WALK, COMP_COSMIC, COMP_PEDAL, COMP_DARK, COMP_N };
+enum { COMP_MANUAL, COMP_DEEP, COMP_ASCENT, COMP_CINEMATIC, COMP_WALK, COMP_COSMIC, COMP_PEDAL, COMP_DARK,
+       COMP_SLOW, COMP_LAMENT, COMP_N };
 
 static const uint8_t harmony_forms[COMP_N - 1][16] = {
     {0, 0, 3, 3, 5, 5, 4, 4, 5, 5, 3, 3, 0, 6, 4, 4}, /* DEEP: i iv VI v | VI iv i VII v */
@@ -21,6 +22,8 @@ static const uint8_t harmony_forms[COMP_N - 1][16] = {
     {0, 0, 5, 5, 2, 2, 6, 6, 0, 0, 3, 3, 5, 5, 6, 6}, /* COSMIC: i VI III VII | i iv VI VII, the VII lifting */
     {0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 3, 3, 5, 6}, /* PEDAL: i iv i | i iv VI VII */
     {0, 0, 1, 1, 0, 0, 6, 6, 0, 0, 1, 1, 5, 5, 1, 0}, /* DARK: i bII i VII | i bII VI bII i */
+    {0, 0, 0, 0, 5, 5, 5, 5, 3, 3, 3, 3, 6, 6, 6, 6}, /* SLOW: i VI iv VII, four bars each (the Berlin school's) */
+    {0, 0, 6, 6, 5, 5, 4, 4, 0, 0, 6, 6, 3, 3, 4, 4}, /* LAMENT: the bass stepping down, i VII VI v | i VII iv v */
 };
 
 /* walk weights, from (row) to (column) */
@@ -62,6 +65,9 @@ static int harmony_pick(int from, int cadence, int avoid)
         w[d] = harmony_walk[from][d];
         if (cadence && d == 4) w[d] += 12;
         if (cadence && d == 6) w[d] += 3;
+        if (md_v[MD_TENS] > 0 && d != 0) w[d] += (int)(md_v[MD_TENS] * (d == 1 || d == 6 ? 8 : d == 4 ? 5 : 0));
+        if (md_v[MD_TENS] > 0 && d == 0) w[d] -= (int)(md_v[MD_TENS] * .7f * w[d]);
+        if (md_v[MD_TENS] < 0 && d == 0 && from != 0) w[d] += (int)(-md_v[MD_TENS] * 10);
         if (d == avoid) w[d] /= 3;
         sum += w[d];
     }
@@ -83,7 +89,7 @@ static void walk_phrase(void)
     }
     /* redraw some of slots 1..3 (the tonic opening stays): EVOLVE 0 keeps the loop, 100 redraws ~60 % */
     for (int i = 1; i < 4; i++)
-        if ((int)(harmony_random() % 100u) < 10 + cfg[EVO] / 2)
+        if ((int)(harmony_random() % 100u) < 10 + md_evo / 2 - (fxp[FX_MEM] > 50 ? (fxp[FX_MEM] - 50) / 5 : 0))
             walk_mem[i] = (uint8_t)harmony_pick(walk_mem[i - 1], i == 3, i < 3 ? walk_mem[i + 1] : -1);
 }
 
@@ -107,7 +113,7 @@ static int harmony_chord(int bar)
             if (key_moved) {
                 cfg[ROOT] = key_home;
                 key_moved = 0;
-            } else if ((int)(harmony_random() % 100u) < cfg[EVO]) {
+            } else if ((int)(harmony_random() % 100u) < md_evo) {
                 key_home = cfg[ROOT];
                 cfg[ROOT] = (cfg[ROOT] + 5) % 12;
                 key_moved = 1;
@@ -123,6 +129,11 @@ static void harmony_bar(int s)
 {
     if (!composition || manual_harmony || cfg[FREEZE] || cap_end || cap_wait) return;
     int c = harmony_chord(s / 16);
+    /* TENSION in a form: high, the second half's tonic put off (a deceptive VI); low, a phrase's last chord comes home */
+    if (composition != COMP_WALK) {
+        if (md_v[MD_TENS] > .5f && c == 0 && s / 16 % 16 >= 8) c = 5;
+        else if (md_v[MD_TENS] < -.5f && s / 16 % 8 == 7) c = 0;
+    }
     if (c != cfg[CHORD]) chord_changes++;
     cfg[CHORD] = c;
 }

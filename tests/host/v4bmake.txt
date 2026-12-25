@@ -1,0 +1,38 @@
+# makes tests/host/v4b.img.gz: a session saved by MORPHOGEN before the director (session version 4 and the second eight
+# scenes' object, version 2; 36 effect values a scene): scene 13 with ACTIVITY 87, scene 2 with PHRASES' OFTEN 52,
+# VISUALS' SPEED 69, left on scene 13
+wait 600
+turn PRESET 1
+wait 100
+expect scene 1
+expect fx28 45
+tap SEQ
+tap SEQ
+tap SEQ
+wait 60
+turn K1 5
+wait 100
+expect fx28 52
+tap SAVE
+wait 200
+expect save_rc 0
+turn PRESET 11
+wait 100
+expect scene 12
+turn SELECT 1
+wait 50
+tap HOME
+wait 50
+turn K1 5
+wait 100
+expect act 87
+tap EDIT
+tap EDIT
+wait 60
+turn K2 10
+wait 100
+expect vspeed 69
+tap SAVE
+wait 200
+expect save_rc 0
+flash_dump out:v4b.img

@@ -64,6 +64,8 @@ static void fresh(int scene, int playing)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    for (int i = FX_DENS; i <= FX_VARY; i++) fxp[i] = i <= FX_TENS ? 50 : 0; /* (the director off: the music the
+                                                                               * limits were measured on; over twelve scenes it moves them less than the scenes differ) */
     morph_set(MASK, 15); /* (the grid parts on: a steady source of notes, whatever the scenes' default) */
     if (morph_get(19)) morph_set(62, 0);
     if (playing) morph_set(62, 0); /* (the transport on) */
@@ -104,7 +106,7 @@ static void run(int world, int scene, int playing, int n, float *c, float *flat,
     *hash = sum((n - 1) & 1);
 }
 static const char *const NAME[32] = {[2] = "STRUCTURE", [10] = "IFS", [3] = "ATTRACTOR", [5] = "NEBULA", [8] = "QUASICRYSTAL", [11] = "HYPERBOLIC",
-                                     [21] = "PHYSARUM", [22] = "CYCLIC CA", [23] = "GYROID", [24] = "APOLLONIAN",
+                                     [21] = "PHYSARUM", [22] = "CYCLIC CA", [24] = "APOLLONIAN",
                                      [25] = "FLOW", [26] = "MOIRE", [27] = "FEEDBACK",
                                      [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI"};
 static void world_checks(int w)
@@ -228,7 +230,7 @@ int main(int argc, char **argv)
         double most = 0;
         int mw = 0;
         for (int w = 0; w <= 20; w++) {
-            if (w == 9 || w == 20 || w == 12 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11)
+            if (w == 13 || w == 9 || w == 20 || w == 12 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11)
                 continue; /* (the deep zooms; the new worlds) */
             double m = picture_ms(w);
             if (m > most) most = m, mw = w;
@@ -242,6 +244,7 @@ int main(int argc, char **argv)
             check(what, m <= most * 1.05, (float)m);
         }
         for (int w = 21; w <= WORLDS_LAST; w++) {
+            if (w == 23) continue; /* (gone) */
             double m = picture_ms(w);
             char what[96];
             snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[w], most * 1.05);
@@ -253,7 +256,8 @@ int main(int argc, char **argv)
         for (int i = 0; i < 5; i++) world_checks(NEWW[i]);
         world_checks(2); /* (STRUCTURE: the impossible figures, rebuilding) */
         structure_rebuilds();
-        for (int w = 21; w <= WORLDS_LAST; w++) world_checks(w);
+        for (int w = 21; w <= WORLDS_LAST; w++)
+            if (w != 23) world_checks(w); /* (23: gone) */
         physarum_spread();
     }
     printf(fails ? "worlds: %d FAILED\n" : "worlds: all ok\n", fails);

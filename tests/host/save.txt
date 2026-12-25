@@ -17,7 +17,7 @@ wait 50
 expect world 11
 tap SAVE
 wait 100
-expect store_writes 2
+expect store_writes 3
 expect dirty 0
 expect save_rc 0
 reboot
@@ -32,10 +32,10 @@ turn K2 2
 tap SAVE
 wait 500
 expect save_state 2
-expect store_writes 2
+expect store_writes 3
 tap PLAY
 wait 100
-expect store_writes 4
+expect store_writes 6
 expect save_state 0
 # a failed save: said, nothing breaks, the old session kept
 flash_fail 1

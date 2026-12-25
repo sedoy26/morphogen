@@ -601,6 +601,10 @@ static void arp_test(void)
 /* --------------------------------------------------------------------------------------------- phrases --- */
 /* a factory scene playing, the phrases set (often, length, range, answer), the music's activity forced (-9: its own),
  * the pulse as given (level) */
+static void neutral(void) /* the director off, the MACROS in the middle, no second voice, silence, lanes, variations */
+{
+    for (int i = FX_DENS; i <= FX_VARY; i++) morph_set(70 + i, i <= FX_TENS || i == FX_DPACE || i == FX_DDEPTH ? 50 : 0);
+}
 static void phrase_setup(int scene, int often, int len, int range, int answer, float act, int level)
 {
     pulse_setup(scene, 70, 50, 80, level, 3, 100, 0, 50, -9);
@@ -608,6 +612,7 @@ static void phrase_setup(int scene, int often, int len, int range, int answer, f
     for (int i = 0; i < 4; i++) morph_set(70 + FX_HOFTEN + i, val[i]);
     phr_force = act;
     phr_logn = 0;
+    neutral(); /* (the phrases alone; the lines and the director: director_test.c) */
 }
 static int phrases(void) { return phr_logn < PHR_LOGN ? phr_logn : PHR_LOGN; }
 static int in_scale(int n)
@@ -734,6 +739,66 @@ static void governor_test(void)
     check(what, kv == 4 && strikes() == 0 && phrases() == 0, kv);
     for (int k = 0; k < 4; k++) morph_local(60 + 3 * k, 0);
 }
+/* the FM-1's share of voices: keys held over a scene, ensemble voices step aside, come back, and nothing else moves */
+static int sounding(float over)
+{
+    int n = 0;
+    for (int j = 0; j < EN_N + KEY_N; j++) n += cv[j].env > over && (j < EN_N || cv[j].kenv > 0);
+    return n;
+}
+static void share_test(void)
+{
+    static const int SC[4] = {0, 13, 15, 20}; /* CHOIR, PARTIALS (5), a busy melody, PARTIALS (6) */
+    char what[128];
+    for (int i = 0; i < 4; i++) {
+        morph_init(44100);
+        morph_scene(SC[i], 0);
+        morph_set(61, 6);
+        morph_set(66, 1);
+        if (!cfg[RUN]) morph_set(62, 0);
+        render(0, 44100 * 6);
+        const int part = lp[3][MACHINE] == 12, had = sounding(.001f), most = 6 - part;
+        int worst = 0, lead = 0, keys = 1, moved = 0, looked = 0;
+        float jump = 0, was[EN_N];
+        for (int k = 1; k <= 4; k++) {
+            float pit[EN_N];
+            int chord = cfg[CHORD];
+            for (int j = 0; j < EN_N; j++) pit[j] = cv[j].target;
+            morph_local(56 + 4 * k, 100);
+            for (int b = 0; b < 138; b++) { /* (a tenth of a second to step aside in) */
+                for (int j = 0; j < EN_N; j++) was[j] = cv[j].env;
+                morph_block(32);
+                for (int j = 0; j < EN_N; j++) jump = maxf(jump, absf(cv[j].env - was[j]));
+            }
+            if (cfg[CHORD] == chord)
+                for (int j = 0; j < 6; j++)
+                    if (j != phr.voice && j != star.voice && j != sec.voice && j != phr.last) looked++, moved += absf(cv[j].target - pit[j]) > .01f;
+            for (int b = 0; b < 100; b++) {
+                morph_block(32);
+                int n = 0;
+                for (int q = 0; q < KEY_N; q++) n += cv[EN_N + q].kenv > .001f;
+                keys &= n == k;
+                const int limit = k + 2 > most ? k + 2 : most;
+                if (b > 40 && sounding(.001f) > worst + limit) worst = sounding(.001f) - limit;
+                if (phr.voice >= 0) lead |= cv_out >> phr.voice & 1;
+            }
+        }
+        snprintf(what, sizeof what, "share, scene %d: 1 .. 4 keys, never more voices than there is time for (over by)", SC[i] + 1);
+        check(what, worst == 0, worst);
+        snprintf(what, sizeof what, "share, scene %d: every key sounds, the melody's voice never steps aside", SC[i] + 1);
+        check(what, keys && !lead, keys);
+        snprintf(what, sizeof what, "share, scene %d: the voices that stay keep their notes (moved, of %d)", SC[i] + 1, looked);
+        check(what, moved == 0 && looked >= 6, moved);
+        snprintf(what, sizeof what, "share, scene %d: stepping aside is a fade (the most in 0.7 ms)", SC[i] + 1);
+        check(what, jump > .01f && jump < .12f, jump);
+        for (int k = 1; k <= 4; k++) morph_local(56 + 4 * k, 0);
+        render(0, 44100 * 20);
+        snprintf(what, sizeof what, "share, scene %d: the keys let go, all %d voices back", SC[i] + 1, had);
+        check(what, cv_out == 0 && sounding(.001f) == had, sounding(.001f));
+    }
+    morph_set(66, 0);
+    morph_set(61, 8);
+}
 /* ns a sample of the whole engine: 8 ensemble voices in timbre t, and k keys held */
 static double now_ns(void)
 {
@@ -786,6 +851,8 @@ static float worst_drop(int scene, int often, int seconds)
 {
     phrase_setup(scene, often, 60, 60, 50, -9, 45);
     phr_force = -9;
+    morph_set(70 + FX_SIL, 60), morph_set(70 + FX_SECOND, 100), morph_set(70 + FX_VARY, 50); /* (all of it at once) */
+    morph_set(70 + FX_DIR, 1), morph_set(70 + FX_DPACE, 100), morph_set(70 + FX_DDEPTH, 100);
     morph_set(61, 8); /* (the governor's caps, left low by its test: all the voices) */
     morph_set(60, 16);
     float last[EN_N], worst = 0;
@@ -854,6 +921,7 @@ int main(int argc, char **argv)
         arp_test();
         phrase_test();
         governor_test();
+        share_test();
         review_test();
     }
     printf(fails ? "fabric: %d FAILED\n" : "fabric: all ok\n", fails);

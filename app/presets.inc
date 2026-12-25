@@ -1,4 +1,4 @@
-/* The sixteen factory scenes: the first eight, the ensemble alone with its pulse and phrases; the second eight,
+/* The twenty-four factory scenes: the first eight, the ensemble alone with its pulse and phrases; the other sixteen,
  * genres, each with the grid parts its style needs on (scene_mask). Included by core.c.
  *
  * Every one is a progression, not a loop: at least three layers generate, the harmony is a 16-bar form or the
@@ -22,18 +22,24 @@ typedef struct {
  * mix, delay time 0 1/8 .. 4 1/2, delay feedback, hall modulation) */
 static const uint8_t scene_tone[NSCENES][6] = {
     {72, 22, 55, 10, 2, 70}, {80, 18, 35, 25, 2, 55}, {88, 35, 45, 0, 3, 75}, {65, 15, 70, 0, 2, 85},
-    {70, 30, 40, 30, 2, 50}, {60, 25, 60, 5, 2, 90},  {75, 40, 35, 20, 2, 65}, {55, 30, 80, 45, 1, 80},
+    {70, 30, 40, 30, 2, 50}, {60, 25, 60, 5, 2, 90},  {75, 40, 35, 20, 2, 65}, {55, 30, 80, 45, 2, 80},
     /* DUB TECHNO .. ARP RUSH */
-    {48, 25, 40, 15, 1, 75}, {62, 30, 35, 30, 2, 55}, {82, 20, 45, 0, 3, 70}, {40, 20, 55, 25, 1, 95},
-    {75, 45, 35, 35, 2, 60}, {70, 10, 60, 0, 2, 80},  {52, 15, 40, 20, 2, 55}, {85, 25, 50, 10, 3, 85}};
+    {48, 25, 40, 15, 1, 75}, {62, 30, 35, 30, 2, 55}, {82, 20, 45, 0, 3, 70}, {44, 20, 55, 25, 2, 95},
+    {75, 45, 35, 35, 2, 60}, {70, 10, 60, 0, 2, 80},  {52, 15, 40, 20, 2, 55}, {85, 25, 50, 10, 3, 85},
+    /* CINE TENSION .. FELT PIANO */
+    {50, 25, 65, 30, 1, 80}, {70, 50, 40, 20, 2, 95}, {88, 10, 40, 0, 2, 70}, {58, 40, 55, 25, 2, 65},
+    {90, 15, 35, 0, 2, 75}, {55, 45, 50, 25, 2, 85}, {45, 20, 60, 85, 1, 90}, {60, 5, 35, 0, 2, 50}};
 static const uint8_t scene_fx[NSCENES][6] = {
     {72, 45, 60, 2, 35, 50}, {55, 35, 45, 1, 45, 40}, {65, 25, 55, 3, 50, 70}, {90, 55, 70, 4, 30, 60},
     {60, 40, 50, 1, 40, 45}, {85, 50, 65, 3, 45, 80}, {70, 60, 55, 2, 55, 55}, {95, 65, 75, 4, 35, 90},
     {80, 60, 55, 3, 72, 45}, {50, 35, 35, 1, 50, 30}, {60, 40, 45, 1, 35, 40}, {98, 70, 85, 4, 45, 85},
-    {55, 30, 40, 0, 55, 50}, {92, 50, 70, 4, 20, 70}, {65, 70, 45, 2, 30, 40}, {85, 40, 60, 3, 50, 60}};
+    {55, 30, 40, 0, 55, 50}, {92, 50, 70, 4, 20, 70}, {65, 70, 45, 2, 30, 40}, {85, 40, 60, 3, 50, 60},
+    {88, 50, 65, 4, 35, 60}, {80, 35, 60, 3, 65, 95}, {90, 40, 65, 4, 25, 30}, {70, 40, 45, 3, 62, 50},
+    {70, 35, 45, 2, 20, 25}, {65, 40, 45, 1, 68, 70}, {96, 60, 70, 4, 40, 50}, {55, 60, 40, 2, 15, 20}};
 /* the layers playing (A bass, B, C, D the ensemble): the first eight the ensemble alone (its pulse and phrases the
  * sequence, the grid parts kept, muted); the genres theirs */
-static const uint8_t scene_mask[NSCENES] = {8, 8, 8, 8, 8, 8, 8, 8, 15, 13, 14, 11, 15, 8, 15, 11};
+static const uint8_t scene_mask[NSCENES] = {8,  8,  8,  8,  8,  8,  8, 8,  15, 13, 14, 11,
+                                             15, 8, 15, 11, 11, 14, 10, 13, 15, 15, 9, 14};
 
 /* each scene's sound fabric (ensemble.inc): the keys' attack, decay, sustain, release; the pulse's rate, length,
  * density, level; its figure's shape (0 up, 1 down, 2 up-down, 3 walk), span, stray, accent; the phrases' how often,
@@ -62,12 +68,46 @@ static const uint8_t scene_fabric[NSCENES][20] = {
     /* LO-FI KEYS: soft chord stabs, a walking figure */
     {8, 50, 55, 60, 35, 40, 55, 40, 3, 40, 20, 40, 25, 45, 40, 55, 30, 45, 30, 45},
     /* ARP RUSH: a fast arpeggio climbing over two octaves */
-    {4, 35, 55, 45, 95, 70, 95, 65, 0, 75, 5, 50, 20, 45, 40, 40, 45, 50, 30, 45}};
+    {4, 35, 55, 45, 95, 70, 95, 65, 0, 75, 5, 50, 20, 45, 40, 40, 45, 50, 30, 45},
+    /* CINE TENSION: a low pulse that quickens, long lines */
+    {25, 60, 70, 70, 35, 20, 50, 35, 3, 35, 45, 70, 40, 70, 55, 60, 25, 65, 20, 60},
+    /* ALIEN SIGNAL: broken signals, wide leaps */
+    {3, 45, 40, 60, 60, 80, 45, 45, 3, 90, 70, 65, 50, 60, 100, 40, 65, 60, 45, 60},
+    /* TINTINNABULI: hardly a pulse, the two voices the whole of it */
+    {6, 60, 45, 75, 12, 30, 30, 20, 0, 40, 0, 20, 100, 75, 50, 30, 20, 75, 15, 65},
+    /* BERLIN SCHOOL: the sequencer is the bass and the line; the pulse shadows it */
+    {10, 50, 65, 55, 60, 60, 60, 30, 2, 50, 10, 40, 30, 60, 60, 50, 45, 40, 35, 45},
+    /* GAMELAN: the gongs' cycle in the grid, the pulse the frame's ticking */
+    {2, 45, 30, 60, 45, 40, 60, 35, 2, 60, 5, 55, 25, 50, 45, 45, 10, 45, 10, 50},
+    /* PSYDUB: a loose skank into the echo */
+    {8, 40, 55, 50, 45, 35, 50, 40, 3, 45, 30, 50, 35, 50, 60, 65, 80, 45, 55, 45},
+    /* DRONE METAL: no pulse; slow, heavy, held */
+    {30, 70, 90, 85, 5, 60, 10, 8, 1, 15, 5, 40, 20, 80, 30, 30, 10, 60, 10, 55},
+    /* FELT PIANO: a hand wandering, long rests */
+    {4, 55, 35, 60, 35, 45, 40, 40, 3, 55, 10, 35, 55, 65, 60, 70, 15, 50, 10, 45}};
 /* the stars: the share of chord changes a voice soars to a high chord tone (ensemble.inc, star_step) */
-static const uint8_t scene_stars[NSCENES] = {35, 30, 30, 45, 30, 35, 25, 50, 40, 10, 25, 60, 20, 70, 25, 50};
+static const uint8_t scene_stars[NSCENES] = {35, 30, 30, 45, 30, 35, 25, 50, 40, 10, 25, 60,
+                                              20, 70, 25, 50, 45, 55, 20, 35, 15, 20, 30, 25};
+/* the MACROS (DENSITY, MEMORY, TENSION: 50 the middle), the director (DIRECTOR 0 OFF 1 AUTO 2 HOLD, STATE it begins
+ * in, PACE, DEPTH), the lines (SECOND, SILENCE, LANES, VARY) */
+static const uint8_t scene_dir[NSCENES][11] = {
+    {50, 60, 50, 1, 1, 40, 55, 45, 15, 0, 30},  {50, 55, 50, 1, 2, 45, 45, 70, 10, 45, 35},
+    {50, 45, 50, 1, 1, 50, 50, 30, 20, 60, 40}, {50, 65, 45, 1, 0, 25, 60, 40, 15, 30, 25},
+    {50, 55, 50, 1, 2, 45, 50, 45, 15, 40, 35}, {50, 50, 50, 1, 1, 35, 55, 35, 25, 45, 30},
+    {50, 45, 55, 1, 2, 60, 55, 30, 10, 50, 45}, {50, 60, 50, 1, 1, 40, 60, 50, 15, 0, 30},
+    /* DUB TECHNO .. ARP RUSH */
+    {50, 65, 50, 1, 2, 40, 40, 15, 12, 25, 20}, {50, 45, 50, 1, 2, 55, 40, 10, 8, 45, 30},
+    {50, 75, 50, 1, 2, 25, 25, 20, 0, 0, 15},   {50, 60, 50, 1, 0, 15, 50, 35, 30, 20, 40},
+    {50, 30, 55, 1, 2, 80, 55, 25, 20, 70, 60}, {50, 60, 50, 1, 2, 15, 35, 25, 10, 0, 20},
+    {50, 60, 45, 1, 2, 45, 35, 35, 18, 35, 30}, {50, 55, 50, 1, 2, 50, 40, 25, 5, 40, 25},
+    /* CINE TENSION .. FELT PIANO */
+    {45, 55, 62, 1, 1, 45, 75, 40, 20, 20, 40}, {50, 35, 58, 1, 1, 60, 65, 40, 30, 80, 65},
+    {50, 75, 40, 1, 2, 25, 30, 100, 22, 0, 25}, {50, 65, 50, 1, 1, 30, 45, 20, 6, 60, 25},
+    {50, 75, 45, 1, 2, 35, 35, 25, 5, 0, 20},   {50, 50, 50, 1, 2, 50, 50, 30, 20, 55, 40},
+    {45, 60, 58, 1, 1, 15, 55, 30, 10, 0, 20},  {48, 60, 42, 1, 2, 40, 40, 50, 35, 30, 45}};
 /* the genres' illusions (HAAS, TARTINI, DEUTSCH, DOPPLER, CONTINUITY): BEATING DRONES' difference tones and phantom
  * melody; the others none */
-static const uint8_t scene_illusion[NSCENES][5] = {[13] = {20, 55, 35, 0, 30}};
+static const uint8_t scene_illusion[NSCENES][5] = {[13] = {20, 55, 35, 0, 30}, [17] = {25, 20, 0, 45, 25}, [22] = {30, 40, 0, 0, 0}};
 
 /* the building blocks: acid bass, dub stabs, fractal line */
 #define P_BASS 0, 0, 1, 62, 50, 16, 5, 0, 100, 2, 8, 42, 45, 2, 36, 6, 4, 3, 9, 18, 0, 0, 45, 12, 0
@@ -161,13 +201,13 @@ static const Preset presets[NSCENES] = {
       {4, 1, 1, 34, 34, 11, 6, 2, 85, 3, 2, 22, 60, 3, 30, 10, 35, 30, 11, 26, 1, 0, 25, 45, 0},
       {7, 6, 1, 26, 66, 9, 5, 1, 80, 2, 1, 12, 50, 2, 20, 6, 30, 25, 15, 22, 3, 0, 12, 40, 0},
       {E(XENAKIS, 50, 4, 6, 3, 55, 3, 30, 45, 55, 5, 45, 40, 30, 55, 45, 60, 25, 30)}}},
-    /* BEATING DRONES: eight partials-voices held long in the harmonic series, beating against each other; difference
+    /* BEATING DRONES: five partials-voices (more are more than the FM-1 has time for) held long in the harmonic series, beating against each other; difference
      * tones and a phantom melody (the illusions) */
     {"BEATING DRONES", 2, 5, COMP_COSMIC, 35, 15, 45, 80, 0, 3, 1341,
      {{P_BASS},
       {P_DUB},
       {2, 7, 1, 36, 64, 16, 4, 0, 85, 2, 8, 42, 52, 3, 20, 6, 29, 38, 9, 18, 0, 0, 33, 20, 0},
-      {E(PARTIALS, 88, 16, 8, 1, 15, 4, 80, 90, 40, 6, 60, 50, 15, 75, 10, 30, 85, 5)}}},
+      {E(PARTIALS, 88, 16, 5, 1, 15, 4, 80, 90, 40, 6, 60, 50, 15, 75, 10, 30, 85, 5)}}},
     /* LO-FI KEYS: soft detuned string chords on a swung walk, a round bass, hats */
     {"LO-FI KEYS", 5, 0, COMP_WALK, 55, 35, 38, 50, 35, 3, 1442,
      {{0, 2, 1, 56, 50, 16, 5, 0, 90, 2, 6, 40, 15, 1, 10, 8, 6, 10, 5, 15, 0, 0, 55, 15, 0},
@@ -180,9 +220,59 @@ static const Preset presets[NSCENES] = {
       {2, 10, 1, 34, 38, 16, 7, 0, 90, 3, 4, 35, 40, 3, 25, 8, 45, 45, 9, 15, 0, 0, 40, 0, 0},
       {2, 8, 1, 36, 64, 16, 6, 0, 92, 3, 8, 42, 50, 3, 20, 6, 29, 40, 9, 18, 0, 0, 36, 18, 0},
       {E(SHIMMER, 66, 8, 7, 1, 20, 1, 40, 60, 50, 6, 40, 55, 30, 70, 20, 40, 35, 5)}}},
+    /* CINE TENSION: harmonic minor over a bass that steps down; a low ticking ostinato, a far bell, bowed strings that
+     * will not settle */
+    {"CINE TENSION", 0, 7, COMP_LAMENT, 50, 30, 42, 74, 0, 3, 1644,
+     {{0, 0, 1, 50, 50, 16, 8, 0, 100, 1, 3, 24, 12, 1, 24, 5, 6, 14, 5, 22, 0, 0, 26, 6, 0},
+      {5, 10, 1, 24, 40, 16, 3, 2, 80, 3, 12, 85, 30, 3, 20, 12, 45, 65, 6, 18, 0, 0, 110, 0, 0},
+      {P_DUB},
+      {E(BOWED, 80, 8, 8, 1, 35, 2, 55, 65, 42, 5, 50, 45, 15, 72, 35, 50, 30, 15)}}},
+    /* ALIEN SIGNAL: lydian; bleeps in 11 and a line in 13, stochastic voices in the harmonic series flying past */
+    {"ALIEN SIGNAL", 11, 6, COMP_WALK, 55, 65, 62, 72, 0, 3, 1745,
+     {{P_BASS},
+      {4, 1, 1, 38, 30, 11, 4, 3, 75, 4, 2, 30, 55, 5, 30, 14, 60, 45, 60, 40, 3, 1, 22, 35, 0},
+      {2, 7, 1, 48, 70, 13, 5, 0, 70, 4, 4, 48, 60, 5, 40, 10, 55, 45, 14, 30, 0, 3, 30, 30, 0},
+      {E(XENAKIS, 88, 6, 7, 3, 50, 4, 45, 60, 50, 5, 50, 60, 40, 70, 40, 65, 25, 25)}}},
+    /* TINTINNABULI: A minor, two chords; a melody by step and its bell under it, much silence (after Paert) */
+    {"TINTINNABULI", 9, 2, COMP_PEDAL, 38, 15, 35, 80, 0, 3, 1846,
+     {{P_BASS},
+      {5, 10, 1, 30, 44, 16, 3, 0, 90, 2, 3, 90, 22, 2, 10, 4, 20, 65, 4, 8, 0, 0, 130, 0, 0},
+      {2, 7, 1, 36, 64, 16, 4, 0, 85, 2, 8, 42, 52, 3, 20, 6, 29, 38, 9, 18, 0, 0, 33, 20, 0},
+      {E(GLASS, 82, 8, 5, 1, 8, 1, 40, 65, 40, 4, 25, 30, 10, 72, 15, 14, 60, 0)}}},
+    /* BERLIN SCHOOL: E minor, a chord for four bars; a sequencer running in sixteenths, its shadow in 12, slow pads */
+    {"BERLIN SCHOOL", 4, 2, COMP_SLOW, 62, 30, 52, 62, 0, 3, 1947,
+     {{0, 1, 1, 60, 46, 16, 13, 0, 100, 2, 2, 24, 35, 1, 58, 8, 28, 10, 2, 45, 0, 0, 24, 12, 0},
+      {P_DUB},
+      {2, 1, 1, 30, 66, 12, 8, 1, 95, 2, 2, 34, 45, 2, 24, 8, 48, 30, 3, 35, 0, 0, 26, 15, 0},
+      {E(TABLE, 66, 8, 7, 1, 18, 1, 65, 75, 42, 5, 55, 45, 25, 65, 15, 35, 45, 5)}}},
+    /* GAMELAN: pelog; a low gong each cycle, two metal parts interlocking (one's strokes in the other's gaps),
+     * stretched partials beating (five voices: six are more than the FM-1 has time for) */
+    {"GAMELAN", 2, 9, COMP_PEDAL, 60, 18, 45, 60, 0, 3, 2048,
+     {{3, 5, 1, 44, 50, 32, 1, 0, 100, 1, 3, 95, 25, 1, 15, 22, 8, 50, 3, 12, 0, 0, 120, 0, 0},
+      {5, 7, 1, 36, 34, 8, 4, 0, 100, 2, 1, 46, 48, 3, 15, 16, 12, 38, 5, 8, 0, 0, 40, 6, 0},
+      {5, 7, 1, 34, 68, 8, 4, 1, 100, 3, 1, 42, 52, 3, 15, 20, 12, 38, 5, 8, 0, 0, 36, 6, 0},
+      {E(PARTIALS, 62, 8, 5, 1, 12, 1, 35, 65, 48, 5, 45, 30, 10, 60, 18, 25, 45, 5)}}},
+    /* PSYDUB: phrygian dominant; a bass off the beat, chords into a long echo, ticks in 13, breath */
+    {"PSYDUB", 5, 8, COMP_PEDAL, 58, 45, 58, 64, 14, 3, 2149,
+     {{0, 1, 1, 66, 50, 16, 7, 2, 95, 2, 3, 34, 42, 1, 62, 8, 14, 6, 6, 38, 0, 0, 36, 22, 0},
+      {1, 4, 1, 40, 38, 16, 2, 2, 100, 2, 6, 56, 46, 2, 26, 20, 80, 50, 5, 24, 0, 3, 34, 10, 0},
+      {4, 6, 1, 22, 66, 13, 5, 0, 85, 3, 2, 22, 50, 3, 24, 8, 55, 30, 9, 26, 0, 3, 18, 30, 0},
+      {E(VAPOR, 72, 6, 7, 2, 30, 2, 50, 65, 48, 5, 50, 50, 40, 70, 30, 55, 30, 20)}}},
+    /* DRONE METAL: phrygian, very slow; one bass note held and driven, folded voices beating under a great hall */
+    {"DRONE METAL", 1, 3, COMP_DARK, 45, 12, 40, 70, 0, 3, 2250,
+     {{0, 5, 1, 66, 50, 32, 1, 0, 100, 1, 25, 90, 30, 1, 40, 14, 6, 25, 1, 20, 0, 0, 200, 0, 0},
+      {P_DUB},
+      {2, 7, 1, 36, 64, 16, 4, 0, 85, 2, 8, 42, 52, 3, 20, 6, 29, 38, 9, 18, 0, 0, 33, 20, 0},
+      {E(FOLD, 62, 16, 6, 1, 12, 4, 60, 85, 38, 4, 60, 65, 10, 60, 10, 28, 65, 15)}}},
+    /* FELT PIANO: major; soft hammered notes that wander and stop, a quiet chord, plucked strings behind */
+    {"FELT PIANO", 7, 1, COMP_WALK, 44, 35, 25, 55, 6, 3, 2351,
+     {{P_BASS},
+      {1, 4, 1, 34, 46, 16, 1, 2, 90, 2, 5, 80, 15, 1, 8, 6, 12, 40, 3, 8, 0, 0, 70, 5, 0},
+      {5, 10, 1, 46, 56, 16, 5, 0, 82, 2, 2, 62, 18, 1, 8, 5, 14, 38, 3, 8, 0, 0, 60, 0, 0},
+      {E(STRING, 56, 8, 5, 1, 12, 1, 45, 70, 28, 4, 30, 40, 12, 60, 18, 20, 50, 0)}}},
 };
 
-const char *morph_preset_name(int s) { return presets[s & (NSCENES - 1)].name; }
+const char *morph_preset_name(int s) { return presets[(unsigned)s % NSCENES].name; }
 
 /* build the scenes from the table; the live state is then scene 0 */
 static void presets_build(void)
@@ -212,6 +302,7 @@ static void presets_build(void)
         fx_extras();
         for (int j = 0; j < 5; j++) fxp[FX_HAAS + j] = scene_illusion[s][j];
         for (int j = 0; j < 20; j++) fxp[FX_KA + j] = scene_fabric[s][j];
+        for (int j = 0; j < 11; j++) fxp[FX_DENS + j] = scene_dir[s][j];
         reseed();
         composition = p->comp;
         manual_harmony = 0;

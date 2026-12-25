@@ -651,6 +651,21 @@ static void deep_swap_up(int t) /* the set becomes copy t in the set above: c = 
     for (int y = 0; y < 180; y++) dl.b[y] = NB + S * dl.b[y];
     deep.gen++;
 }
+/* the colours: a count over its range (u), banded on a log scale (the far field slow, the edge's bands close), flowing;
+ * the edge bright, the far field darker but never empty. pal: added to the palette's place */
+static Ink deep_ink(float u, float c, float pal)
+{
+    float v = fract_log2(1 + u) * 1.6f + .14f * c + deep.flow + .5f * (deep.scene & 2);
+    if (deep.power == 4) v = .12f + .38f * sat(fract_log2(1 + u) * .7f) + .14f * c + .3f * deep.flow;
+    /* (the ship: one smooth gradient, no bands: its far field is noise, which bands would turn to confetti) */
+    Ink col = deep.power == 4 ? fire(v + pal) : fract_palette(v + pal, deep.scene & 1);
+    float gain = .45f + .55f * sat(u * .8f);
+    return light(col, gain * (.88f + .12f * vc(u * 18.849556f)));
+}
+static Ink deep_inside(float c)
+{
+    return light(fract_palette(.62f + .15f * c + music_chord() * .5f, deep.scene & 1), .08f);
+}
 /* A row of the picture, from the kept counts: the branches' bends move where each pixel is read (a few pixels),
  * the old level's lines (just after a swap) in that level's colours until they are computed anew */
 static void deep_row(int y, int tick, float c, float f, uint16_t *out)
@@ -661,10 +676,10 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
         for (int x = 0; x < 240; x++) out[x] = 0;
         return;
     }
-    Ink in = light(light(fract_palette(.62f + .15f * c + music_chord() * .5f, deep.scene & 1), .08f), f);
-    uint16_t inpx = pack(in);
+    uint16_t inpx = pack(light(deep_inside(c), f));
     float Y = (y + .5f - 110) / 120;
     for (int x = 0, o = 0, step = morph_step; x < 240; x += step, o++) { /* (morph_step: every step-th, compact) */
+        if (morph_need && !morph_need[x]) continue;
         float X = (x + .5f - 120) / 120, dx = 0, dy = 0;
         for (int r = 0; r < 4; r++) { /* the regions' bends: the branches passing there move */
             float ax = X - deep.bend[r][0], ay = Y - deep.bend[r][1], w = 1 / (1 + 8 * (ax * ax + ay * ay));
@@ -701,14 +716,7 @@ static void deep_row(int y, int tick, float c, float f, uint16_t *out)
             deep.musum += mu;
             deep.mun++;
         }
-        /* the colours: the counts over their range, banded on a log scale (the far field slow, the edge's bands
-         * close), flowing; the edge bright, the far field darker but never empty */
         float u = old ? maxf(0, (mu - deep.olo) / deep.ospan) : maxf(0, (mu - deep.lo) / deep.span);
-        float v = fract_log2(1 + u) * 1.6f + .14f * c + deep.flow + .5f * (deep.scene & 2);
-        if (deep.power == 4) v = .12f + .38f * sat(fract_log2(1 + u) * .7f) + .14f * c + .3f * deep.flow;
-        /* (the ship: one smooth gradient, no bands: its far field is noise, which bands would turn to confetti) */
-        Ink col = deep.power == 4 ? fire(v) : fract_palette(v, deep.scene & 1);
-        float gain = .45f + .55f * sat(u * .8f);
-        out[o] = pack(light(light(col, gain * (.88f + .12f * vc(u * 18.849556f))), f));
+        out[o] = pack(light(deep_ink(u, c, 0), f));
     }
 }

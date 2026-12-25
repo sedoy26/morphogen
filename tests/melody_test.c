@@ -24,6 +24,7 @@ static void play(int scene, int evo, int seconds)
     morph_set(70 + FX_HLEN, 75);
     morph_set(70 + FX_HRANGE, 100);
     morph_set(70 + FX_HANSWER, 0);
+    morph_set(70 + FX_VARY, 0); /* (the motif as it is; told other ways: director_test.c) */
     morph_set(EVO, evo);
     phr_force = 1;
     phr_logn = 0;

@@ -18,7 +18,7 @@ static void check(const char *what, int ok, float v)
 static float worst_step(float (*f)(int))
 {
     float w = 0;
-    for (int x = 100; x < 200; x++) w = maxf(w, f(x + 1) / f(x) - 1);
+    for (int x = 100; x < 250; x++) w = maxf(w, f(x + 1) / f(x) - 1);
     return w;
 }
 static float worst_old(float (*f)(int), float a, float b, float c)
@@ -65,6 +65,7 @@ int main(void)
     check("RELEASE at 200: 8 s", vf(morph_release_s(200) - 8) < .2f, morph_release_s(200));
     check("LFO RATE at 200: 20 Hz", vf(morph_lfo_hz(200) - 20) < .5f, morph_lfo_hz(200));
     check("GATE at 200: 2 beats", vf(morph_gate_beats(200) - 2) < .05f, morph_gate_beats(200));
+    check("RELEASE at 250: over a minute; ATTACK 45 s, LFO RATE 56 Hz", morph_release_s(250) > 60 && morph_attack_s(250) > 30 && morph_lfo_hz(250) > 50, morph_release_s(250));
     check("ATTACK above 100: one value to the next at most 6 %", worst_step(morph_attack_s) <= .06f,
           worst_step(morph_attack_s));
     check("RELEASE above 100: one value to the next at most 6 %", worst_step(morph_release_s) <= .06f,
@@ -86,10 +87,10 @@ int main(void)
     static const int P4[4] = {ATTACK, RELEASE, LFO_RATE, GATE};
     int took = 1;
     for (int i = 0; i < 4; i++) {
-        morph_layer_set(0, P4[i], 250);
-        took &= lp[0][P4[i]] == 200;
+        morph_layer_set(0, P4[i], 300);
+        took &= lp[0][P4[i]] == 250;
     }
-    check("the engine takes up to 200 for the four", took, lp[0][ATTACK]);
+    check("the engine takes up to 250 for the four", took, lp[0][ATTACK]);
     morph_scene_set(9, 32 + 1 * LPARAMS + RELEASE, 180); /* (a session loading a scene: the value kept) */
     check("a scene keeps RELEASE 180 (a session's load)", morph_scene_get(9, 32 + 1 * LPARAMS + RELEASE) == 180,
           morph_scene_get(9, 32 + 1 * LPARAMS + RELEASE));

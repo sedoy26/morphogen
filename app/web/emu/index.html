@@ -153,16 +153,16 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <h2>The buttons</h2>
     <ul>
       <li><b>PLAY</b>: start or stop. <b>SEL + PLAY</b>: PANIC, every note off.</li>
-      <li><b>HOME</b>: the main page. <b>HOME + ALGORITHM</b> (turn): the visual world. <b>HOME + a button of the
+      <li><b>HOME</b>: the main page; tapped again, MACROS → DIRECTOR → back. <b>HOME + ALGORITHM</b> (turn): the visual world. <b>HOME + a button of the
         first row</b> (printed OP1 … OP6): a screen effect on or off, over any world (see below).</li>
-      <li><b>SEQ</b>: on the ensemble, PULSE → FIGURE → PHRASES → CYCLE, a page each press; on a grid layer its
-        SEQUENCE. <b>SEL + SEQ</b>: load CONVERGENCE (the ensemble set up anew).</li>
+      <li><b>SEQ</b>: on the ensemble, PULSE → FIGURE → PHRASES → LINES → CYCLE, a page each press; on a grid layer
+        SEQUENCE → LINES. <b>SEL + SEQ</b>: load CONVERGENCE (the ensemble set up anew).</li>
       <li><b>GLO</b>: HARMONY. <b>SEL + GLO</b>: SETUP.</li>
       <li><b>FX</b>: EFFECTS → HALL → ECHO → ILLUSION → ILLUSION 2 → SENDS, a page each press.</li>
       <li><b>EDIT</b>: SOUND (TIMBRE on the ensemble); press again for VISUALS: WORLD (a click a world), SPEED,
         REACT (how much the beats flash), COLOUR (the colours turned; 0 the world's own). SPEED and REACT are 50 in the
         middle. SAVE keeps them. <b>ENV</b>: ENVELOPE (BREATH on the ensemble), press again for
-        KEYS. <b>LFO</b>: LFO (TONE on the ensemble). <b>SEL</b> alone: MIXER (VOICES on the ensemble).</li>
+        KEYS. <b>LFO</b>: LFO, press again for LFO 2 (on the ensemble TONE → LFO 1 → LFO 2). <b>SEL</b> alone: MIXER (VOICES on the ensemble).</li>
       <li><b>REC</b>: from the next bar, what plays holds still for 4 bars (it stops changing: room to play over it).
         <b>SEL + REC</b>: the same, with only the focused layer playing.</li>
       <li><b>SAVE</b>: keep everything (lit when there are changes; while playing it waits for the stop).
@@ -171,6 +171,22 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li>Knobs: <b>SELECT</b> chooses the layer the pages show (A–D; the ensemble is usually D);
         <b>ALGORITHM</b> the layer's GENERATOR (EUCLID, TURING, WALK, ARP, CHORD, DRONE, CELL, MARKOV, COUNTER,
         CONVERGE); <b>PRESET</b> the scene.</li>
+    </ul>
+  </section>
+  <section>
+    <h2>The pages: the whole music at once</h2>
+    <ul>
+      <li><b>MACROS</b> (HOME, HOME again): DENSITY (how much plays), MEMORY (up: patterns, chords and melody stay and the
+        scene's theme returns; down: they change), TENSION (up: the voices strain, the harmony puts off coming home;
+        down: it rests). 50 is the middle: the scene as its own pages say. EVOLVE: how fast things change.</li>
+      <li><b>DIRECTOR</b> (HOME again): DIRECTOR (OFF, AUTO, HOLD), STATE (STILL, EMERGE, ORBIT, GATHER, RESOLVE,
+        FRACTURE, DISSOLVE, RETURN: turn it to go there now), PACE (how soon it moves on), DEPTH (how strongly it
+        leads). It moves the same things as MACROS, never your settings; COHERENCE set by hand, held keys and FREEZE
+        come first. HOLD keeps a state for as long as you like.</li>
+      <li><b>LINES</b> (SEQ, after PHRASES; on a grid layer SEQ again): SECOND (how often a phrase has a second voice: a
+        bell on the chord under each note, or the same melody an octave under, later), SILENCE (notes left out, parts
+        resting for two bars), LANES (pitches, accents and lengths go round in different times, so patterns take
+        minutes to repeat), VARY (phrases told backward, slower, quicker, or broken up).</li>
     </ul>
   </section>
   <section>
@@ -187,14 +203,16 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
         higher, climbing as a question, falling as the answer, each ending on a chord tone. With them come the stars:
         at a chord change a voice soars an octave up to a high chord tone and sinks back. A grid layer's generator
         MOTIF (ALGORITHM) plays the same motif. HARMONY's FORM adds COSMIC (the key lifts a major third every 16 bars),
-        PEDAL (two chords) and DARK.</li>
+        PEDAL (two chords), DARK, SLOW (four bars a chord) and LAMENT (a bass stepping down).</li>
       <li><b>CYCLE</b> (SEQ again): BARS (the cycle's length), VOICES, HOLD (how long they stay together), TUNING
         (JUST, QUARTER, SIXTH, HARMONIC).</li>
       <li><b>TIMBRE</b> (EDIT): TIMBRE (CHOIR, GLASS, ORGAN, BOWED, VAPOR, SHIMMER, REED, ABYSS, GRAIN, STRING, TUBE,
         TABLE, PARTIALS, XENAKIS, FOLD, FM6), BRIGHT, SPAN (the voices' spread in pitch), UNISON.</li>
       <li><b>BREATH</b> (ENV): SWELL, FADE, GLIDE, GRAIN. <b>KEYS</b> (ENV again): ATTACK, DECAY, SUSTAIN, RELEASE of
-        the keys.</li>
-      <li><b>TONE</b> (LFO): CUTOFF, RESONANCE, BLOOM (the filter opening as the voices meet), DRIVE.</li>
+        the keys, from 1 ms to a minute.</li>
+      <li><b>TONE</b> (LFO): CUTOFF, RESONANCE, BLOOM (the filter opening as the voices meet), DRIVE.
+        <b>LFO 1</b>, <b>LFO 2</b> (LFO again): RATE (200 s a turn to 50 HZ), DEPTH, SHAPE, TARGET: BRIGHT, PITCH, LEVEL,
+        PAN, CUTOFF, UNISON, ECHO, HALL, DRIVE, LFO RATE (the other one's), RESON, WIDTH, COHERE, DRIFT.</li>
       <li><b>VOICES</b> (SEL): LEVEL, OCTAVE, WIDTH, PAN.</li>
     </ul>
   </section>
@@ -205,16 +223,17 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li><b>SEQUENCE</b> (SEQ): LENGTH, HITS, ROTATE, PROB.</li>
       <li><b>SOUND</b> (EDIT): MACHINE (ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE), INDEX, RATIO,
         FEEDBACK.</li>
-      <li><b>ENVELOPE</b> (ENV): ATTACK (1 ms to 4 s), RELEASE (6 ms to 8 s), GATE (half a step to 8 steps),
-        DETUNE; press ENV again for KEYS. The screen shows the time itself. LFO RATE goes from 0.04 to 20 HZ.</li>
-      <li><b>LFO</b>: RATE, DEPTH, SHAPE, TARGET.</li>
+      <li><b>ENVELOPE</b> (ENV): ATTACK (1 ms to 45 s), RELEASE (6 ms to 95 s), GATE (half a step to 15 steps),
+        DETUNE; press ENV again for KEYS. The screen shows the time itself. LFO RATE goes from 0.04 to 56 HZ.</li>
+      <li><b>LFO</b>, <b>LFO 2</b> (LFO again): RATE, DEPTH, SHAPE, TARGET: INDEX, PITCH, AMP, PAN, CUTOFF, DETUNE, ECHO,
+        HALL, DRIVE, LFO RATE (the other one's), RATIO, FEEDBACK.</li>
       <li><b>MIXER</b> (SEL): LEVEL, PAN, MODE (FOLLOW, GEN, RESPOND, OFF), RANGE.</li>
     </ul>
   </section>
   <section>
     <h2>The pages: the whole scene's</h2>
     <ul>
-      <li><b>HARMONY</b> (GLO): ROOT, SCALE, CHORD, FORM (MANUAL, DEEP, ASCENT, CINEMA, WALK: how the chords move).</li>
+      <li><b>HARMONY</b> (GLO): ROOT, SCALE (with LYDIAN, HARM MIN, PHRY DOM and PELOG), CHORD, FORM (MANUAL, DEEP, ASCENT, CINEMA, WALK: how the chords move).</li>
       <li><b>SETUP</b> (SEL + GLO): TEMPO, SYNC (AUTO follows an MPC's clock; INTERNAL), CHANNEL, COMMANDS (MIDI notes
         as commands).</li>
       <li><b>EFFECTS</b> (FX): DELAY, REVERB (the focused layer's sends), SWING, MUTATION.</li>
@@ -229,9 +248,10 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <h2>The scenes</h2>
     <p>1 DEEP CURRENT, 2 COUNTERPOINT, 3 CELL GARDEN, 4 SLOW ASCENT, 5 MODAL WALK, 6 PENTA DRIFT, 7 NIGHT ENGINE,
       8 CONVERGENCE: the ensemble alone (layers A–C, bass, lines and rhythms, are there to turn on with SEL + a
-      white key). Then eight genres, with their own layers playing: 9 DUB TECHNO, 10 ACID LINE, 11 MINIMAL PULSE,
-      12 DARK AMBIENT, 13 IDM GLITCH, 14 BEATING DRONES, 15 LO-FI KEYS, 16 ARP RUSH. Each has its own key, chord
-      movement, timbre, tuning, pulse and phrases. Turn PRESET for the next (16 then round to 1).</p>
+      white key). Then sixteen genres, with their own layers playing: 9 DUB TECHNO, 10 ACID LINE, 11 MINIMAL PULSE,
+      12 DARK AMBIENT, 13 IDM GLITCH, 14 BEATING DRONES, 15 LO-FI KEYS, 16 ARP RUSH, 17 CINE TENSION, 18 ALIEN SIGNAL,
+      19 TINTINNABULI, 20 BERLIN SCHOOL, 21 GAMELAN, 22 PSYDUB, 23 DRONE METAL, 24 FELT PIANO. Each has its own key, chord
+      movement, timbre, tuning, pulse and phrases. Turn PRESET for the next (24 then round to 1).</p>
   </section>
   <section>
     <h2>The visual worlds</h2>
@@ -256,9 +276,9 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li>QUASICRYSTAL: waves from 5, 7 or 9 directions (the chord's), a pattern that never repeats.</li>
       <li>HYPERBOLIC: the hyperbolic plane tiled in a disc, gliding through itself; the chord picks the tiling.</li>
       <li>MANDELBROT, MULTIBROT, BURNING SHIP: endless dives through copy after copy (tension in, calm out);
-        NEWTON, CHORD JULIA: endless travels; PHOENIX, LYAPUNOV, TRICORN, KALEIDO: dives that never stop (a new one
+        CHORD JULIA: an endless travel; PHOENIX, LYAPUNOV, TRICORN, KALEIDO: dives that never stop (a new one
         fades in at the bottom); CLIFFORD: an attractor.</li>
-      <li>PHYSARUM (slime mould), CYCLIC CA (spirals), GYROID (a labyrinth), MOIRE (interference), FEEDBACK (video
+      <li>PHYSARUM (slime mould), CYCLIC CA (spirals), MOIRE (interference), FEEDBACK (video
         feedback).</li>
       <li>APOLLONIAN: circles packed in the gaps between circles, an endless dive.</li>
       <li>FLOW: particles carried by a curling current, leaving silk trails; notes release bursts.</li>
@@ -269,7 +289,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   </section>
   <section>
     <h2>Saving</h2>
-    <p>SAVE keeps all eight scenes, their worlds, the keyboard layout and ARP; they come back next time. Here in the
+    <p>SAVE keeps all twenty-four scenes, their worlds, the keyboard layout and ARP; they come back next time. Here in the
       browser it is kept in this browser (Factory reset forgets it). Changing a scene's sound doesn't save by itself:
       the SAVE button lights to remind you.</p>
   </section>

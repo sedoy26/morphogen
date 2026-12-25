@@ -3,11 +3,12 @@
 platform hands it to the app: what another firmware's leftovers, an older MORPHOGEN or a bit error the CRC missed
 would look like. The app must refuse it or clamp every value, and start.
 
-    forge_store.py IN.img OUT.img short|garbage|hostile|hostile2
+    forge_store.py IN.img OUT.img short|garbage|hostile|hostile2|hostile4|hostile5|hostile6
 short:   another firmware's object at the same place (100 bytes)
 garbage: the right length, random bytes
 hostile: the right length, magic, version and checksum, every value at its extreme (0xFF / 0xFFFF)
-hostile2: the same as an old session (version 2, 8 effect values a scene), which MORPHOGEN still loads"""
+hostile2: the same as an old session (version 2, 8 effect values a scene), which MORPHOGEN still loads
+hostile4, hostile5, hostile6: the same as version 4 (36 effect values) 5 (48) and 6 (64, this one)"""
 import random
 import struct
 import sys
@@ -35,7 +36,8 @@ def payload(kind):
         return bytes(rnd.randrange(256) for _ in range(100))
     if kind == "garbage":
         return bytes(rnd.randrange(256) for _ in range(SIZE))
-    version, size = (2, SIZE2) if kind == "hostile2" else (3, SIZE)
+    version, size = {"hostile2": (2, SIZE2), "hostile4": (4, SIZE2 + 8 * 28),
+                     "hostile5": (5, SIZE2 + 8 * 40), "hostile6": (6, SIZE2 + 8 * 56)}.get(kind, (3, SIZE))
     head = struct.pack("<IHH", 0x3146524D, version, size) + bytes([0xFF] * 8) + bytes([0xFF] * 8)
     body = head + b"\xff" * (size - len(head) - 4)
     assert len(body) == size - 4

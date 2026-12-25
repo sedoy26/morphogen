@@ -4,14 +4,13 @@
  *   21 PHYSARUM   slime mould: agents follow and lay trails; busy music speeds them, tension widens their sensing
  *                 (calm: long veins; tense: busy nets), notes drop food where their pitch falls;
  *   22 CYCLIC CA  each cell eaten by the next state: spirals; as many states as pitch classes sound, tension
- *                 quickens the waves, notes seed patches;
- *   23 GYROID     a slice through a gyroid's surface moving through it: a living labyrinth; busy music moves the
- *                 slice, tension thickens the walls, the chord turns it. */
+ *                 quickens the waves, notes seed patches. */
 #if defined __clang__
 #pragma clang fp contract(off)
 #endif
 #define WG_W 120
 #define WG_H 90
+static float (*quick_tab(int world))[120]; /* (quick.inc: a world's tables, for its setting up) */
 #define PHY_N 2400
 static struct {
     int world, tick, nnote;
@@ -211,42 +210,6 @@ static Ink cyclic_px(int x, int y, float c)
     (void)c;
     int i = bound(x >> 1, 0, WG_W - 1), j = bound((y - 20) >> 1, 0, WG_H - 1);
     return unpack(cyc.ink[cyc.s[j][i] & 7]);
-}
-
-/* --------------------------------------------------------------------------------------------------- GYROID --- */
-#define gyr scratch.gyroid
-static void gyroid_prep(int world, float e, float c)
-{
-    (void)e;
-    (void)c;
-    wl_enter(world);
-    float dt = wl_dt(), act = vis_activity, ten = wl_t01();
-    wl.z += dt * (.15f + 1.4f * act);
-    float want = music_chord() * 6.2831853f;
-    float d = want - wl.turn;
-    while (d > 3.14159265f) d -= 6.2831853f;
-    while (d < -3.14159265f) d += 6.2831853f;
-    wl.turn += d * minf(1, dt / 3);
-    float w = .35f + .6f * ten, k = .2f, cr = vc(wl.turn), sr = vs(wl.turn), z = wl.z;
-    float sz = vs(z), cz = vc(z);
-    for (int j = 0; j < WG_H; j++)
-        for (int i = 0; i < WG_W; i++) {
-            float X0 = (i - WG_W / 2) * k, Y0 = (j - WG_H / 2) * k;
-            float X = X0 * cr - Y0 * sr, Y = X0 * sr + Y0 * cr;
-            float f = vs(X) * vc(Y) + vs(Y) * cz + sz * vc(X);
-            float a = vf(f);
-            float wall = a < w ? 1 - a / w : 0;
-            gyr.v[j][i] = (uint8_t)(255 * sat(.08f + .92f * wall * (2 - wall) * (.7f + .3f * (f > 0))));
-            gyr.h[j][i] = (uint8_t)(255 * fract(f * .12f + z * .03f + .05f * i / WG_W));
-        }
-}
-static Ink gyroid_px(int x, int y, float c)
-{
-    float v = wl_bilin(gyr.v, x, y);
-    int i = bound(x >> 1, 0, WG_W - 1), j = bound((y - 20) >> 1, 0, WG_H - 1);
-    Ink col = fract_palette(.3f + .3f * gyr.h[j][i] * (1.f / 255) + .2f * c, cfg[SCENE] & 1);
-    float lum = .2f + .3f * col.g / 255.f + .3f * col.r / 255.f;
-    return mix(ink(6, 7, 16), light(col, (.7f + 1.2f * v) / maxf(.35f, lum)), sat(.1f + v));
 }
 
 /* ----------------------------------------------------------------------------------------------------- MOIRE --- */
@@ -601,17 +564,6 @@ static float wl_noise(float x, float y, int s)
           v11 = wl_hash2(ix + 1, iy + 1, s);
     return mixf(mixf(v00, v10, a), mixf(v01, v11, a), b);
 }
-static float wl_fbm(float x, float y, int s) /* four octaves, 0 .. 1 */
-{
-    float v = 0, a = .5f;
-    for (int o = 0; o < 4; o++, a *= .5f) {
-        v += a * wl_noise(x, y, s + o * 17);
-        float nx = x * 1.6f + y * 1.2f, ny = y * 1.6f - x * 1.2f; /* (turned and doubled: no grid) */
-        x = nx + 3.1f;
-        y = ny + 1.7f;
-    }
-    return v * (1 / .9375f);
-}
 static float wl_grid(const uint8_t g[90][120], int x, int y) /* a 120 x 90 grid at pixel (x, y), smooth */
 {
     return wl_bilin(g, x, y);
@@ -682,71 +634,62 @@ static Ink attractor_px(int x, int y, float c)
 /* --------------------------------------------------------------------------------------------------- NEBULA --- */
 /* 5: a nebula, noise warped by noise warped by noise (f(p + f(p + f(p)))): gas that folds and drifts, lit from
  * within. Tension warps it harder (torn filaments); busy music speeds the drift; the chord tints it; notes light
- * stars that fade */
+ * stars that fade. The warps are broad and smooth, worked out at every 6th pixel, all of them for every picture (some
+ * rows at a time tore it; octaves finer than the lattice shimmered); the gas itself is looked up at every pixel, and
+ * again four times finer, so its filaments are as sharp as the screen (quick.inc draws it) */
 #define neb scratch.nebula
+#define NEB_W 41
+#define NEB_H 31
+static float wl_soft(float x, float y, int s) /* two octaves, 0 .. 1 */
+{
+    return (2 * wl_noise(x, y, s) + wl_noise(x * 1.6f + y * 1.2f + 3.1f, y * 1.6f - x * 1.2f + 1.7f, s + 17)) * (1 / 3.f);
+}
+static void nebula_gas(void)
+{
+    for (int j = 0; j < 64; j++)
+        for (int i = 0; i < 128; i++) {
+            float v = 0, a = .55f;
+            for (int o = 0; o < 3; o++, a *= .5f) {
+                const int sh = 4 - o, x = i >> sh, y = j >> sh, mx = (128 >> sh) - 1, my = (64 >> sh) - 1;
+                float fx = (i & ((1 << sh) - 1)) / (float)(1 << sh), fy = (j & ((1 << sh) - 1)) / (float)(1 << sh);
+                fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+                const float p = mixf(wl_hash2(x, y, 5 + o), wl_hash2((x + 1) & mx, y, 5 + o), fx);
+                const float q = mixf(wl_hash2(x, (y + 1) & my, 5 + o), wl_hash2((x + 1) & mx, (y + 1) & my, 5 + o), fx);
+                v += a * mixf(p, q, fy);
+            }
+            neb.gas[j][i] = (uint8_t)(255 * sat(v));
+        }
+}
 static void nebula_prep(int world, float e, float c)
 {
     (void)e;
     (void)c;
     if (wl_enter(world)) {
         neb.t = 0;
-        for (int k = 0; k < 24; k++) neb.sx[k] = 0, neb.sy[k] = 0, neb.sl[k] = 0;
-        for (int k = 0; k < 24; k++) neb.sx[k] = (int)(wl_rand() % 240), neb.sy[k] = (int)(wl_rand() % 180), neb.sl[k] = .3f;
+        nebula_gas();
+        for (int k = 0; k < 24; k++) neb.sx[k] = (int)(wl_rand() % 240) & ~1, neb.sy[k] = (int)(wl_rand() % 180) & ~1, neb.sl[k] = .3f;
     }
     float dt = wl_dt(), act = vis_activity, ten = wl_t01();
     neb.t += dt * (.05f + .4f * act);
     if (neb.t > 1000) neb.t -= 1000;
-    float w = 1.2f + 2.8f * ten, t = neb.t;
-    /* (computed on a 61 x 46 lattice, every other cell of the grid, then filled in between: a quarter of the work;
-     * with less of the app's budget (morph_budget) every K-th lattice row a picture, in turn: the field drifts slowly) */
-    static int neb_phase;
-    const int K = morph_budget >= 230 ? 1 : morph_budget >= 120 ? 2 : morph_budget >= 80 ? 3 : 4;
-    neb_phase = (neb_phase + 1) % K;
-    for (int j = 2 * neb_phase; j < 90; j += 2 * K)
-        for (int i = 0; i < 120; i += 2) {
-            float x = i * .025f, y = j * .025f;
-            float qx = wl_fbm(x + t * .3f, y, 1), qy = wl_fbm(x + 5.2f, y + 1.3f - t * .2f, 2);
-            float rx = wl_fbm(x + w * qx + 1.7f, y + w * qy + 9.2f + t * .15f, 3);
-            float ry = wl_fbm(x + w * qx + 8.3f + t * .1f, y + w * qy + 2.8f, 4);
-            float f = wl_fbm(x + w * rx, y + w * ry, 5);
-            neb.d[j][i] = (uint8_t)(255 * sat(f * f * 1.6f + .15f * qx));
-            neb.h[j][i] = (uint8_t)(255 * sat(.5f * qy + .5f * rx));
+    /* (the warp follows the tension slowly: a jump of it would throw the whole sky) */
+    wl.z += (1.2f + 1.8f * ten - wl.z) * (wl.z == 0 ? 1 : minf(1, dt));
+    const float w = wl.z, t = neb.t;
+    for (int j = 0; j < NEB_H; j++)
+        for (int i = 0; i < NEB_W; i++) {
+            const float x = i * .075f, y = j * .075f;
+            const float qx = wl_soft(x + t * .3f, y, 1), qy = wl_soft(x + 5.2f, y + 1.3f - t * .2f, 2);
+            const float rx = wl_soft(x + w * qx + 1.7f, y + w * qy + 9.2f + t * .15f, 3);
+            const float ry = wl_soft(x + w * qx + 8.3f + t * .1f, y + w * qy + 2.8f, 4);
+            neb.u[j][i] = (int16_t)(uint16_t)(int)((x + w * rx) * 4096), neb.v[j][i] = (int16_t)(uint16_t)(int)((y + w * ry) * 4096);
+            neb.h[j][i] = (uint8_t)(255 * sat(.5f * qy + .5f * rx)), neb.q[j][i] = (uint8_t)(255 * qx);
         }
-    for (int j = 0; j < 90; j += 2) /* (the odd cells of the even rows) */
-        for (int i = 1; i < 120; i += 2) {
-            int r = i + 1 < 120 ? i + 1 : i - 1;
-            neb.d[j][i] = (uint8_t)((neb.d[j][i - 1] + neb.d[j][r]) >> 1);
-            neb.h[j][i] = (uint8_t)((neb.h[j][i - 1] + neb.h[j][r]) >> 1);
-        }
-    for (int j = 1; j < 90; j += 2) { /* (the odd rows) */
-        int r = j + 1 < 90 ? j + 1 : j - 1;
-        for (int i = 0; i < 120; i++) {
-            neb.d[j][i] = (uint8_t)((neb.d[j - 1][i] + neb.d[r][i]) >> 1);
-            neb.h[j][i] = (uint8_t)((neb.h[j - 1][i] + neb.h[r][i]) >> 1);
-        }
-    }
     int nx[4], ny[4], nn = wl_notes(nx, ny);
     for (int i = 0; i < nn; i++) {
-        int k = (int)(wl_rand() % 24);
+        int k = (int)(wl_rand() % 24); /* (at even pixels: the ones always computed) */
         neb.sx[k] = nx[i] * 2, neb.sy[k] = ny[i] * 2, neb.sl[k] = 1;
     }
     for (int k = 0; k < 24; k++) neb.sl[k] = maxf(.25f, neb.sl[k] - dt * .5f);
-}
-static Ink nebula_px(int x, int y, float c)
-{
-    int j = y - 20;
-    if (j < 0 || j >= 180) return ink(2, 2, 8);
-    float d = wl_grid(neb.d, x, y), hh = wl_grid(neb.h, x, y);
-    Ink col = fract_palette(.15f + .5f * hh + .25f * music_chord() + .2f * c, cfg[SCENE] & 1);
-    Ink a = mix(ink(2, 2, 8), light(col, .4f + 1.3f * d), sat(d * 1.5f));
-    for (int k = 0; k < 24; k++) { /* (the stars) */
-        int dx = x - neb.sx[k], dy = j - neb.sy[k];
-        if (dx > -3 && dx < 3 && dy > -3 && dy < 3) {
-            float s = neb.sl[k] * (dx == 0 || dy == 0 ? (dx == 0 && dy == 0 ? 1 : .35f) : 0);
-            a = mix(a, ink(255, 250, 235), sat(s));
-        }
-    }
-    return a;
 }
 
 /* -------------------------------------------------------------------------------------------- QUASICRYSTAL --- */
@@ -767,13 +710,21 @@ static void quasi_prep(int world, float e, float c)
     qc.k += (.22f + .22f * ten - qc.k) * minf(1, dt / 2);
     float cs[9], sn9[9];
     for (int d = 0; d < n; d++) cs[d] = vc(3.14159265f * d / n) * qc.k, sn9[d] = vs(3.14159265f * d / n) * qc.k;
-    for (int j = 0; j < 90; j++)
-        for (int i = 0; i < 120; i++) {
-            float X = (i - 60) * 2.f, Y = (j - 45) * 2.f, s = 0;
-            for (int d = 0; d < n; d++) s += vc(X * cs[d] + Y * sn9[d] + qc.ph * (d & 1 ? 1 : -1));
-            float v = s / n; /* -1 .. 1 */
-            qc.v[j][i] = (uint8_t)(255 * sat(.5f + .5f * v));
+    /* (each wave a column's part and a row's, by the sum's cosine: no sine at the cells) */
+    float (*const q)[120] = quick_tab(8);
+    for (int d = 0; d < n; d++)
+        for (int i = 0; i < 120; i++) q[d][i] = vc((i - 60) * 2.f * cs[d]), q[9 + d][i] = vs((i - 60) * 2.f * cs[d]);
+    const float k = 127.5f / n;
+    for (int j = 0; j < 90; j++) {
+        float s[120];
+        for (int i = 0; i < 120; i++) s[i] = 127.5f;
+        for (int d = 0; d < n; d++) {
+            const float a = (j - 45) * 2.f * sn9[d] + qc.ph * (d & 1 ? 1 : -1), cy = vc(a) * k, sy = vs(a) * k;
+            const float *cx = q[d], *sx = q[9 + d];
+            for (int i = 0; i < 120; i++) s[i] += cx[i] * cy - sx[i] * sy;
         }
+        for (int i = 0; i < 120; i++) qc.v[j][i] = (uint8_t)clampf(s[i], 0, 255);
+    }
 }
 static Ink quasi_px(int x, int y, float c)
 {

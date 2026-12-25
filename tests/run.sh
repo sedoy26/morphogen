@@ -47,6 +47,10 @@ echo "== the stars (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/stars_test.c -o "$OUT/stars_test" -lm
 "$OUT/stars_test" | tee "$OUT/stars.log" | tail -1
 grep -q "stars: all ok" "$OUT/stars.log" || { cat "$OUT/stars.log"; fail stars; }
+echo "== the picture's squares, and rows drawn at some pixels only (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/blocks_test.c -o "$OUT/blocks_test" -lm
+"$OUT/blocks_test" | tee "$OUT/blocks.log" | tail -1
+grep -q "blocks: all ok" "$OUT/blocks.log" || { cat "$OUT/blocks.log"; fail blocks; }
 echo "== the VISUALS page's picture settings (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/vistune_test.c -o "$OUT/vistune_test" -lm
 "$OUT/vistune_test" | tee "$OUT/vistune.log" | tail -1
@@ -55,7 +59,19 @@ echo "== the envelope and LFO ranges (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/ranges_test.c -o "$OUT/ranges_test" -lm
 "$OUT/ranges_test" | tee "$OUT/ranges.log" | tail -1
 grep -q "ranges: all ok" "$OUT/ranges.log" || { cat "$OUT/ranges.log"; fail ranges; }
-echo "== the sixteen scenes (ASan, UBSan)"
+echo "== the LFOs, the keys' times (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/lfo_test.c -o "$OUT/lfo_test" -lm
+"$OUT/lfo_test" | tee "$OUT/lfo.log" | tail -1
+grep -q "lfo: all ok" "$OUT/lfo.log" || { cat "$OUT/lfo.log"; fail lfo; }
+echo "== nothing done makes the sound jump (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/clicks_test.c -o "$OUT/clicks_test" -lm
+"$OUT/clicks_test" | tee "$OUT/clicks.log" | tail -1
+grep -q "clicks: all ok" "$OUT/clicks.log" || { cat "$OUT/clicks.log"; fail clicks; }
+echo "== the big controls, the director, the lines (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/director_test.c -o "$OUT/director_test" -lm
+"$OUT/director_test" | tee "$OUT/director.log" | tail -1
+grep -q "director: all ok" "$OUT/director.log" || { cat "$OUT/director.log"; fail director; }
+echo "== the twenty-four scenes (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/genres_test.c -o "$OUT/genres_test" -lm
 "$OUT/genres_test" | tee "$OUT/genres.log" | tail -1
 grep -q "genres: all ok" "$OUT/genres.log" || { cat "$OUT/genres.log"; fail genres; }
@@ -116,7 +132,7 @@ scenarios() {   # $1: the simulator
     $PY - "$HO/saved.img" "$HO/damaged.img" <<'PYEOF'
 import sys
 d = bytearray(open(sys.argv[1], "rb").read())
-for base in (0xFC000, 0xFD000, 0xDA000, 0xDB000):  # the session's sectors and the second eight's: bit errors all through
+for base in (0xFC000, 0xFD000, 0xDA000, 0xDB000, 0xD8000, 0xD9000):  # the session's sectors, the later scenes': bit errors all through
     for i in range(0x40, 0x400, 7):
         d[base + i] ^= 0x5A
 open(sys.argv[2], "wb").write(d)
@@ -133,10 +149,18 @@ PYEOF
     "$1" tests/host/v4load.txt "$HO" > "$HO/v4load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v4load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v4load.log" | head; fail "version-4 session"; }
     echo "  ok   a version-4 session (eight scenes) loads"
+    gunzip -c tests/host/v4b.img.gz > "$HO/v4b.img"
+    "$1" tests/host/v4bload.txt "$HO" > "$HO/v4bload.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v4bload.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v4bload.log" | head; fail "version-4 session, sixteen scenes"; }
+    echo "  ok   a version-4 session (sixteen scenes) loads"
+    gunzip -c tests/host/v5.img.gz > "$HO/v5.img"
+    "$1" tests/host/v5load.txt "$HO" > "$HO/v5load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v5load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v5load.log" | head; fail "version-5 session"; }
+    echo "  ok   a version-5 session loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"
     echo "  ok   damaged flash: refused, factory scenes, saves again"
-    for k in short garbage hostile hostile2; do
+    for k in short garbage hostile hostile2 hostile4 hostile5 hostile6; do
         $PY tests/forge_store.py "$HO/saved.img" "$HO/forged.img" $k
         "$1" tests/host/forged.txt "$HO" > "$HO/forged-$k.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/forged-$k.log" && fail "forged session: $k"

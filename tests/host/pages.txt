@@ -21,7 +21,7 @@ expect fx19 56
 tap ENV
 wait 60
 expect page 12
-# SEQ: PULSE, FIGURE, PHRASES, CYCLE, PULSE
+# SEQ: PULSE, FIGURE, PHRASES, LINES, CYCLE, PULSE
 tap SEQ
 wait 60
 expect page 20
@@ -66,6 +66,18 @@ expect fx30 41
 expect fx31 61
 tap SEQ
 wait 60
+expect page 27
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx43 46
+expect fx44 16
+expect fx45 1
+expect fx46 31
+tap SEQ
+wait 60
 expect page 10
 tap SEQ
 wait 60
@@ -95,6 +107,46 @@ expect fx35 46
 tap FX
 wait 60
 expect page 4
+# LFO on the ensemble: TONE, LFO 1, LFO 2, TONE
+tap LFO
+wait 60
+expect page 13
+tap LFO
+wait 60
+expect page 29
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx14 91
+expect fx15 1
+turn K4 40
+wait 100
+expect lfotarget 13
+shot page-lfo1.png
+tap LFO
+wait 60
+expect page 28
+turn K1 1
+turn K2 1
+turn K3 1
+turn K4 1
+wait 100
+expect fx60 91
+expect fx61 1
+expect fx62 1
+expect fx63 5
+shot page-lfo2.png
+turn K1 200
+wait 100
+expect fx60 200
+turn K4 20
+wait 100
+expect fx63 13
+tap LFO
+wait 60
+expect page 13
 # a grid layer focused: ENV is ENVELOPE then KEYS; SEQ its SEQUENCE (the pulse's pages the ensemble's)
 turn SELECT -3
 wait 60
@@ -113,7 +165,41 @@ wait 60
 expect page 1
 tap SEQ
 wait 60
+expect page 27
+tap SEQ
+wait 60
 expect page 1
+# its LFO, LFO 2 (each layer's own), LFO
+tap LFO
+wait 60
+expect page 7
+tap LFO
+wait 60
+expect page 28
+turn K2 3
+wait 100
+expect fx49 3
+expect fx61 1
+turn K4 20
+wait 100
+expect fx51 11
+tap LFO
+wait 60
+expect page 7
+turn K4 20
+wait 100
+expect lfotarget 11
+# from the ensemble's PULSE to a grid layer: SEQUENCE shown, the next press LINES (no press lost)
+turn SELECT 3
+tap SEQ
+wait 60
+expect page 20
+turn SELECT -3
+wait 60
+expect page 1
+tap SEQ
+wait 60
+expect page 27
 # SEL + SEQ still loads CONVERGENCE
 press SEL
 tap SEQ
@@ -121,3 +207,41 @@ release SEL
 wait 200
 expect gen 9
 expect sick 0
+# HOME: from another page its own; again MACROS, DIRECTOR, round; held for something else (the world), the page stays
+tap ENV
+tap HOME
+wait 60
+expect page 9
+tap HOME
+wait 60
+expect page 25
+turn K1 1
+turn K2 1
+turn K3 1
+wait 100
+expect fx36 51
+expect fx37 61
+expect fx38 51
+tap HOME
+wait 60
+expect page 26
+turn K1 1
+wait 100
+expect fx39 2
+turn K2 2
+wait 100
+expect fx40 3
+turn K2 -4
+wait 100
+expect fx40 7
+turn K1 -5
+wait 100
+expect fx39 0
+press HOME
+turn ALGO 1
+release HOME
+wait 60
+expect page 26
+tap HOME
+wait 60
+expect page 9

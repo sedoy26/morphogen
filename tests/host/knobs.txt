@@ -1,5 +1,5 @@
 # the knobs: one detent a turned slowly moves a value by 1 (it was 2); spun fast the steps grow (x2 from the 4th detent
-# in quick succession, x4 from the 10th, x8 from the 24th); the grid layers' ATTACK, RELEASE, LFO RATE, GATE go to 200
+# in quick succession, x4 from the 10th, x8 from the 24th); the grid layers' ATTACK, RELEASE, LFO RATE, GATE go to 250
 # (scene 1's layer A: ATTACK 8, RELEASE 42, LFO RATE 9, GATE 45), the ensemble's own (SWELL ...) stop at 100; kept by SAVE
 wait 600
 turn SELECT 1
@@ -29,21 +29,21 @@ turn K1 1
 wait 300
 expect attack 17
 # a fast spin, many detents in a frame: far, and the range's end
-turn K2 60
+turn K2 80
 wait 300
-expect release 200
+expect release 250
 turn K2 -2
 wait 300
-expect release 198
-turn K3 40
+expect release 248
+turn K3 60
 wait 300
-expect gate 200
+expect gate 250
 tap LFO
 wait 60
 expect page 7
-turn K1 40
+turn K1 60
 wait 300
-expect lforate 200
+expect lforate 250
 # the ensemble: SWELL stops at 100
 turn SELECT -1
 wait 50
@@ -54,14 +54,23 @@ expect page 12
 turn K1 60
 wait 300
 expect attack 100
+# KEYS: a minute's release; GLIDE to 200, a grid layer's DETUNE still 100
+tap ENV
+wait 60
+expect page 19
+turn K4 60
+wait 300
+expect fx19 200
+shot page-keys.png
 # SAVE keeps the further values
 tap SAVE
 wait 200
 expect save_rc 0
 reboot
 wait 800
+expect fx19 200
 turn SELECT 1
 wait 50
-expect release 198
-expect lforate 200
-expect gate 200
+expect release 248
+expect lforate 250
+expect gate 250

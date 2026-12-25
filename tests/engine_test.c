@@ -286,16 +286,16 @@ static void midi_test(void)
 static void scene_data_test(void)
 {
     morph_init(RATE);
-    enum { LP = 31, FIELDS = 32 + 4 * LP + 128 + 16 }; /* globals, 4 layers, patterns, the scene's effect values */
+    enum { LP = 31, FIELDS = 32 + 4 * LP + 128 + 64 }; /* globals, 4 layers, patterns, the scene's effect values */
     int n = FIELDS;
-    static int a[8][FIELDS];
-    for (int s = 0; s < 8; s++)
+    static int a[24][FIELDS];
+    for (int s = 0; s < 24; s++)
         for (int f = 0; f < n; f++) a[s][f] = morph_scene_get(s, f);
     morph_init(RATE);
-    for (int s = 0; s < 8; s++)
+    for (int s = 0; s < 24; s++)
         for (int f = 0; f < n; f++) morph_scene_set(s, f, a[s][f]);
     int same = 1;
-    for (int s = 0; s < 8; s++)
+    for (int s = 0; s < 24; s++)
         for (int f = 0; f < n; f++) same &= morph_scene_get(s, f) == a[s][f];
     CHECK(same, "scene data round trip");
     morph_scene_set(2, 32 + 0, 99);  /* MACHINE out of range (16 timbres for an ensemble) */
@@ -304,13 +304,14 @@ static void scene_data_test(void)
     morph_scene_set(2, 32 + 29, 9);                 /* OCTAVE: 0 .. 4 */
     morph_scene_set(2, 32 + 4 * LP + 128 + 3, 50);  /* echo TIME: 0 .. 4 */
     morph_scene_set(2, 32 + 4 * LP + 128 + 4, 300); /* echo FEEDBACK: 0 .. 95 */
-    CHECK(morph_scene_get(2, 32) == 15 && morph_scene_get(2, 16) == 7 && /* (the last form, DARK) */ morph_scene_get(2, 37) == 1 &&
+    CHECK(morph_scene_get(2, 32) == 15 && morph_scene_get(2, 16) == 9 && /* (the last form, LAMENT) */ morph_scene_get(2, 37) == 1 &&
               morph_scene_get(2, 32 + 29) == 4 && morph_scene_get(2, 32 + 4 * LP + 128 + 3) == 4 &&
               morph_scene_get(2, 32 + 4 * LP + 128 + 4) == 95,
           "scene data clamped");
-    morph_scene_set(0, 32 + 4 * LP + 128 + 14, 60); /* a spare value */
+    morph_scene_set(0, 32 + 4 * LP + 128 + 47, 60); /* the spare value */
+    morph_scene_set(0, 32 + 4 * LP + 128 + 48, 250); /* a second LFO's RATE: 0 .. 200 */
     CHECK(morph_scene_get(0, 32 + 4 * LP + 128 + 0) > 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 7) == 0 &&
-              morph_scene_get(0, 32 + 4 * LP + 128 + 14) == 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 36) == 0 &&
+              morph_scene_get(0, 32 + 4 * LP + 128 + 47) == 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 48) == 200 && morph_scene_get(0, 32 + 4 * LP + 128 + 64) == 0 &&
               morph_scene_get(0, 32 + 4 * LP + 128 + 16) == 12, /* (past the end: 0; the keys' ATTACK, factory) */
           "scene hall data present, bounded");
     printf("scenes: data round trip and clamping\n");
@@ -329,14 +330,14 @@ static void fuzz_test(int rounds)
     morph_set(G_TOGGLE, 1);
     for (int r = 0; r < rounds; r++) {
         switch (rnd(9)) {
-        case 0: morph_set(rnd(80) - 5, rnd(70000) - 1000); break;
-        case 1: morph_layer_set(rnd(6) - 1, rnd(30) - 2, rnd(300) - 100); break;
+        case 0: morph_set(rnd(125) - 5, rnd(70000) - 1000); break;
+        case 1: morph_layer_set(rnd(6) - 1, rnd(33) - 2, rnd(300) - 100); break;
         case 2: morph_midi(0x80 + rnd(0x80), rnd(128), rnd(128)); break;
         case 3: morph_fx(rnd(13) - 1, rnd(2)); break;
-        case 4: morph_scene(rnd(10) - 1, rnd(2)); break;
+        case 4: morph_scene(rnd(26) - 1, rnd(2)); break;
         case 5: morph_local(rnd(128), rnd(128)); break;
         case 6: morph_capture(rnd(20) - 2, rnd(2)); break;
-        case 7: morph_scene_set(rnd(9), rnd(400) - 20, rnd(70000) - 1000); break;
+        case 7: morph_scene_set(rnd(25), rnd(400) - 20, rnd(70000) - 1000); break;
         case 8: morph_convergence_preset(); break;
         }
         if (rnd(50) == 0) morph_midi(0xf8, 0, 0);
