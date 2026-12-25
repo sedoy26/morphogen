@@ -118,8 +118,13 @@ echo "== the emulator page's help"
 $PY tests/help_check.py > "$OUT/help.log" 2>&1 || { cat "$OUT/help.log"; fail "emulator help"; }
 tail -1 "$OUT/help.log"
 
+echo "== the update screen (ASan, UBSan)"
+cc -std=c11 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+   -Iapp/boot -Ibase/bsp/loader tests/ldr_screen_test.c -o "$OUT/ldr_screen_test"
+"$OUT/ldr_screen_test" "$OUT" || fail "update screen"
+
 echo "== FM-1 build and its checks"
-$PY base/tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }
+$PY tools/build.py app > "$OUT/build.log" 2>&1 || { tail -30 "$OUT/build.log"; fail "device build"; }
 grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
@@ -172,14 +177,14 @@ PYEOF
 }
 
 echo "== host simulator"
-$PY base/tools/build.py app --host > "$OUT/host-build.log" 2>&1 || fail "host build"
+$PY tools/build.py app --host > "$OUT/host-build.log" 2>&1 || fail "host build"
 scenarios app/build/host/morphogen_host
 
 echo "== host simulator, ASan and UBSan"
-CC="$PWD/tests/cc-san.sh" $PY base/tools/build.py app --host > "$OUT/host-san-build.log" 2>&1 || fail "host build (sanitizers)"
+CC="$PWD/tests/cc-san.sh" $PY tools/build.py app --host > "$OUT/host-san-build.log" 2>&1 || fail "host build (sanitizers)"
 mv app/build/host/morphogen_host app/build/host/morphogen_host_san
 scenarios app/build/host/morphogen_host_san
-$PY base/tools/build.py app --host > /dev/null 2>&1
+$PY tools/build.py app --host > /dev/null 2>&1
 
 echo "== browser emulator"
 if [ -f "$HOME/emsdk/emsdk_env.sh" ]; then
@@ -187,7 +192,7 @@ if [ -f "$HOME/emsdk/emsdk_env.sh" ]; then
     . "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
 fi
 if command -v emcc > /dev/null; then
-    $PY base/tools/build.py app --web > "$OUT/web-build.log" 2>&1 || fail "web build"
+    $PY tools/build.py app --web > "$OUT/web-build.log" 2>&1 || fail "web build"
     $PY tests/help_check.py app/build/emu/index.html > "$OUT/help-built.log" 2>&1 || { cat "$OUT/help-built.log"; fail "emulator help (built)"; }
     $NODE tests/emu_test.mjs | tee "$OUT/emu.log" | tail -3
     grep -q "FAIL" "$OUT/emu.log" && fail emulator

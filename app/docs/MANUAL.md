@@ -35,6 +35,10 @@ To put it on an FM-1:
 3. Press Install and allow MIDI when the browser asks.
 4. Leave the cable in until it says it is done. It takes about a minute.
 
+![The update screen at 42 percent: a dark fractal lit from below, UPDATING, DO NOT UNPLUG, DO NOT POWER OFF](img/update.png "The fractal lights up as the update is written")
+
+That picture is the progress bar. When it is fully lit, the FM-1 restarts, and the same picture greets you at every power-on.
+
 From a terminal, use `python3 base/tools/fm1_install.py morphogen-VERSION.fwsc` in the source repository.
 
 You can go back at any time. The installer's last section puts M-VAVE's own firmware back, and any other FM-1 firmware installs over this one. MORPHOGEN can't read projects or samples made with another firmware, so save those first. You install at your own risk.

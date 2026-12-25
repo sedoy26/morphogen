@@ -30,8 +30,12 @@ printf '%s\n' ${TESTS:-engine clicks deep director genres blocks lfo harmony mel
     xargs -P "$N" -I{} sh "$OUT/one.sh" {}
 [ ! -e "$OUT/failed" ] || exit 1
 [ -z "${TESTS:-}" ] || exit 0
+echo "== the update screen"
+cc -std=c11 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+   -Iapp/boot -Ibase/bsp/loader tests/ldr_screen_test.c -o "$OUT/ldr_screen_test"
+"$OUT/ldr_screen_test" "$OUT" || exit 1
 echo "== the simulator"
-$PY base/tools/build.py app --host > "$OUT/host-build.log" 2>&1 || { tail -20 "$OUT/host-build.log"; exit 1; }
+$PY tools/build.py app --host > "$OUT/host-build.log" 2>&1 || { tail -20 "$OUT/host-build.log"; exit 1; }
 for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs visuals; do
     app/build/host/morphogen_host tests/host/$t.txt "$OUT" > "$OUT/$t.log" 2>&1 || true
     grep "FAIL\|ERROR" "$OUT/$t.log" && exit 1

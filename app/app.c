@@ -616,6 +616,27 @@ extern int (*morph_par_busy)(void);
 extern int morph_pipe;
 extern uint32_t (*morph_clock)(void);
 extern int (*morph_par_wait)(void);
+/* power-on, before anything else runs: the picture an update ends on (boot/dendrite.h), its rows lit from the foot up as
+ * the update lights them, and the name */
+#include "boot/dendrite.h"
+void app_splash(void)
+{
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    for (uint32_t top = DEN_ROWS; top;) {
+        uint32_t n = top < 4u ? top : 4u;
+        top -= n;
+        cv_begin(240, n, C_BLACK);
+        for (uint32_t k = 0; k < n; k++) den_row(top + k, 256, 1, cv_px + k * 240u);
+        cv_blit(0, top);
+    }
+    cv_begin(240, 24, C_BLACK);
+    cv_text((240 - text_w(&FONT_M, APP_NAME)) / 2, 0, &FONT_M, APP_NAME, C_WHITE);
+    cv_blit(0, 182);
+    cv_begin(240, 15, C_BLACK);
+    cv_text((240 - text_w(&FONT_XS, "IT WRITES, YOU STEER")) / 2, 0, &FONT_XS, "IT WRITES, YOU STEER", C_GRAY);
+    cv_blit(0, 212);
+}
+
 void app_init(void)
 {
     morph_init(44100);

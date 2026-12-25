@@ -305,9 +305,9 @@ navigation.
 ```
 base/tools/setup_toolchain.sh             # once: JieLi toolchain, SDK, node, venv (Docker)
 tests/run.sh                              # everything below
-base/.venv/bin/python base/tools/build.py app          # app/build/morphogen.fwsc
-base/.venv/bin/python base/tools/build.py app --host   # app/build/host/morphogen_host SCRIPT OUTDIR
-base/.venv/bin/python base/tools/build.py app --web    # app/build/emu (emcc: ~/emsdk)
+base/.venv/bin/python tools/build.py app          # app/build/morphogen.fwsc
+base/.venv/bin/python tools/build.py app --host   # app/build/host/morphogen_host SCRIPT OUTDIR
+base/.venv/bin/python tools/build.py app --web    # app/build/emu (emcc: ~/emsdk)
 ```
 
 `tests/run.sh` runs: the engine under ASan/UBSan (every scene's progression metrics, sync, MIDI, governor,

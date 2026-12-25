@@ -3,7 +3,7 @@
 """MORPHOGEN's site: fm1-base's (tools/make_site.py: the installer, the manual, the emulator), with the front page
 (app/site/index.html), the cheat sheet and the guided tour in the emulator (app/site/tour.js) put in.
 
-  tools/site.py PACKAGE VERSION OUT_DIR      (the package: base/tools/build.py app --release VERSION; the emulator: --web)
+  tools/site.py PACKAGE VERSION OUT_DIR      (the package: tools/build.py app --release VERSION; the emulator: --web)
   python3 -m http.server -d OUT_DIR          then http://localhost:8000"""
 import html
 import re

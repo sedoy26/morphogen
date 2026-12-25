@@ -6,7 +6,7 @@
   tools/media.py screens   app/docs/img/*.png: the pages the manual shows; docs/card.png: the hub's card
   tools/media.py video     app/site/img/morphogen.mp4: a minute of it, the FM-1's sound and screen
 
-First: base/.venv/bin/python base/tools/build.py app --host. Needs Pillow and ffmpeg."""
+First: base/.venv/bin/python tools/build.py app --host. Needs Pillow and ffmpeg."""
 import re
 import subprocess
 import sys
