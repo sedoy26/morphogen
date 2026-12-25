@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+uint16_t *morph_scratch(uint32_t *bytes);
 void morph_init(int rate);
 void morph_set(int id, int value);
 int morph_get(int id);

@@ -35,9 +35,9 @@ To put it on an FM-1:
 3. Press Install and allow MIDI when the browser asks.
 4. Leave the cable in until it says it is done. It takes about a minute.
 
-![The update screen at 42 percent: a dark fractal lit from below, UPDATING, DO NOT UNPLUG, DO NOT POWER OFF](img/update.png "The fractal lights up as the update is written")
+![The update screen at 42 percent: a fractal island with half-grown branches, UPDATING, DO NOT UNPLUG, DO NOT POWER OFF](img/update.png "The branches grow as the update is written")
 
-That picture is the progress bar. When it is fully lit, the FM-1 restarts, and the same picture greets you at every power-on.
+That picture is the progress bar: a bare island at 0 percent, every branch at 100. Then the FM-1 restarts, and the same picture grows again at every power-on.
 
 From a terminal, use `python3 base/tools/fm1_install.py morphogen-VERSION.fwsc` in the source repository.
 

@@ -1,14 +1,15 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 Charles Vestal (felucca-bsp loader/ldr_screen.c, which this replaces: the panel, the glyphs, the
  * states), the MORPHOGEN authors (the picture) */
-/* The update loader's screen, MORPHOGEN's. The picture of the power-on screen (app/boot/dendrite.h) stands dark and
- * lights up from below as the app is written: it is the progress bar. Under it "UPDATING" and the percentage, "DO NOT
- * UNPLUG", "DO NOT POWER OFF". Until the host starts, a band of light climbs through the dark picture (the loader
- * waits, alive). Mid-install, a host silent for 2 s: "USB LOST", "RECONNECT THE CABLE", the light and the percentage
- * kept; its next frame turns the lines back. At the end "DONE", "RESTARTING", without the power warning, and the FM-1
+/* The update loader's screen, MORPHOGEN's. The picture of the power-on screen (app/boot/dendrite.h) grows as the
+ * app is written: it is the progress bar. At 0 % there is the island alone, at 100 % all its branches. Under it
+ * "UPDATING" and the percentage, "DO NOT UNPLUG", "DO NOT POWER OFF". Until the host starts, the island's rim breathes
+ * (the loader waits, alive). Mid-install, a host silent for 2 s: "USB LOST", "RECONNECT THE CABLE", the picture and the
+ * percentage kept; its next frame turns the lines back. At the end "DONE", "RESTARTING", without the power warning, and the FM-1
  * starts with the same picture. Drawn only when something changes.
  * tools/build.py puts this file in the place of felucca-bsp's when it builds the loader; the rest of the loader, all
  * that touches the flash, is felucca-bsp's as it is. The functions loader.c calls are the same five.
+ * The picture is drawn a row at a time between the USB polls, only the pixels that change: a row is 0.3 ms at most.
  * Part of loader.c's single unit; every buffer is in RAM (the SPI DMA reads RAM only). */
 #ifndef LDR_SCREEN_TEST                             /* (tests/ldr_screen_test.c brings a model of the panel) */
 #include "../boards/fm1/fm1_lcd_hw.h"
@@ -19,22 +20,33 @@
 #define SCR_BG 0x0000u
 #define SCR_FG 0xFFFFu
 #define SCR_HI 0xFDEBu                              /* amber */
-#define SCR_DIM 72u                                 /* the picture before its light, of 256 */
 #define SCR_BIG_Y 177u
 #define SCR_BIG_X 12u
 #define SCR_PC_X 162u
 #define SCR_SMALL_Y 203u
 #define SCR_POWER_Y 222u
 #define SCR_LOST_POLLS 4000u                        /* 2 s of loader.c's 0.5 ms USB polls without a frame */
-#define SCR_BAND_POLLS 100u                         /* before the install, the band climbs a row every 50 ms of polls */
-#define SCR_BAND_H 20u
+#define SCR_BREATH_POLLS 100u                       /* before the install, a step of the rim's breath: 50 ms of polls */
+#define SCR_BREATH 48u                              /* its deepest, of DEN_FULL */
+#define SCR_ROW_POLLS 4u                            /* a row of the picture every 2 ms of polls */
+/* the picture, its distances and their costs (114 KB): the RAM between the loader's own (it ends below: tools/build.py checks) and its
+ * stacks, which nothing else uses here */
+#ifndef LDR_SCREEN_TEST
+#define SCR_PIC ((uint16_t *)0x01C20000u)
+#else
+static uint16_t scr_test_ram[240u * DEN_ROWS + DEN_W * DEN_H * 3u / 2u];
+#define SCR_PIC scr_test_ram
+#endif
+#define SCR_FAR (SCR_PIC + 240u * DEN_ROWS)
 
 static uint16_t scr_strip[240u * 21u];              /* one line of text, byte-swapped (the panel takes MSB first) */
 static uint8_t scr_small[14];                       /* 14: a gamma curve (fm1_lcd_init.h) */
-static uint32_t scr_shown;                          /* rows lit, from the picture's foot */
+static uint16_t scr_was[240];                       /* a row as it stands on the panel */
+static uint16_t scr_rows[DEN_ROWS];                 /* each row's level on the panel */
+static uint32_t scr_level, scr_next;                /* the level wanted; the row to look at next */
 static uint32_t scr_pc;                             /* the percentage drawn */
 static uint32_t scr_quiet;                          /* polls since the host's last frame */
-static uint32_t scr_wait, scr_band;                 /* polls waiting; the band's steps up from the foot */
+static uint32_t scr_wait, scr_breath;               /* polls waiting; the breath's step */
 static uint8_t scr_on, scr_armed;                   /* armed: an install has started */
 static uint8_t scr_state;                           /* 0 updating, 1 USB lost, 2 done */
 
@@ -170,32 +182,29 @@ static void scr_percent(uint32_t pc)                /* "0%" .. "100%", its end a
     scr_text(SCR_PC_X, SCR_BIG_Y, t, 3, 4, (4u - (uint32_t)(p - t)) * 18u, SCR_HI);
 }
 
-/* the picture's row, k up from its foot */
-static void scr_row(uint32_t k, uint32_t lit, int fine)
+/* the next row that is not at the level yet, its changed pixels; 0: all are */
+static int scr_paint(void)
 {
-    uint32_t y = DEN_ROWS - 1u - k;
-    den_row(y, lit, fine, scr_strip);
-    scr_window(0, y, 239, y);
-    scr_data(scr_strip, 480);
-}
-
-/* the waiting band, one row up: its head lights a row, its tail darkens one; past the top it starts again */
-static void scr_band_step(void)
-{
-    if (scr_band < DEN_ROWS)
-        scr_row(scr_band, 256, 0);
-    if (scr_band >= SCR_BAND_H)
-        scr_row(scr_band - SCR_BAND_H, SCR_DIM, 0);
-    if (++scr_band >= DEN_ROWS + SCR_BAND_H)
-        scr_band = 0;
-}
-
-static void scr_band_clear(void)
-{
-    uint32_t k = scr_band > SCR_BAND_H ? scr_band - SCR_BAND_H : 0u;
-    for (; k < scr_band && k < DEN_ROWS; k++)
-        scr_row(k, SCR_DIM, 0);
-    scr_band = 0;
+    uint32_t n;
+    for (n = 0; n < DEN_ROWS; n++) {
+        uint32_t y = scr_next, x0 = 0, x1 = 240;
+        scr_next = y + 1u < DEN_ROWS ? y + 1u : 0u;
+        if (scr_rows[y] == scr_level)
+            continue;
+        den_line(SCR_PIC, SCR_FAR, y, scr_rows[y], scr_was);
+        den_line(SCR_PIC, SCR_FAR, y, scr_level, scr_strip);
+        scr_rows[y] = (uint16_t)scr_level;
+        while (x0 < x1 && scr_was[x0] == scr_strip[x0])
+            x0++;
+        while (x1 > x0 && scr_was[x1 - 1u] == scr_strip[x1 - 1u])
+            x1--;
+        if (x0 < x1) {
+            scr_window(x0, y, x1 - 1u, y);
+            scr_data(scr_strip + x0, (x1 - x0) * 2u);
+        }
+        return 1;
+    }
+    return 0;
 }
 
 static void ldr_screen_init(void)
@@ -216,27 +225,34 @@ static void ldr_screen_init(void)
             scr_data(scr_small, c[1]);
     }
     scr_fill(0, 0, 240, 240, SCR_BG);
-    for (i = 0; i < DEN_ROWS; i++)
-        scr_row(i, SCR_DIM, 0);
+    den_make(SCR_PIC, SCR_FAR, (uint8_t *)(SCR_FAR + DEN_W * DEN_H), 0);
+    for (i = 0; i < DEN_ROWS; i++) {
+        den_line(SCR_PIC, SCR_FAR, i, 0, scr_strip);
+        scr_rows[i] = 0;
+        scr_window(0, i, 239, i);
+        scr_data(scr_strip, 480);
+    }
     scr_lines("UPDATING", "DO NOT UNPLUG", 1);
     scr_percent(0);
     scr_cmd(0x29);                                  /* DISPON */
     scr_on = 1;
 }
 
-/* the light and the percentage only grow: a resumed install starts below what is shown and keeps it */
+/* the picture and the percentage only grow: a resumed install starts below what is shown and keeps it */
 static void ldr_screen_progress(uint32_t done, uint32_t total)
 {
-    uint32_t rows, pc;
+    uint32_t level, pc, i;
     if (!scr_on || !total)
         return;
-    if (!scr_armed)                                 /* the install starts: the band goes */
-        scr_band_clear();
+    if (!scr_armed)                                 /* the install starts: the breath ends */
+        scr_level = 0;
     scr_armed = 1;
-    rows = done >= total ? DEN_ROWS : done * DEN_ROWS / total;     /* < 2^32: total <= 2 MiB */
+    level = done >= total ? DEN_FULL : done / 16u * DEN_FULL / (total / 16u + 1u);     /* < 2^32: total <= 2 MiB */
     pc = done >= total ? 100u : done * 100u / total;
-    for (; scr_shown < rows; scr_shown++)
-        scr_row(scr_shown, 256, 1);
+    if (level > scr_level)
+        scr_level = level;
+    for (i = 0; i < 12u && scr_paint(); i++)     /* (4 ms at most, by a sector that takes 50 or more) */
+        ;
     if (pc > scr_pc) {
         scr_percent(pc);
         scr_pc = pc;
@@ -253,19 +269,23 @@ static void ldr_screen_heard(void)
     }
 }
 
-/* one USB poll (0.5 ms) without a frame: before the install the band climbs; an install whose host stays silent 2 s is
+/* one USB poll (0.5 ms) without a frame: before the install the rim breathes; an install whose host stays silent 2 s is
  * shown lost, once */
 static void ldr_screen_tick(void)
 {
     if (!scr_on)
         return;
     if (!scr_armed) {
-        if (++scr_wait >= SCR_BAND_POLLS) {
-            scr_wait = 0;
-            scr_band_step();
+        if (++scr_wait % SCR_BREATH_POLLS == 0u) {
+            scr_breath = scr_breath < 47u ? scr_breath + 1u : 0u;
+            scr_level = (scr_breath < 24u ? scr_breath : 48u - scr_breath) * SCR_BREATH / 24u;
         }
+        if (scr_wait % SCR_ROW_POLLS == 0u)
+            scr_paint();
         return;
     }
+    if (++scr_wait % SCR_ROW_POLLS == 0u)
+        scr_paint();
     if (scr_state || ++scr_quiet < SCR_LOST_POLLS)
         return;
     scr_state = 1;
@@ -278,6 +298,8 @@ static void ldr_screen_done(void)
     if (!scr_on)
         return;
     ldr_screen_progress(1, 1);
+    while (scr_paint())
+        ;
     scr_state = 2;
     scr_lines("DONE", "RESTARTING", 0);
 }

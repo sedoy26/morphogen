@@ -10,7 +10,7 @@ The first release for the FM-1 itself.
 - The pulse, phrases that sing a motif, a director that plays the long arc, and MACROS for the whole piece.
 - A long hall, a tempo echo, four illusions, two LFOs a layer.
 - 29 visual worlds at the screen's own resolution, with six effects over them.
-- A fractal at power-on, computed there and then. The same one lights up from below while an update is written.
+- A fractal that grows its branches at power-on, computed there and then. While an update is written, the same one grows with it.
 - Follows a MIDI clock; scenes by Program Change; CCs for the big controls.
 - A guided first five minutes in the browser version.
 

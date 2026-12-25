@@ -4,7 +4,7 @@
 2. The version is in `CHANGELOG.md` and the README's install line. If a page or a picture changed: `./build.sh --host`, then `python3 tools/media.py`.
 3. On a real FM-1, with the release build (`./build.sh --release X.Y.Z`):
    - it installs over M-VAVE's V15 and over another firmware;
-   - the update screen lights up from below to 100 %, and the same picture shows at power-on; with the cable pulled mid-way it says USB LOST, and goes on when it is back;
+   - the update screen grows from a bare island at 0 % to all its branches at 100 %, and the same picture grows at power-on; with the cable pulled mid-way it says USB LOST, and goes on when it is back;
    - another firmware installs over it, and so does V15;
    - every scene plays, and SEL + GLO shows no drops that weren't there before;
    - a session saved with the version before still loads.

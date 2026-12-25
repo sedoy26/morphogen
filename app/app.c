@@ -616,25 +616,41 @@ extern int (*morph_par_busy)(void);
 extern int morph_pipe;
 extern uint32_t (*morph_clock)(void);
 extern int (*morph_par_wait)(void);
-/* power-on, before anything else runs: the picture an update ends on (boot/dendrite.h), its rows lit from the foot up as
- * the update lights them, and the name */
+/* power-on, before anything else runs: the picture an update grows (boot/dendrite.h) grows here in a second, over the
+ * name. It is computed in the buffer the worlds use later, given back empty. After a start that failed it stands there at
+ * once, whole: as little as possible between the power switch and safe mode */
 #include "boot/dendrite.h"
+#define GROW_MS 1100u
 void app_splash(void)
 {
+    uint32_t bytes, whole = 1;
+    uint16_t *pic = morph_scratch(&bytes), *far = pic + 240u * DEN_ROWS;
+    _Static_assert(sizeof cv_px >= DEN_W * DEN_H, "the canvas holds den_make's costs");
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    for (uint32_t top = DEN_ROWS; top;) {
-        uint32_t n = top < 4u ? top : 4u;
-        top -= n;
-        cv_begin(240, n, C_BLACK);
-        for (uint32_t k = 0; k < n; k++) den_row(top + k, 256, 1, cv_px + k * 240u);
-        cv_blit(0, top);
-    }
     cv_begin(240, 24, C_BLACK);
     cv_text((240 - text_w(&FONT_M, APP_NAME)) / 2, 0, &FONT_M, APP_NAME, C_WHITE);
     cv_blit(0, 182);
     cv_begin(240, 15, C_BLACK);
     cv_text((240 - text_w(&FONT_XS, "IT WRITES, YOU STEER")) / 2, 0, &FONT_XS, "IT WRITES, YOU STEER", C_GRAY);
     cv_blit(0, 212);
+    lcd_sync();
+    if (bytes < (240u * DEN_ROWS + DEN_W * DEN_H) * 2u) return;
+    den_make(pic, far, (uint8_t *)cv_px, 0);
+#ifndef PLAT_HOST
+    whole = last_start_failed();
+#endif
+    for (uint32_t from = plat_ticks24(), level = 0; level < DEN_FULL;) {
+        uint32_t ms = (plat_ticks24() - from) / 24000u;
+        level = whole || ms >= GROW_MS ? DEN_FULL : ms * DEN_FULL / GROW_MS;
+        for (uint32_t y = 0; y < DEN_ROWS; y += 20u) {
+            uint32_t n = DEN_ROWS - y < 20u ? DEN_ROWS - y : 20u;
+            cv_begin(240, n, C_BLACK);
+            for (uint32_t k = 0; k < n; k++) den_line(pic, far, y + k, level, cv_px + k * 240u);
+            cv_blit(0, y);
+        }
+    }
+    lcd_sync();
+    for (uint32_t i = 0; i < 240u * DEN_ROWS + DEN_W * DEN_H; i++) pic[i] = 0;
 }
 
 void app_init(void)

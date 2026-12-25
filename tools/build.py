@@ -51,6 +51,10 @@ def build_loader():
         raise SystemExit("tools/build.py: fm1-base builds its loader another way now: app/loader is not in it")
     if len(ota) > STAGE_MAX:
         raise SystemExit(f"loader: {len(ota)} B packed, over the {STAGE_MAX} B an installed firmware stages")
+    syms = plain_tc_all(("common/bin/objdump", "-t", b.LDR / "loader.elf"))[0]
+    end = [int(ln.split()[0], 16) for ln in syms.splitlines() if ln.rstrip().endswith("_bss_end")]
+    if len(end) != 1 or end[0] > 0x01C20000:
+        raise SystemExit("loader: its RAM runs into the picture's (app/loader/ldr_screen.c SCR_PIC)")
     print(f"loader: MORPHOGEN's screen; {STAGE_MAX - len(ota)} B under what an installed firmware stages")
     return ota
 

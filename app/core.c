@@ -2255,3 +2255,9 @@ void morph_scene_set(int s, int field, int value)
     }
     p->valid = 1;
 }
+/* the worlds' buffer, for the power-on picture before morph_init (app.c app_splash, which leaves it zeroed) */
+uint16_t *morph_scratch(uint32_t *bytes)
+{
+    *bytes = sizeof pool;
+    return (uint16_t *)&pool;
+}
