@@ -1,0 +1,135 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0. The front page; tools/site.py fills in {{VERSION}}, {{PKG}}, {{SCENES}}, {{WORLDS}}. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MORPHOGEN for the M-VAVE FM-1</title>
+<meta name="description" content="Free firmware that turns the M-VAVE FM-1 into a synth that writes its own music, and lets you steer. Play it here in the browser.">
+<meta property="og:title" content="MORPHOGEN for the M-VAVE FM-1">
+<meta property="og:description" content="A synth that writes its own music, and lets you steer. Play it in the browser.">
+<meta property="og:image" content="{{SITE}}img/world-hyperbolic.jpg">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root { --ground: #0b0c12; --raised: #14161f; --line: #2a2d3a; --ink: #f4eee2; --soft: #aeb0bd; --amber: #f0a63c; color-scheme: dark; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 1.0625rem/1.6 "Barlow", "Helvetica Neue", Arial, sans-serif; }
+.wrap { max-width: 1120px; margin: 0 auto; padding-inline: 20px; }
+a { color: var(--amber); }
+:focus-visible { outline: 3px solid #8fb4ff; outline-offset: 3px; }
+h1, h2, h3 { font-family: "Barlow Semi Condensed", "Barlow", sans-serif; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2.2rem, 5.4vw, 4rem); line-height: 1.05; font-weight: 700; max-width: 17ch; }
+h2 { font-size: clamp(1.6rem, 3.2vw, 2.3rem); line-height: 1.15; font-weight: 700; }
+p { margin: 0; max-width: 62ch; }
+.soft { color: var(--soft); }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.5rem; padding-block: 1.1rem; }
+nav b { font: 700 1.15rem "Barlow Semi Condensed", sans-serif; letter-spacing: .04em; margin-right: auto; }
+nav a { color: var(--ink); text-decoration: none; padding-block: .4rem; }
+nav a:hover { color: var(--amber); }
+.hero { padding-block: clamp(1.2rem, 4vw, 3rem) 1.6rem; display: grid; gap: 1.1rem; }
+@media (min-width: 900px) { .hero { grid-template-columns: 1.15fr 1fr; column-gap: 3rem; align-items: end; padding-block: 1.6rem 1.8rem; } }
+.cta { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; margin-top: 1rem; }
+.btn { display: inline-flex; align-items: center; min-height: 46px; padding: 0 1.3rem; border-radius: 10px; border: 1px solid var(--soft); color: var(--ink); text-decoration: none; font-weight: 600; }
+.btn.main { background: var(--amber); border-color: var(--amber); color: #1d1204; }
+.btn:hover { filter: brightness(1.12); }
+#fm1 { display: block; width: 100%; border: 0; height: 900px; border-radius: 14px; }
+section { padding-block: clamp(2.8rem, 7vw, 5rem) 0; }
+section > .wrap { display: grid; gap: 1.1rem; }
+.voices { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); }
+.scenes { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.scenes li { background: var(--ground); }
+.scenes button { width: 100%; height: 100%; min-height: 84px; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: .8rem 1rem .9rem; cursor: pointer; display: flex; flex-direction: column; justify-content: flex-start; }
+.scenes button:hover { background: var(--raised); }
+.scenes button:focus-visible { outline-offset: -3px; }
+.scenes [aria-pressed="true"] { background: var(--raised); box-shadow: inset 3px 0 0 var(--amber); }
+.scenes b { display: block; font: 600 1.1rem "Barlow Semi Condensed", sans-serif; }
+.scenes span { color: var(--soft); font-size: .94rem; line-height: 1.35; display: block; }
+.worlds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 200px), 1fr)); gap: 12px; margin-top: .4rem; }
+.worlds figure { margin: 0; }
+.worlds video { display: block; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; image-rendering: pixelated; }
+.worlds figcaption { color: var(--soft); font-size: .9rem; padding-top: .35rem; }
+.film { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 14px; border: 1px solid var(--line); background: #000; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1.4rem 2.6rem; }
+.two h3 { font-size: 1.2rem; margin-bottom: .25rem; }
+ol { padding-left: 1.3rem; margin: 0; max-width: 62ch; }
+li + li { margin-top: .35rem; }
+.scenes li + li { margin: 0; }
+footer { margin-top: clamp(3rem, 8vw, 6rem); border-top: 1px solid var(--line); padding-block: 1.8rem 3rem; font-size: .94rem; color: var(--soft); }
+footer p + p { margin-top: .6rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Site"><b>MORPHOGEN</b><a href="#play">Play</a><a href="#scenes">Scenes</a><a href="manual/">Manual</a><a href="cheatsheet.html">Cheat sheet</a><a href="{{REPO}}">Source</a></nav>
+<header class="hero">
+  <h1>A synth that writes its own music, and lets you steer.</h1>
+  <div>
+  <p class="soft">MORPHOGEN is free firmware for the M-VAVE FM-1. Press PLAY and it starts composing. Hold a key and it follows you. The one below is real: the FM-1's own code, running in your browser.</p>
+  <div class="cta"><a class="btn main" href="#play">Play it now</a><a class="btn" href="install/">Install {{VERSION}} on an FM-1</a></div>
+  </div>
+</header>
+</div>
+<main>
+<div class="wrap" id="play"><iframe id="fm1" src="emu/?embed=1" title="MORPHOGEN on a virtual FM-1, with a guided first five minutes" allow="autoplay; midi"></iframe></div>
+
+<section><div class="wrap">
+  <h2>Six voices drift apart, then meet on the chord</h2>
+  <p>This is 36 seconds of the scene CONVERGENCE, drawn from the engine itself. Each line is one voice's pitch. They wander through quarter tones and the harmonic series, and where the light falls they have come together on a chord. The steps are a voice breaking away to sing a phrase.</p>
+  <img class="voices" src="img/voices.svg" width="1100" height="420" alt="Six coloured lines wandering in pitch, drawing together at each chord, now and then one stepping out into a melody">
+</div></section>
+
+<section id="scenes"><div class="wrap">
+  <h2>24 scenes. Click one to hear it.</h2>
+  <p class="soft">Each has its own key, tuning, timbre, chords and rhythm. While music is playing, the new scene comes in at the next bar.</p>
+  <ul class="scenes">{{SCENES}}</ul>
+</div></section>
+
+<section><div class="wrap">
+  <h2>29 worlds, computed as you listen</h2>
+  <p class="soft">There are no stored pictures. Fractals, slime mould, sand on a plate, orbits: each is worked out live on the FM-1 and moved by the music. When the voices drift apart the picture dives in; when they settle it rises out.</p>
+  <div class="worlds">{{WORLDS}}</div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>One minute of it</h2>
+  <video class="film" controls preload="none" poster="img/film.jpg" src="img/morphogen.mp4" aria-label="A minute of MORPHOGEN: seven scenes with their pictures and sound"></video>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Put it on your FM-1</h2>
+  <div class="two">
+    <div><ol>
+      <li>Plug the FM-1 into your computer with a USB data cable and switch it on.</li>
+      <li>Open the <a href="install/">installer</a> in Chrome or Edge and press Install.</li>
+      <li>Leave it plugged in until it says it is done, about a minute.</li>
+      <li>Press PLAY.</li>
+    </ol></div>
+    <div><h3>You can go back</h3><p class="soft">The installer can put M-VAVE's own firmware back, and any other FM-1 firmware installs over this one. Save anything you care about first: a new firmware does not read the old one's projects. You install at your own risk.</p></div>
+  </div>
+  <div class="cta"><a class="btn main" href="install/">Open the installer</a><a class="btn" href="manual/">Read the manual</a><a class="btn" href="firmware/{{PKG}}">Download {{PKG}}</a></div>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <p>MPL-2.0, <a href="{{REPO}}">source on GitHub</a>. Built on <a href="https://github.com/charlesvestal/fm1-base">fm1-base</a> by Charles Vestal and <a href="https://github.com/hugelton/felucca-bsp">felucca-bsp</a> by Leo Kuroshita, Hügelton Instruments.</p>
+  <p>M-VAVE and FM-1 are trademarks of their owners. MORPHOGEN is not affiliated with M-VAVE.</p>
+</div></footer>
+<script>
+"use strict";
+const fm1 = document.getElementById("fm1"), still = matchMedia("(prefers-reduced-motion: reduce)");
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || e.source !== fm1.contentWindow || !e.data) return;
+  if (e.data.morphogenHeight) fm1.style.height = Math.min(1600, e.data.morphogenHeight) + "px";
+});
+for (const b of document.querySelectorAll(".scenes button")) b.addEventListener("click", () => {
+  for (const o of document.querySelectorAll(".scenes button")) o.setAttribute("aria-pressed", o === b);
+  fm1.contentWindow.postMessage({ morphogen: { scene: +b.dataset.scene } }, location.origin);
+  document.getElementById("play").scrollIntoView({ block: "start" });
+});
+const seen = new IntersectionObserver((es) => { for (const { target: v, isIntersecting: on } of es) { if (on && !still.matches) v.play().catch(() => {}); else v.pause(); } }, { rootMargin: "80px" });
+for (const v of document.querySelectorAll(".worlds video")) seen.observe(v);
+</script>
+</body>
+</html>

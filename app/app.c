@@ -1351,6 +1351,9 @@ static void draw_footer(void)
         int_text((int32_t)plat_xruns(), n);
         text_cat(t, n);
         x = cv_text(x + 8, 2, &FONT_XS, t, C_WHITE);
+    } else if (page_now() == P_VISUALS) {   /* the world's whole name: its column is too narrow for the long ones */
+        value_text(&pg->c[0], control_value(&pg->c[0]), t);
+        x = cv_text(x + 8, 2, &FONT_XS, t, C_WHITE);
     } else {
         text_cat(t, LAYER_NAME[f]);
         text_cat(t, " ");
@@ -1368,6 +1371,12 @@ static void draw_footer(void)
     for (int i = 0; i < 4; i++) {
         const control_t *c = &pg->c[i];
         value_text(c, control_value(c), t);
+        if (i < 3)                          /* never into the next value */
+            while (text_w(&FONT_XS, t) > 57) {
+                int n = 0;
+                while (t[n]) n++;
+                t[n - 1] = 0;
+            }
         cv_text(4 + i * 59, 13, &FONT_T, c->label, C_GRAY);
         cv_text(4 + i * 59, 24, &FONT_XS, t, C_WHITE);
     }

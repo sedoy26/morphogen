@@ -4,5 +4,4 @@ base/.toolchain/
 base/.venv/
 *.img
 .DS_Store
-firmware.json
 release/

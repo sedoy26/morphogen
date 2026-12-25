@@ -1,0 +1,21 @@
+name: Something is wrong
+description: A sound, a picture, a control or an install that doesn't do what it should
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "What did you do, what did you expect, and what did it do?" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, placeholder: "0.6.0" }
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes: { label: Where, options: ["On an FM-1", "In the browser", "While installing"] }
+    validations: { required: true }
+  - type: input
+    id: scene
+    attributes: { label: Scene and visual world, placeholder: "11 MINIMAL PULSE, NEBULA" }
+  - type: textarea
+    id: session
+    attributes: { label: Session or crash record, description: "From the browser: the Copy session button. From an FM-1 that restarted: python3 base/tools/fm1_remote.py crashes", render: text }

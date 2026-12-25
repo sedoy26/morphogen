@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "morphogen",
+  "name": "MORPHOGEN",
+  "author": "sedoy26",
+  "license": "MPL-2.0",
+  "tagline": "a synth that writes its own music, and lets you steer",
+  "description": "A generative synth that plays itself and follows you. Six microtonal voices drift apart and meet on every chord, over bass, lines and rhythms that keep changing. 24 scenes from dub techno to gamelan, 16 timbres, 8 space textures, a long hall, and 29 visual worlds computed as you listen. Runs alone or on a MIDI clock.",
+  "tags": ["synth", "generative", "sequencer", "ambient"],
+  "install": "https://sedoy26.github.io/morphogen/install/",
+  "site": "https://sedoy26.github.io/morphogen/",
+  "source": "https://github.com/sedoy26/morphogen",
+  "screenshot": "docs/card.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "second-core", "screen-reader"]
+  },
+  "credits": "Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita, Hügelton Instruments)."
+}

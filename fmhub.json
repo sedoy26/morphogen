@@ -1,0 +1,11 @@
+{
+  "what": "A synth that writes its own music, and lets you steer. Voices drift apart and meet on every chord, over bass, lines and rhythms that keep changing. 24 scenes from dub techno to gamelan, 16 timbres, space textures, and 29 visual worlds moved by the music. Follows a MIDI clock.",
+  "author": "sedoy26",
+  "kinds": ["synth"],
+  "play": "https://sedoy26.github.io/morphogen/emu/",
+  "cheat": "https://sedoy26.github.io/morphogen/cheatsheet.html",
+  "video": "https://sedoy26.github.io/morphogen/img/morphogen.mp4",
+  "image": "docs/card.png",
+  "color": "#F0A63C",
+  "sounds": "none"
+}
