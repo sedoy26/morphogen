@@ -42,6 +42,7 @@ static int setup(int scene, int t, int a, int d, int s, int r)
     morph_set(70 + FX_KR, r);
     morph_set(70 + FX_SKE, 0); /* (no sends: the keys' own sound, no hall's tail; the sends' test sets them) */
     morph_set(70 + FX_SKH, 0);
+    lp[l][DELAY] = lp[l][REVERB] = 0; /* (the layer's own sends: the least of the keys') */
     return l;
 }
 static void render(int from, int n)

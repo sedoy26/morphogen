@@ -82,12 +82,15 @@ expect page 10
 tap SEQ
 wait 60
 expect page 20
-# FX: EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2, SENDS, EFFECTS
+# FX: EFFECTS, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS, EFFECTS
 tap FX
 wait 60
 expect page 4
 tap FX
 tap FX
+tap FX
+wait 60
+expect page 30
 tap FX
 tap FX
 wait 60

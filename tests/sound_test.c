@@ -25,6 +25,7 @@ static int pulse_off; /* (the pulse's LEVEL 0, no phrases: the scenes as they we
 static void neutral(void) /* the director off, the MACROS in the middle, no second voice, silence, lanes, variations */
 {
     for (int i = FX_DENS; i <= FX_VARY; i++) morph_set(70 + i, i <= FX_TENS || i == FX_DPACE || i == FX_DDEPTH ? 50 : 0);
+    morph_set(70 + FX_WLEVEL, 0); /* (and no texture) */
 }
 static void start(int scene)
 {
@@ -96,14 +97,15 @@ static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0)
 /* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
  * keys on their own voices, the rest bit for bit the same without them) */
 /* (4 and 8 since their COSMIC form) */
+/* (all of them since WAVES: the scenes made unlike each other, the echo and the hall heard; no texture in these) */
 /* (since the block in passes, the ensemble on the second core: it hears the steps at their samples, the rest of what
  * the sequencer did in the block from its start) */
-static const uint32_t GOLDEN_NOPULSE[8] = {0x9c5fa7fcu, 0x9e9cb5f8u, 0x31cdb36fu, 0xb8a60541u, 0x423c6bbcu, 0xca70f3b1u, 0x60611758u, 0x9fe8c4b6u};
+static const uint32_t GOLDEN_NOPULSE[8] = {0x9713ebdcu, 0x1298655au, 0x89b272f4u, 0x0da90e50u, 0xad827a54u, 0x7d336f9eu, 0x5fe68da7u, 0xdb88fabcu};
 /* (re-recorded since the keys' decay and release last as long as they say, two keys being played: with the old steps
  * put back, bit for bit the hashes before) */
 /* (and with the pulse, each scene's own) */
 /* (since the motif phrases and the stars) */
-static const uint32_t GOLDEN[8] = {0x49d28e73u, 0x04b5084au, 0x92c3c917u, 0x1276c1b8u, 0x4ebf25f2u, 0xbb762228u, 0x77160636u, 0x1bddfdc4u};
+static const uint32_t GOLDEN[8] = {0x811301d7u, 0x466fbab5u, 0x4b0737c3u, 0x3cae5389u, 0xb681ec00u, 0xd053ab71u, 0x173c8064u, 0xe8be1060u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, the ensemble's LFO 70+14, 15; timbres 0..15 */
@@ -112,6 +114,7 @@ static void controls_test(void)
     start(1);
     int ok = 1;
     for (int i = 6; i < 14; i++) {
+        if (i == 10) continue; /* (once CONTINUITY: retired, always 0) */
         morph_set(70 + i, 50);
         ok &= morph_get(70 + i) == 50;
         morph_set(70 + i, 300);
@@ -132,19 +135,19 @@ static void controls_test(void)
     morph_set(70 + 11, 10);
     morph_scene(2, 0);
     morph_block(256);
-    check("a factory scene loads with the illusions off", morph_get(76) == 0 && morph_get(80) == 0, morph_get(76));
+    check("a factory scene loads with the illusions off", morph_get(76) == 0 && morph_get(79) == 0, morph_get(76));
     check("and the timbre controls at 50", morph_get(81) == 50 && morph_get(83) == 50, morph_get(81));
     int f = 32 + 4 * LPARAMS + 128;
     morph_scene_set(3, f + 9, 66);
     check("a scene's DOPPLER is stored with it", morph_scene_get(3, f + 9) == 66, morph_scene_get(3, f + 9));
-    check("scene fields cover 64 effect values (the fabric's 20, the director's 11, the second LFOs' 16)",
-          morph_scene_get(3, f + 15) == 0 && FXP_N == 64, FXP_N);
+    check("scene fields cover 68 effect values (the fabric's 20, the director's 11, the second LFOs' 16, WAVES' 4)",
+          morph_scene_get(3, f + 15) == 0 && FXP_N == 68, FXP_N);
 }
 
 /* ------------------------------------------------------------------------------------------- the illusions --- */
 enum { MAXS = 44100 * 21 };
 static float bufL[MAXS], bufR[MAXS];
-static int blk_beat[MAXS / 256], blk_gap[MAXS / 256];
+static int blk_beat[MAXS / 256];
 /* the ensemble alone (the other layers muted, no hall, no echo, no grain), held together or kept apart */
 static int alone(int voices, int timbre, int hold)
 {
@@ -169,7 +172,6 @@ static void render(int n)
             bufR[i + k] = a[2 * k + 1];
         }
         blk_beat[i / 256] = step / 4;
-        blk_gap[i / 256] = il.gap > 0;
     }
 }
 static double goertzel(const float *x, int n, double f) /* amplitude of f in x[0..n) (Hann window: no leakage) */
@@ -301,46 +303,9 @@ static void doppler_test(void)
     check("and one going away lower (share)", away > 50 && away_down > away * 9 / 10, away ? (double)away_down / away : 0);
     check("bends under a semitone, and heard (largest, semitones)", wide && most > .1f, most);
 }
-static int gaps_in(int seconds)
-{
-    render(44100 * seconds);
-    return il.gaps;
-}
-static void continuity_test(void)
-{
-    alone(4, 2, 0);
-    fxp[FX_CONT] = 100;
-    int n = gaps_in(20);
-    check("CONTINUITY 100, scattered: gaps in 20 s", n >= 14 && n <= 40, n);
-    /* each gap: the noise louder than the tone before it, 4..8 dB */
-    double sum = 0;
-    int k = 0;
-    for (int b = 8; b < 44100 * 20 / 256; b++)
-        if (blk_gap[b] && !blk_gap[b - 1]) {
-            int e = b;
-            while (blk_gap[e]) e++;
-            if (e - b < 6) continue;
-            int pre = (b - 1) * 256 - 4410;
-            double before = rms_of(bufL + pre, 4410) + rms_of(bufR + pre, 4410);
-            double in = rms_of(bufL + (b + 1) * 256, (e - b - 2) * 256) + rms_of(bufR + (b + 1) * 256, (e - b - 2) * 256);
-            sum += db(in) - db(before);
-            k++;
-        }
-    check("the noise in a gap over the tone before it (dB, mean)", k > 5 && sum / k >= 4 && sum / k <= 8, k ? sum / k : 0);
-    for (int i = FX_HAAS; i <= FX_CONT; i++) fxp[i] = 100;
-    render(44100 * 2);
-    for (int i = FX_HAAS; i <= FX_CONT; i++) fxp[i] = 0;
-    render(44100 * 2);
-    check("all of them turned off: the stage stops (no cost, the plain path)", !illusion_active(), il.gm + il.hd);
-    alone(4, 2, 0);
-    check("CONTINUITY 0: no gaps", gaps_in(10) == 0, il.gaps);
-    alone(4, 2, 1);
-    fxp[FX_CONT] = 100;
-    check("CONTINUITY 100, held together: gaps too, in 10 s", gaps_in(10) >= 5, il.gaps);
-}
 static void all_on(void)
 {
-    for (int i = FX_HAAS; i <= FX_CONT; i++) fxp[i] = 100;
+    for (int i = FX_HAAS; i <= FX_DOPPLER; i++) fxp[i] = 100;
 }
 /* the largest step between two samples (either side) over n */
 static float jump(int n)
@@ -353,11 +318,82 @@ static float jump(int n)
     }
     return m;
 }
+/* WAVES (waves.inc): every texture alone, no layer sounding */
+static void waves_test(void)
+{
+    static const char *const name[9] = {"OFF", "OCEAN", "SOLAR WIND", "PULSAR", "WHISTLERS", "AURORA", "DEEP FIELD", "GLASS RAIN", "MAGNETAR"};
+    char what[96];
+    for (int k = 0; k <= 8; k++) {
+        start(1);
+        cfg[MASK] = 0;
+        fxp[FX_WAVE] = k, fxp[FX_WLEVEL] = 100, fxp[FX_WTONE] = 100, fxp[FX_WMOTION] = 70;
+        render(44100 * 8); /* (the ensemble's tail gone) */
+        const int n = 44100 * 15;
+        render(n);
+        double all = 0, top = 0;
+        float a = 0, b = 0, peak = 0;
+        for (int i = 0; i < n; i++) {
+            const float x = bufL[i];
+            a += .55f * (x - a), b += .55f * (a - b);
+            all += x * x, top += (x - b) * (x - b);
+            peak = fmaxf(peak, fabsf(x));
+        }
+        const double loud = db(sqrt(all / n) + 1e-9);
+        snprintf(what, sizeof what, "WAVES %s: %s (dB)", name[k], k ? "sounds, under the clipping" : "nothing");
+        check(what, k ? loud > -30 && loud < -10 && peak < .985f && !stat_sick : loud < -60, loud);
+        if (k) {
+            snprintf(what, sizeof what, "WAVES %s, TONE 100: no hiss (the top end against the whole, dB)", name[k]);
+            check(what, db(sqrt(top / n)) - loud < -5, db(sqrt(top / n)) - loud);
+        }
+    }
+    /* a new kind, a level to 0: faded, no step */
+    start(1);
+    cfg[MASK] = 0;
+    fxp[FX_WAVE] = 8, fxp[FX_WLEVEL] = 100;
+    float steady = 0, most = 0; /* (each kind left alone, through its own slow swells) */
+    render(44100 * 6);
+    for (int k = 0; k < 2; k++) {
+        fxp[FX_WAVE] = k ? 6 : 8;
+        render(44100 * 2);
+        render(44100 * 20);
+        steady = fmaxf(steady, jump(44100 * 20));
+    }
+    for (int k = 0; k < 6; k++) {
+        if (k & 1) fxp[FX_WLEVEL] = 0;
+        else fxp[FX_WAVE] = k == 2 ? 6 : 8, fxp[FX_WLEVEL] = 100;
+        render(44100 * 2);
+        most = fmaxf(most, jump(44100 * 2));
+    }
+    check("WAVES switched while sounding: no click (largest step / steady)", most <= 2.f * steady, most / steady);
+    render(44100 * 4);
+    check("WAVES at LEVEL 0: at rest", wv.g == 0, wv.g);
+}
+/* DELAY and REVERB heard (they changed nearly nothing): what the ensemble cut off leaves behind, the knob at its top
+ * over the knob at 0 */
+static double left_after(int id, int v)
+{
+    start(1);
+    morph_set(70 + FX_PLEVEL, 0), morph_set(70 + FX_HOFTEN, 0);
+    const int l = ens_layer();
+    lp[l][DELAY] = lp[l][REVERB] = 0;
+    lp[l][id] = v;
+    render(44100 * 4);
+    lp[l][LEVEL] = 0; /* (at once) */
+    render(44100 / 10);
+    render(44100);
+    return db(rms_of(bufL, 44100) + 1e-6);
+}
+static void sends_test(void)
+{
+    double d = left_after(DELAY, 100) - left_after(DELAY, 0), r = left_after(REVERB, 100) - left_after(REVERB, 0);
+    check("DELAY 100 over 0: what is left after the ensemble stops (dB)", d > 6, d);
+    check("REVERB 100 over 0: the same (dB)", r > 6, r);
+}
 static void illusion_click_test(void) /* switched on and off while the voices play, per illusion */
 {
-    static const char *const name[5] = {"HAAS", "TARTINI", "DEUTSCH", "DOPPLER", "CONTINUITY"};
+    static const char *const name[4] = {"HAAS", "TARTINI", "DEUTSCH", "DOPPLER"};
     float steady = 0;
-    for (int i = -1; i < 5; i++) { /* -1: the same, nothing switched */
+    for (int i = -1; i < 4; i++) { /* -1: the same, nothing switched */
         alone(4, 2, 0);
         render(44100);
         float most = 0;
@@ -373,8 +409,7 @@ static void illusion_click_test(void) /* switched on and off while the voices pl
         }
         char what[96];
         snprintf(what, sizeof what, "%s on and off while playing: no click (largest step / steady)", name[i]);
-        /* (CONTINUITY: its noise, louder than the tone, is steps itself) */
-        check(what, most <= (i == FX_CONT - FX_HAAS ? 3.f : 1.5f) * steady, most / steady);
+        check(what, most <= 1.5f * steady, most / steady);
     }
 }
 static void illusions_all_test(void)
@@ -566,23 +601,6 @@ static void review_test(void)
               most / steady);
         check("and their strings start clean", stale == 0, stale);
     }
-    /* CONTINUITY's first gap, its noise's level not yet known: no blast */
-    {
-        alone(4, 2, 0);
-        illusion_reset();
-        il.cont = 1;
-        il.ens = .3f;
-        il.gap = 4410;
-        il.fc = 400;
-        float peak = 0;
-        for (int n = 0; n < 4410; n++) {
-            il.dL = il.dR = .1f;
-            float L, R;
-            illusion_bus(&L, &R);
-            peak = fmaxf(peak, fmaxf(fabsf(L), fabsf(R)));
-        }
-        check("CONTINUITY's first gap: the noise bounded", peak < 2, peak);
-    }
 }
 
 int main(int argc, char **argv)
@@ -614,7 +632,8 @@ int main(int argc, char **argv)
     tartini_test();
     deutsch_test();
     doppler_test();
-    continuity_test();
+    waves_test();
+    sends_test();
     illusion_click_test();
     illusions_all_test();
     for (int s = 0; s < 8; s++) { /* the factory scenes: the ensemble alone, the grid parts muted (the fabric) */

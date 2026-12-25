@@ -22,7 +22,7 @@ static inline __attribute__((always_inline)) void *ens_far(void *fn) /* (flash c
 uint32_t (*morph_clock)(void);  /* the block's clock (the device's: the governor weighs the parts by it) */
 uint32_t (*morph_eclock)(void); /* the ensemble's inner clock: only while the load readout is open */
 volatile uint32_t morph_cost[2]; /* the last block: the synth voices', the ensemble's time (ticks) */
-static int ens_pending, ens_pframes, pipe_prev, fxprev[7]; /* the pipeline: morph_render */
+static int ens_pending, ens_pframes, pipe_prev, fxprev[7], wvprev[8]; /* the pipeline: morph_render */
 static int ens_held, ens_sick;     /* a synth voice held by a key as the ensemble's block began; it found a voice sick */
 static float ens_tension, ens_activity; /* the music's tension and activity as the ensemble's block began (the render
                                          * takes them where the block renders without the pipeline) */
@@ -109,12 +109,14 @@ enum {
  * shape and target are the layer's); then the sound fabric's (16 ..): the
  * keys' envelope, the pulse, its figure, the phrases, the pulse's and the keys' sends */
 enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER,
-       FX_CONT, FX_T1, FX_T2, FX_T3, FX_ELR, FX_ELD, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
+       FX_OLD10, FX_T1, FX_T2, FX_T3, FX_ELR, FX_ELD, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
        FX_FSHAPE, FX_FSPAN, FX_FSTRAY, FX_FACCENT, FX_HOFTEN, FX_HLEN, FX_HRANGE, FX_HANSWER, FX_SPE, FX_SPH, FX_SKE,
        FX_SKH,
        /* the MACROS, the director, the lines (director.inc, ensemble.inc); one spare; each layer's second LFO: its
         * rate, depth, shape, target */
-       FX_DENS, FX_MEM, FX_TENS, FX_DIR, FX_DSTATE, FX_DPACE, FX_DDEPTH, FX_SECOND, FX_SIL, FX_LANES, FX_VARY, FX_L2 = 48, FXP_N = FX_L2 + 16 };
+       FX_DENS, FX_MEM, FX_TENS, FX_DIR, FX_DSTATE, FX_DPACE, FX_DDEPTH, FX_SECOND, FX_SIL, FX_LANES, FX_VARY, FX_L2 = 48,
+       /* WAVES (waves.inc): the texture's kind, level, motion, tone */
+       FX_WAVE = FX_L2 + 16, FX_WLEVEL, FX_WMOTION, FX_WTONE, FXP_N };
 static int fxp[FXP_N];
 static void layer_defaults(int *p)
 {
@@ -133,6 +135,7 @@ static void fx_extras(void) /* the illusions off, the timbre controls centred: e
         int *q = &fxp[FX_L2 + 4 * l];
         q[0] = 90, q[1] = q[2] = 0, q[3] = 4;
     }
+    fxp[FX_WAVE] = fxp[FX_WLEVEL] = 0, fxp[FX_WMOTION] = 50, fxp[FX_WTONE] = 40;
 }
 static void fx_defaults(void)
 {
@@ -148,6 +151,8 @@ static void fx_defaults(void)
 #define LFO_TARGETS 14 /* (what an LFO can move: app.c's names; a grid layer the first twelve) */
 static int fx_hi(int i)
 {
+    if (i >= FX_WAVE) return i == FX_WAVE ? 8 : 100;
+    if (i == FX_OLD10) return 0; /* (was CONTINUITY) */
     if (i >= FX_L2) return i % 4 == 0 ? 200 : i % 4 == 1 ? 100 : i % 4 == 2 ? 3 : LFO_TARGETS - 1;
     if (i == FX_KA || i == FX_KD || i == FX_KR || i == FX_ELR) return 200;
     if (i == FX_ELD) return 100;
@@ -208,7 +213,7 @@ static float countdown, duck, volume, outbuf[512];
 static int16_t delayL[8192] MORPH_POOL, delayR[8192] MORPH_POOL;
 /* THE HALL: an eight-line feedback delay network at half the sample rate (Hadamard mixing, damped, two lines
  * slowly modulated), after two diffusing allpasses: a long, deep, moving tail. ~85 KB of the pool */
-#define HALL_LEN 2560
+#define HALL_LEN 2400 /* (the longest line 2357) */
 static float hall[8][HALL_LEN] MORPH_POOL, hallap[2][512] MORPH_POOL;
 static float hallz[8], hallg[8], hallacc, hallL, hallR, hallPL, hallPR, hallmod, hallrt = -1;
 static int hallpos, hallphase, halllen[8], hallaplen[2], hallapos;
@@ -222,6 +227,7 @@ static int sync_internal;
 /* statistics for tests and the screen: notes per layer, pitch classes per layer (bit mask) */
 static int stat_notes[4], stat_pcs[4];
 static int stat_sick; /* blocks whose state went bad and was reset (morph_get 67) */
+static float fx_near = 1, fx_hallmix, lay_dry[4] = {1, 1, 1, 1}, ens_dry = 1; /* the dry sound's levels, gliding */
 static float fxaccL, fxaccR, fxrev, wetL, wetR, prevWetL, prevWetR, dampL, dampR, dampRev, delayTapL, delayTapR, dcL,
     dcR, prevL, prevR;
 ENS_INL static float clampf(float x, float a, float b)
@@ -232,12 +238,19 @@ ENS_INL static float absf(float x)
 {
     return x < 0 ? -x : x;
 }
+/* a send turned right up also takes the layer's own sound down: far away, not only louder */
+ENS_INL static float send_dry(float echo, float hall) /* 0 .. 1 each */
+{
+    return (1 - .45f * echo * echo * echo) * (1 - .6f * hall * hall * hall * hall);
+}
 static int16_t pcm(float x)
 {
     return (int16_t)(clampf(x, -.999f, .999f) * 32767.f);
 }
+static void waves_reset(void);
 static void fxclear(void)
 {
+    waves_reset();
     for (int i = 0; i < 8192; i++) delayL[i] = delayR[i] = 0;
     for (int k = 0; k < 8; k++) {
         for (int i = 0; i < HALL_LEN; i++) hall[k][i] = 0;
@@ -612,7 +625,8 @@ void morph_init(int rate)
     }
     vis_notes = 0;
     for (int j = 0; j < 8; j++) vis_prevpitch[j] = 0;
-    for (int l = 0; l < 4; l++) lfo_now[l] = lfo_b[l] = lfo_bp[l] = lfo_off[l] = lay_g[l] = lay_l[l] = 0;
+    for (int l = 0; l < 4; l++) lfo_now[l] = lfo_b[l] = lfo_bp[l] = lfo_off[l] = lay_g[l] = lay_l[l] = 0, lay_dry[l] = 1;
+    ens_dry = fx_near = 1, fx_hallmix = 0;
     chop = 1;
     lastL = lastR = offL = offR = 0;
     declick = 0;
@@ -1390,6 +1404,7 @@ ENS_INL static float saw(float p, float dt)
     return 2 * p - 1 - blep(p, dt);
 }
 #include "ensemble.inc"
+#include "waves.inc"
 static int convergence_get(int id)
 {
     if (id == 34) return cv_override;
@@ -1441,7 +1456,7 @@ static void hall_tick(float in, float space, int freeze)
     float y[8];
     for (int k = 0; k < 8; k++) {
         float len = (float)halllen[k];
-        float mod = fxp[HALL_MOD] * .12f;
+        float mod = fxp[HALL_MOD] * (.06f + .0018f * fxp[HALL_MOD]);
         if (k == 0) len += mod * sn(hallmod);
         if (k == 5) len += .8f * mod * sn(hallmod * 1.37f + .3f);
         if (k == 3) len += .6f * mod * sn(hallmod * .71f + .6f);
@@ -1577,6 +1592,7 @@ typedef struct {
     float lfo0, lfo1, g0, g1, slow, attack, release; /* the layer over the run: its LFO, its level (mute, chop) */
     float m0, m1;                                    /* ... the level for the keys' voices (never muted) */
     float b0, b1;                                    /* ... its second LFO */
+    float d0, d1;                                    /* ... its dry level (send_dry) */
     int off;                                         /* ... muted: its envelopes run on, nothing is synthesised */
 } LRun;
 ENS_INL static float sn1(float p) /* sn for a phase already in 0 .. 1 */
@@ -1750,12 +1766,15 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
     float l = g0 * (1 - pan0), r = g0 * (1 + pan0);
     const float dl = (g1 * (1 - pan1) - l) * in, dr = (g1 * (1 + pan1) - r) * in;
     const float dly = clampf(p[DELAY] * .01f + LFO_ON(6), 0, 1), hall = clampf(p[REVERB] * .005f + .5f * LFO_ON(7), 0, .5f); /* (the hall: both sides' half) */
+    float own_part = c->d0;
+    const float d_own = (c->d1 - c->d0) * in;
     float *const vL = vb[0] + at, *const vR = vb[1] + at, *const sL = vb[2] + at, *const sR = vb[3] + at, *const rv = vb[4] + at;
     for (int s = 0; s < n; s++) {
         l += dl, r += dr;
         float x = z[s] * e[s], xl = x * l, xr = x * r;
-        vL[s] += xl;
-        vR[s] += xr;
+        own_part += d_own;
+        vL[s] += xl * own_part;
+        vR[s] += xr * own_part;
         sL[s] += xl * dly;
         sR[s] += xr * dly;
         rv[s] += (xl + xr) * hall;
@@ -1883,6 +1902,8 @@ void morph_render(float *out, int frames)
             lay_g[l] += (open - lay_g[l]) * ease;
             lay_l[l] += (lp[l][LEVEL] * .01f - lay_l[l]) * ease;
             lr[l].m1 = lay_l[l] * chop, lr[l].g1 = lr[l].m1 * lay_g[l];
+            lr[l].d0 = lay_dry[l];
+            lr[l].d1 = lay_dry[l] += (send_dry(lp[l][DELAY] * .01f, lp[l][REVERB] * .01f) - lay_dry[l]) * ease;
             lr[l].off = !open && lay_g[l] < .001f;
         }
         for (int c = 0; c < 5; c++)
@@ -1913,6 +1934,9 @@ void morph_render(float *out, int frames)
     /* what the effects play by: this block's, or (the pipeline) the last block's settings, as they were then */
     int fxnow[7] = {cfg[SPACE], fxp[DLY_FDBK], fxmask, cfg[BPM], fxp[DLY_TIME], cfg[VOL], fxp[HALL_MIX]};
     const int *const fxs = pipe && pipe_prev ? fxprev : fxnow;
+    int wvnow[8];
+    waves_read(wvnow);
+    wv_in = pipe && pipe_prev ? wvprev : wvnow;
     const float(*const fv)[256] = pipe ? (const float(*)[256])vbuf[vcur ^ 1] : (const float(*)[256])vb;
     const float(*const fe)[256] = pipe ? (const float(*)[256])ebuf[ecur ^ 1] : (const float(*)[256])ebuf[0];
     /* (the pipeline's first block: nothing behind it yet, silence, the effects' own time not moved on) */
@@ -1920,11 +1944,16 @@ void morph_render(float *out, int frames)
     for (int i = fxn; i < frames; i++) out[2 * i] = out[2 * i + 1] = 0;
     if (clk) t0 = clk();
     float loud = 0;
+    const int waves = wv_in[1] > 0 || wv.g > 0;
     for (int i = 0; i < fxn; i++) {
         float L = fv[0][i] + fe[0][i], R = fv[1][i] + fe[1][i], sendL = fv[2][i] + fe[2][i], sendR = fv[3][i] + fe[3][i],
               rev = fv[4][i] + fe[4][i];
         /* Clock-synced stereo delay with independent 3/16 and 1/4 taps, cross feedback,
          * low-pass damping and two Schroeder-style allpass stages. */
+        if (waves) {
+            if ((i & 31) == 0) waves_run(fxn - i < 32 ? fxn - i : 32);
+            rev += wvb[2][i & 31];
+        }
         float space = fxs[0] * .01f, feedback = fxs[1] * .0088f;
         if (fxs[2] & (1 << 9)) {
             space = .95f;
@@ -1946,18 +1975,18 @@ void morph_render(float *out, int frames)
             delayTapL += (targetL - delayTapL) * .002f;
             delayTapR += (targetR - delayTapR) * .002f;
             float dl = tap(delayL, dp, delayTapL), dr = tap(delayR, dp, delayTapR);
-            dampL += .20f * (dl - dampL);
-            dampR += .18f * (dr - dampR);
+            dampL += .55f * (dl - dampL); /* (repeats bright enough to be heard as repeats) */
+            dampR += .50f * (dr - dampR);
             delayL[dp] = pcm(fxaccL * .25f + dampR * feedback);
             delayR[dp] = pcm(fxaccR * .25f + dampL * feedback);
             dp = (dp + 1) & 8191;
             prevWetL = wetL;
             prevWetR = wetR;
-            wetL = dampL * (.2f + .8f * space);
-            wetR = dampR * (.2f + .8f * space);
+            wetL = dampL * (.4f + .9f * space);
+            wetR = dampR * (.4f + .9f * space);
             fxaccL = fxaccR = fxrev = 0;
         }
-        hallacc += rev + (dampL + dampR) * .06f;
+        hallacc += rev + (dampL + dampR) * .10f;
         if (++hallphase == 2) {
             hallphase = 0;
             hall_tick(hallacc * .5f, space, (fxs[2] & (1 << 9)) != 0);
@@ -1966,10 +1995,15 @@ void morph_render(float *out, int frames)
         float blend = fxphase * .25f;
         duck += (1 - duck) * .0004f;
         volume += (fxs[5] * .01f - volume) * .003f;
-        float hb = hallphase * .5f, hallmix = fxs[6] * .0125f * (.45f + .55f * space);
-        L = (L * duck + (prevWetL + (wetL - prevWetL) * blend) * space + (hallPL + (hallL - hallPL) * hb) * hallmix) *
+        float hb = hallphase * .5f, hallmix = fxs[6] * (.003f + .00016f * fxs[6]) * (.45f + .55f * space);
+        const float hm = fxs[6] * .01f, near = fx_near += (1 - .55f * hm * hm * hm - fx_near) * .002f; /* (over 10 ms: a scene, a knob: no step) */
+        fx_hallmix += (hallmix - fx_hallmix) * .002f;
+        if (waves) {
+            L += wvb[0][i & 31], R += wvb[1][i & 31];
+        }
+        L = (L * duck * near + (prevWetL + (wetL - prevWetL) * blend) + (hallPL + (hallL - hallPL) * hb) * fx_hallmix) *
             volume;
-        R = (R * duck + (prevWetR + (wetR - prevWetR) * blend) * space + (hallPR + (hallR - hallPR) * hb) * hallmix) *
+        R = (R * duck * near + (prevWetR + (wetR - prevWetR) * blend) + (hallPR + (hallR - hallPR) * hb) * fx_hallmix) *
             volume;
         /* DC blocker and conservative soft limiting retain attack and headroom. */
         float hl = L - prevL + .995f * dcL, hr = R - prevR + .995f * dcR;
@@ -2117,6 +2151,7 @@ void morph_render(float *out, int frames)
     }
     if (pipe) { /* (the ensemble's block renders on: the render of the next takes it back, morph_sync) */
         fxprev[0] = cfg[SPACE], fxprev[1] = fxp[DLY_FDBK], fxprev[2] = fxmask, fxprev[3] = cfg[BPM];
+        waves_read(wvprev);
         fxprev[4] = fxp[DLY_TIME], fxprev[5] = cfg[VOL], fxprev[6] = fxp[HALL_MIX];
         vcur ^= 1, ecur ^= 1;
         pipe_prev = 1;

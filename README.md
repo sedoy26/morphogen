@@ -124,7 +124,8 @@ there, in MIXER, for anyone who wants them); instead:
 - **ARP**: on (lit), the held keys become the pulse's notes, shaped by tension (and running, at the tempo, with the
   transport stopped); they no longer pull the voices together. Let go, the pulse returns to the ensemble.
   SEL + ARP steps the keyboard's layouts (NOTES, CHORDS, CHROMA), as ARP alone used to.
-- **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL.
+- **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL. The ensemble's DELAY and REVERB (EFFECTS) are
+  the least of each: turned up, they are heard on the keys and the pulse too.
 
 **The knobs.** Turned slowly, a detent moves a value by 1; turned fast, the steps grow (x2 from the 4th detent in
 quick succession, x4 from the 10th, x8 from the 24th), so one quick spin crosses the whole range and a slow one sets it
@@ -141,7 +142,7 @@ LFO RATE (the other LFO's), RATIO, FEEDBACK. The ensemble's: BRIGHT, PITCH, LEVE
 DRIVE, LFO RATE, RESON, WIDTH, COHERE, DRIFT. PITCH at DEPTH 100 is an octave each way. `tests/lfo_test.c` checks them.
 
 Each button pages through its screens: ENV is BREATH (ENVELOPE on a grid layer) then KEYS; SEQ on the ensemble is
-PULSE, FIGURE, PHRASES, LINES, CYCLE (on a grid layer SEQUENCE, LINES); FX is EFFECTS, HALL, ECHO, ILLUSION, ILLUSION 2,
+PULSE, FIGURE, PHRASES, LINES, CYCLE (on a grid layer SEQUENCE, LINES); FX is EFFECTS, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2,
 SENDS. Each scene has its own pulse, figure, phrase and key settings. When the FM-1 runs short of time, the pulse
 and phrases give way before any key voice.
 
@@ -165,9 +166,9 @@ voices scattering, or meeting on the chord, changes the sound, and BRIGHT colour
 | 15 | FOLD | a sine and a saw folded over and over (DENSITY, BRIGHT, wilder apart) |
 | 16 | FM6 | three operators, the top one fed back on itself (TENSION), the ratios the scene's |
 
-The ILLUSION pages (FX button: FX, HALL, ECHO, ILLUSION, ILLUSION 2) play tricks on the ear with the ensemble, each
+The ILLUSION pages (FX button: FX, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2) play tricks on the ear with the ensemble, each
 0 = off (every factory scene has them off and sounds as before). Headphones suit HAAS and DEUTSCH best;
-all five are heard on one speaker too. They act on the ensemble, not on the keys or the grid layers. All five at 100
+all four are heard on one speaker too. They act on the ensemble, not on the keys or the grid layers. All four at 100
 over a heavy scene (GAMELAN) are more than the FM-1 has time for: voices drop out.
 
 - **HAAS**: alternate voices reach one ear first and the other up to 30 ms later, the lag swaying: one wide sound,
@@ -178,10 +179,23 @@ over a heavy scene (GAMELAN) are more than the FM-1 has time for: voices drop ou
   ears that neither ear plays (Deutsch's scale illusion). Every other beat the other line leads.
 - **DOPPLER**: each voice flies around you as it wanders: its pitch bends with its speed (under a semitone), quieter
   and duller far away, from side to side, louder as it passes.
-- **CONTINUITY**: short gaps (60–250 ms) cut into the voices (up to about one a second), each filled with a noise burst about
-  6 dB louder in their register: you hear the tone go on through the noise.
 
-ILLUSION 2 also holds the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
+**The WAVES page** (FX, HALL, ECHO, WAVES): a texture beside the notes, with no voices of the ensemble in it. K1 its kind,
+K2 LEVEL, K3 MOTION (a quarter to four times as fast, 50 the middle), K4 TONE. Most scenes come with one; OFF or LEVEL 0
+is none.
+
+| WAVES | What it is |
+|---|---|
+| OCEAN | surf: two swells of soft low noise, never in step |
+| SOLAR WIND | three thin resonances wandering through noise |
+| PULSAR | two low pings of different periods, turning round you |
+| WHISTLERS | long falling glides, far away in the hall |
+| AURORA | six high tones of the chord, each lighting up and going out |
+| DEEP FIELD | a sub drone on the root, slowly growling |
+| GLASS RAIN | drops on glass, on the scale |
+| MAGNETAR | two metal swarms, their partials sliding |
+
+ILLUSION 2 holds WAVES' level and the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
 50 by default).
 
 **The VISUALS page** (EDIT, then EDIT again): K1 WORLD (a detent a world, the same as HOME + ALGORITHM), K2 SPEED

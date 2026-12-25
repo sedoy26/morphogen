@@ -156,6 +156,9 @@ PYEOF
     gunzip -c tests/host/v5.img.gz > "$HO/v5.img"
     "$1" tests/host/v5load.txt "$HO" > "$HO/v5load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v5load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v5load.log" | head; fail "version-5 session"; }
+    gunzip -c tests/host/v6.img.gz > "$HO/v6.img"
+    "$1" tests/host/v6load.txt "$HO" > "$HO/v6load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v6load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v6load.log" | head; fail "version-6 session"; }
     echo "  ok   a version-5 session loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"

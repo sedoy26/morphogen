@@ -114,6 +114,7 @@ int main(void)
         check(shape == 1 ? "a square LFO on the loudness" : shape == 2 ? "a triangle LFO" : "a random LFO", x < 4 * own, x / own);
     }
     tone();
+    morph_scene_set(5, 32 + 4 * LPARAMS + 128 + FX_WLEVEL, 0); /* (its texture's own noise is no click) */
     morph_scene(5, 0);
     x = corner(20);
     check("a scene change under a sounding note", x < 4 * own, x / own);

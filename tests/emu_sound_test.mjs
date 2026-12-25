@@ -49,8 +49,8 @@ emu.send({ type: "enc", role: K1, n: 1 });     // past the last: stays FM6
 emu.run(300);
 check(said().includes("FM6"), "TIMBRE stops at FM6");
 
-for (let k = 0; k < 4; k++) tap(B.FX);         // FX, HALL, ECHO, ILLUSION
-const names = [["HAAS", "TARTINI", "DEUTSCH", "DOPPLER"], ["CONTINUITY", "DENSITY", "TENSION", "SPREAD"]];
+for (let k = 0; k < 5; k++) tap(B.FX);         // FX, HALL, ECHO, WAVES, ILLUSION
+const names = [["HAAS", "TARTINI", "DEUTSCH", "DOPPLER"], ["WAVES", "DENSITY", "TENSION", "SPREAD"]];
 for (let page = 0; page < 2; page++) {
   if (page) tap(B.FX);
   for (let k = 0; k < 4; k++) {

@@ -56,7 +56,7 @@ for (let s = 0; s < 8; s++) {
   emu.run(2500);                            // queued to the next bar
 }
 tap(B.PLAY);
-emu.run(1500);
+emu.run(2500);                              // (an echo and a hall that are heard ring a little longer)
 const stopped = emu.run(1500);
 check(stopped < 0.05, `PLAY stops; the tails fade (peak ${stopped.toFixed(4)})`);
 

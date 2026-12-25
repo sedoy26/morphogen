@@ -1,0 +1,52 @@
+# a session saved before WAVES (version 6, its other scenes' objects version 4: v6.img.gz, made by v6make.txt) loads: the
+# scenes the player never changed are the new factory's, textures and all; the changed ones as saved, no texture (fx64
+# its kind, fx65 its level); saved again and back
+flash_load out:v6.img
+reboot
+wait 800
+expect scene 3
+expect fx64 5
+expect fx65 65
+turn PRESET -2
+wait 100
+expect scene 1
+expect fx19 47
+expect fx65 0
+turn PRESET 11
+wait 100
+expect scene 12
+expect act 87
+expect fx65 0
+turn PRESET -1
+wait 100
+expect scene 11
+expect fx64 6
+expect fx65 70
+# the WAVES page (FX x4): the kind, the level; kept
+tap FX
+tap FX
+tap FX
+tap FX
+wait 60
+expect page 30
+turn K1 1
+turn K2 -5
+wait 100
+expect fx64 7
+expect fx65 63
+turn K1 5
+wait 100
+expect fx64 8
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 11
+expect fx64 8
+expect fx65 63
+expect sick 0
+tap PLAY
+wait 1500
+expect run 1
+expect sick 0
