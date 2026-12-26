@@ -105,10 +105,12 @@ static void run(int world, int scene, int playing, int n, float *c, float *flat,
     }
     *hash = sum((n - 1) & 1);
 }
-static const char *const NAME[32] = {[2] = "STRUCTURE", [10] = "IFS", [3] = "ATTRACTOR", [5] = "NEBULA", [8] = "QUASICRYSTAL", [11] = "HYPERBOLIC",
+static const char *const NAME[WORLD_N] = {[2] = "STRUCTURE", [10] = "IFS", [3] = "ATTRACTOR", [5] = "NEBULA", [8] = "QUASICRYSTAL", [11] = "HYPERBOLIC",
                                      [21] = "PHYSARUM", [22] = "CYCLIC CA", [24] = "APOLLONIAN",
                                      [25] = "FLOW", [26] = "MOIRE", [27] = "FEEDBACK",
-                                     [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI"};
+                                     [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI",
+                                     [19] = "LIVING JULIA", [31] = "RINGWORLD", [32] = "AURORA", [33] = "CANYON", [34] = "KLEINIAN",
+                                     [35] = "BLACK HOLE", [36] = "LOG FOLD", [37] = "CURRENTS"};
 static void world_checks(int w)
 {
     char what[96];
@@ -196,7 +198,7 @@ static double picture_ms(int w)
     return t / 30;
 }
 #ifndef WORLDS_LAST
-#define WORLDS_LAST 30
+#define WORLDS_LAST 37
 #endif
 /* PHYSARUM in its own scene (CELL GARDEN, as it plays by default) a minute on: still a network, not every agent
  * herded into one lane (the light's share in its brightest 30-row band) */
@@ -230,7 +232,7 @@ int main(int argc, char **argv)
         double most = 0;
         int mw = 0;
         for (int w = 0; w <= 20; w++) {
-            if (w == 13 || w == 9 || w == 20 || w == 12 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11)
+            if (w == 13 || w == 19 || w == 9 || w == 20 || w == 12 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11)
                 continue; /* (the deep zooms; the new worlds) */
             double m = picture_ms(w);
             if (m > most) most = m, mw = w;
@@ -258,6 +260,7 @@ int main(int argc, char **argv)
         structure_rebuilds();
         for (int w = 21; w <= WORLDS_LAST; w++)
             if (w != 23) world_checks(w); /* (23: gone) */
+        world_checks(19);
         physarum_spread();
     }
     printf(fails ? "worlds: %d FAILED\n" : "worlds: all ok\n", fails);

@@ -211,7 +211,7 @@ void app_panic(void)                       /* silence now (before an update rewr
 /* The session in flash: the eight scenes and the player's settings. Loaded whole or not at all: the length, magic,
  * version and checksum must match, and every value goes through the engine's own clamps (morph_scene_set). Not
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
-#define NWORLDS 31                          /* the visual worlds' numbers (graphics.inc); 13 and 23 gone: world_of */
+#define NWORLDS 38                          /* the visual worlds' numbers (graphics.inc); 13 and 23 gone: world_of */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
 #define SES_VERSION 7u                      /* 7: 68 effect values a scene, WAVES' the new ones; 6: 64 effect values a scene (5: 48, before the second LFO; 4: 36, before the director; 3: 16,
                                              * before the sound fabric) */
@@ -369,7 +369,7 @@ static struct {
 static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
 /* the visual world is one for the whole instrument (kept in every scene's slot of the session, alike): the scenes
  * change the sound, HOME + ALGORITHM the picture */
-/* a world's number, a gone one's nearest left (13 was NEWTON: CHORD JULIA; 23 GYROID: CYCLIC CA): the numbers are in
+/* a world's number, a gone one's nearest left (13 was NEWTON: LIVING JULIA; 23 GYROID: CYCLIC CA): the numbers are in
  * the sessions, so the others keep theirs */
 static int world_of(int w)
 {
@@ -702,10 +702,12 @@ static const char *const ETARGETS[14] = {"BRIGHT", "PITCH", "LEVEL", "PAN", "CUT
 static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE", "ATTRACTOR", "MATTER",
                                             "NEBULA",     "PLASMA",   "RECURSION", "QUASICRYSTAL", "MANDELBROT",
                                             "IFS",        "HYPERBOLIC", "BURNING SHIP", 0, "PHOENIX",
-                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "CHORD JULIA",
+                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "LIVING JULIA",
                                             "MULTIBROT",  "PHYSARUM", "CYCLIC CA", 0,
                                             "APOLLONIAN", "FLOW",    "MOIRE",     "FEEDBACK",
-                                            "HARMONOGRAPH", "REACTION", "CHLADNI"};
+                                            "HARMONOGRAPH", "REACTION", "CHLADNI",
+                                            "RINGWORLD",  "AURORA",   "CANYON",    "KLEINIAN",
+                                            "BLACK HOLE", "LOG FOLD", "CURRENTS"};
 static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
 static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
 static const int SCALE_STEPS[10][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
@@ -812,6 +814,7 @@ static struct {
     int keychord[NKEYS];                    /* 1: a held key set a chord or a root */
     char msg[2][24];
     uint32_t msg_until;
+    uint32_t touched;                       /* when a hand was last on it (the whole screen to the picture after) */
     int strip;                              /* the next strip of the visual world to draw */
     int drawn;                              /* a frame has run (the screen is the app's) */
     int row;                                /* the strip's next row (the browser's emulator draws rows) */
@@ -1263,6 +1266,7 @@ static void input(void)
 {
     uint32_t btn = plat_buttons(), keys = plat_keys(), k;
     int32_t e;
+    int turned = 0;
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
         if ((btn & bit) && !(ui.btn & bit)) button_down(k, btn);
@@ -1278,12 +1282,14 @@ static void input(void)
         else if (!(keys & bit) && (ui.keys & bit)) key_up(k);
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {
+        turned = 1;
         int f = ((focus() + e) % 4 + 4) % 4;
         post(C_SET, G_FOCUS, f);
         app_say("LAYER", LAYER_NAME[f]);
         if (btn >> B_SEL & 1u) ui.sel_used = 1;
     }
     if ((e = plat_enc(EN_ALGO)) != 0) {
+        turned = 1;
         if (btn >> B_HOME & 1u) {           /* HOME + ALGORITHM: the visual world */
             int w = world_step(the_world(), e);
             ui.home_from = -1;
@@ -1294,9 +1300,10 @@ static void input(void)
             turn(&c, e, -1);
         }
     }
-    if ((e = plat_enc(EN_PRESET)) != 0) scene_select(e);
+    if ((e = plat_enc(EN_PRESET)) != 0) turned = 1, scene_select(e);
     for (k = 0; k < 4; k++)
-        if ((e = plat_enc(EN_K1 + (int)k)) != 0) turn(&PAGES[page_now()].c[k], e, (int)k);
+        if ((e = plat_enc(EN_K1 + (int)k)) != 0) turned = 1, turn(&PAGES[page_now()].c[k], e, (int)k);
+    if (btn || keys || btn != ui.btn || keys != ui.keys || turned) ui.touched = plat_ms();
     ui.btn = btn;
     ui.keys = keys;
 }
@@ -1324,6 +1331,16 @@ static void lights(void)
 
 static void draw_world(uint32_t budget_ms);
 static int draw_rows(int n);
+/* THE WHOLE SCREEN: the worlds that draw 240 rows (morph_whole) take the bars' place too while no hand is on it, there
+ * is nothing to say and no screen effect is on (those know the picture's 180 rows). A touch, and the bars are back */
+#define WHOLE_AFTER 6000u
+static int whole; /* (it has the bars' place now) */
+static int whole_may(void)
+{
+    uint32_t now = plat_ms();
+    return morph_whole(the_world()) && now - ui.touched > WHOLE_AFTER && now >= ui.msg_until && !gov_bypass && !st.screen && !st.vis[2] &&
+           !(snap_g[G_FX] & (1 << 10 | 1 << 6)) && !ann_on() && page_now() != P_VISUALS;
+}
 void app_input_only(void)
 {
     input();
@@ -1450,7 +1467,7 @@ static uint32_t bars_hash(uint32_t now)
 #define LR_GAP (1100u * PLAT_TICKS_PER_US) /* (a strip's 5.8 KB through the panel's bus) */
 #define FS_ROWS 90                          /* (the lattice's rows, 120 pixels each) */
 static const uint8_t FS_MOST[NWORLDS] = {28, 12, 8, 8, 8, 14, 11, 8, 32, 8, 18, 14, 8, 8, 8, 8,
-                                         8, 8, 10, 8, 8, 24, 16, 32, 14, 8, 10, 24, 8, 24, 8}; /* (green's 64 steps) */
+                                         8, 8, 10, 8, 8, 24, 16, 32, 14, 8, 10, 24, 8, 24, 8, 8, 8, 8, 8, 8, 8, 8}; /* (green's 64 steps) */
 static int lr_k;
 static uint8_t fs_t[NWORLDS];
 static int16_t lr_budget[NWORLDS]; /* each world's refinement, /256 (0: not yet, 256) */
@@ -1521,9 +1538,9 @@ static void lr_adapt(int world, uint32_t per) /* after a picture: its period; th
  * colours between them at a fraction of the cost. RF_T adapts to the period: higher (fewer squares split) when a
  * picture is late. The picture in the shared pool (morph_fine): these worlds use none of it */
 #define RF_S 8
-static const uint8_t RF_MOST[7] = {0, 28, 26, 20, 16, 0, 30}; /* (rf_t at most, worlds 13 .. 19: past that a picture
-                                                                * comes later, not softer; PHOENIX and
-                                                                * CHORD JULIA take few steps a pixel: settle.inc) */
+static const uint8_t RF_MOST[5] = {0, 28, 26, 20, 16}; /* (rf_t at most, worlds 13 .. 17: past that a picture comes
+                                                        * later, not softer; PHOENIX takes few steps a pixel:
+                                                        * settle.inc) */
 #define RF_NX (240 / RF_S + 1) /* (31 grid columns, x 0 .. 240) */
 #define RF_NY 23               /* (rows of squares: y 0 .. 184, the last cut at 180) */
 static uint8_t rf_t[NWORLDS];  /* each world's threshold (0: not yet, 6), in green's 64 steps */
@@ -1643,9 +1660,12 @@ static void rf_count(void) { rf_evals += (uint32_t)rf_n; }
 #define DR_MOST 768
 #endif
 #define DR_PERIOD (41600u * PLAT_TICKS_PER_US)
+#define DR_ALL 21 /* (the whole screen's strips: two for the header's place, the last three and a half the footer's) */
 static int dr_rows(int world)
 {
     static uint32_t began, ms;
+    static int from, to; /* (this picture's strips) */
+    static int panel;    /* (its rows come in the panel's byte order) */
     if (lr_k == 0) {
         while (pr_strip < LR_STRIPS) lr_strip(); /* (another way's picture) */
         if (plat_ms() - ms < DR_LEAST) return 1;
@@ -1656,27 +1676,38 @@ static int dr_rows(int world)
         lr_budget[world] = (int16_t)(b < 48 ? 48 : b > DR_MOST ? DR_MOST : b);
         morph_budget = lr_budget[world];
         pr_fx = snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
+        whole = whole_may();
+        from = whole ? -2 : 0, to = whole ? DR_ALL - 2 : LR_STRIPS;
+        panel = morph_direct_be(world, !((pr_fx >> 16 & 63) || (pr_fx >> 24 & 127) || (pr_fx & (1 << 10 | 1 << 6))));
         morph_direct_begin(world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR]);
         pic_cmp += plat_ticks24() - now;
         lr_k = 1;
         return 0;
     }
     uint32_t tb = plat_ticks24();
+    if (lr_k == 1 && morph_direct_work(world)) {
+        pic_cmp += plat_ticks24() - tb;
+        return 0;
+    }
+    if (whole && !whole_may()) whole = 0, ui.bar_at = 0, ui.bar_hash = 0; /* (a touch: the rest of it between the bars) */
     const int fx = pr_fx, post = (fx >> 16 & 63) || (fx >> 24 & 127) || (fx & (1 << 10 | 1 << 6));
     lcd_sync(); /* (the bars go from the canvas too) */
-    for (int n = 0; n < DR_STRIPS && lr_k <= LR_STRIPS; n++, lr_k++) {
-        const int s = lr_k - 1;
+    for (int n = 0; n < DR_STRIPS && lr_k <= to - from; n++, lr_k++) {
+        const int s = lr_k - 1 + from;
+        if ((s < 0 || s >= LR_STRIPS) && !whole) continue;
         uint16_t *half = &cv_px[(s & 1) * 12 * 240];
-        for (int r = 0; r < 12; r++) {
+        const int r0 = s == -2 ? 4 : 0, r1 = s == DR_ALL - 3 ? 4 : 12; /* (its rows on the screen) */
+        for (int r = r0; r < r1; r++) {
             uint16_t *d = &half[r * 240];
             morph_direct_row(s * 12 + r, world, d);
             if (post) morph_post(VIS_Y0 + s * 12 + r, pr_stp, fx, d);
-            for (int x = 0; x < 240; x++) d[x] = swap16(d[x]);
+            if (!panel)
+                for (int x = 0; x < 240; x++) d[x] = swap16(d[x]);
         }
-        lcd_blit(0, (uint32_t)(VIS_Y0 + s * 12), 240, 12, half);
+        lcd_blit(0, (uint32_t)(VIS_Y0 + s * 12 + r0), 240, (uint32_t)(r1 - r0), &half[r0 * 240]);
     }
     pic_blt += plat_ticks24() - tb;
-    if (lr_k <= LR_STRIPS) return 0;
+    if (lr_k <= to - from) return 0;
     lr_k = 0;
     rf_pics++, rf_evals += 43200;
     ui.tick++;
@@ -1752,7 +1783,7 @@ static int draw_rows(int n)
 /* in quarter rows a millisecond (11: 2.75, the Julia sets and the like: 65 ms a picture, at least 15 a second) */
 static const uint8_t HOST_ROWS4[NWORLDS] = {24, 28, 48, 24, 28, 24, 28, 48, 24, 12, 24, 12, 12, 11,
                                             11, 14, 12, 24, 24, 11, 11, 48, 48, 48, 12, 24, 24, 48,
-                                            24, 24, 24};
+                                            24, 24, 24, 24, 24, 24, 24, 24, 24, 24};
 static int host_rows(int world)
 {
     static int acc;
@@ -1951,7 +1982,8 @@ void app_frame(void)
     ann_tick(now);
     load_readout(now);
     uint32_t h = bars_hash(now);
-    if (h != ui.bar_hash || now - ui.bar_at > 500u) {
+    if (whole && !whole_may()) whole = 0, ui.bar_hash = 0, ui.bar_at = 0;
+    if (!whole && (h != ui.bar_hash || now - ui.bar_at > 500u)) {
         ui.bar_hash = h;
         ui.bar_at = now;
         draw_header(now);
@@ -1988,6 +2020,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "arp")) *got = snap_g[G_ARP];
     else if (!strcmp(what, "arplit")) *got = (int)(lit_last >> B_ARP & 1u);
     else if (!strcmp(what, "world")) *got = the_world();
+    else if (!strcmp(what, "whole")) *got = whole;
     else if (!strcmp(what, "screen")) *got = st.screen;
     else if (!strcmp(what, "vspeed")) *got = st.vis[0];
     else if (!strcmp(what, "vreact")) *got = st.vis[1];

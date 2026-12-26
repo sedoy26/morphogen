@@ -17,7 +17,7 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 | **24 scenes** | from DUB TECHNO and BERLIN SCHOOL to GAMELAN and TINTINNABULI, each with its own key, tuning, chords and rhythm |
 | **16 timbres** | choirs, glass and bowed strings, granular clouds, plucked strings, a blown tube, wavetables, 16-partial additive, Xenakis's stochastic synthesis |
 | **8 textures** | surf, solar wind, a pulsar, whistlers, aurora, a deep drone, glass rain, a magnetar |
-| **29 visual worlds** | endless fractal dives, slime mould, sand on a plate, hyperbolic tilings, impossible figures, all computed live and moved by the music |
+| **36 visual worlds** | endless fractal dives, slime mould, sand on a plate, hyperbolic tilings, impossible figures, all computed live and moved by the music |
 | **A director** | that plays the long arc, from stillness to fracture and back |
 | **Real tunings** | just intonation, quarter tones, sixth tones, the harmonic series, pelog |
 | **A long hall** | an eight-line reverb up to about 15 seconds, a tempo echo, and four illusions for the ear |

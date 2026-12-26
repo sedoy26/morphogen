@@ -1,0 +1,38 @@
+# the whole screen: a world of 240 rows takes the bars' place after six seconds untouched, a touch brings them back;
+# not while a screen effect is on; the older worlds never do
+wait 600
+tap PLAY
+wait 7500
+expect whole 0
+press HOME
+turn ALGO -9
+wait 60
+turn ALGO -1
+wait 60
+expect world 37
+release HOME
+wait 3000
+expect whole 0
+wait 5000
+expect whole 1
+shot whole-on.png
+turn K1 1
+wait 120
+expect whole 0
+shot whole-off.png
+wait 8000
+expect whole 1
+tap SEL
+wait 200
+expect whole 0
+wait 8000
+expect whole 1
+press HOME
+wait 40
+tap ENV
+release HOME
+wait 9000
+expect whole 0
+shot whole-fx.png
+expect dropped 0
+expect sick 0

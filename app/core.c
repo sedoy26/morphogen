@@ -2167,6 +2167,7 @@ void morph_block(int frames)
 }
 #include "graphics.inc"
 #include "blocks.inc"
+#include "spaces.inc"
 #include "direct.inc"
 /* Explicit state export for browser session storage; no raw pointer/flash format. */
 int morph_pattern_get(int l, int i)

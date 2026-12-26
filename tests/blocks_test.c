@@ -96,7 +96,7 @@ int main(void)
         } else
             check("a world with a quick way has one", w, !quick_size(w), quick_size(w));
         /* the picture as the screen gets it, every pixel computed: exact where the world leaves the room (87 KB) */
-        if (w == 14 || w == 19) { /* (settle.inc's short ways against every step taken, ten pictures along the way) */
+        if (w == 14) { /* (settle.inc's short ways against every step taken, ten pictures along the way) */
             double sum = 0, off = 0;
             for (int f = 0; f < 400; f++) {
                 for (int k = 0; k < 9; k++) morph_block(256);

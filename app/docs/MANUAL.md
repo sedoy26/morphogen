@@ -253,7 +253,11 @@ Press FX to step through these pages.
 
 ![The VISUALS page over the world APOLLONIAN](img/visuals.png "VISUALS: EDIT, twice")
 
-Hold HOME and turn ALGORITHM to choose one of 29 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures. Nothing is stored. Each is computed while you listen and moved by the music. When the voices drift apart the fractals dive in; when they settle, they rise out. Your last key picks the branch.
+Hold HOME and turn ALGORITHM to choose one of 36 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures, flights over alien land, a black hole. Each is computed while you listen and moved by the music.
+
+Eight of them (LIVING JULIA, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
+
+When the voices drift apart the fractals dive in; when they settle, they rise out. Your last key picks the branch.
 
 VISUALS (EDIT, twice) also has SPEED, REACT (how much the beats flash) and COLOUR.
 

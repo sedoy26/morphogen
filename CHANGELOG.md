@@ -1,5 +1,13 @@
 # Changelog
 
+## Next
+
+- Seven new visual worlds, 36 in all: RINGWORLD, AURORA and CANYON, flights over a land with a sky; KLEINIAN, an
+  endless spiral of spheres; BLACK HOLE, its light bent as a real one's; LOG FOLD; CURRENTS, a body whose folds and
+  detail stream.
+- LIVING JULIA takes CHORD JULIA's place: rings of light, one a note, repeating down into the set.
+- These eight fill the whole screen when nothing has been touched for six seconds. A touch brings the bars back.
+
 ## 0.6.0
 
 The first release for the FM-1 itself.

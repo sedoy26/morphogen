@@ -87,6 +87,30 @@ turn ALGO 1
 wait 1500
 shot world-27.png
 turn ALGO 1
+wait 1500
+shot world-28.png
+turn ALGO 1
+wait 1500
+shot world-29.png
+turn ALGO 1
+wait 1500
+shot world-30.png
+turn ALGO 1
+wait 1500
+shot world-31.png
+turn ALGO 1
+wait 1500
+shot world-32.png
+turn ALGO 1
+wait 1500
+shot world-33.png
+turn ALGO 1
+wait 1500
+shot world-34.png
+turn ALGO 1
+wait 1500
+shot world-35.png
+turn ALGO 1
 release HOME
 expect dropped 0
 expect sick 0

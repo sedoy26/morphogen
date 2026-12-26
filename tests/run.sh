@@ -23,10 +23,6 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined app/core.
    -o "$OUT/zoom_test" -lm
 "$OUT/zoom_test" | tee "$OUT/zoom.log" | tail -1
 grep -q "zoom: all ok" "$OUT/zoom.log" || { cat "$OUT/zoom.log"; fail zoom; }
-echo "== the notes navigate the fractals (ASan, UBSan)"
-cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/nav_test.c -o "$OUT/nav_test" -lm
-"$OUT/nav_test" | tee "$OUT/nav.log" | tail -1
-grep -q "nav: all ok" "$OUT/nav.log" || { cat "$OUT/nav.log"; fail nav; }
 echo "== the journey fractals never stop at a depth (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/relay_test.c -o "$OUT/relay_test" -lm
 "$OUT/relay_test" | tee "$OUT/relay.log" | tail -1
@@ -87,6 +83,10 @@ grep -q "worlds: all ok" "$OUT/worlds.log" || { cat "$OUT/worlds.log"; fail worl
 cc -O2 -ffp-contract=off tests/worlds_test.c -o "$OUT/worlds_cost" -lm
 "$OUT/worlds_cost" cost | tee "$OUT/worlds-cost.log" | tail -1
 grep -q "worlds: all ok" "$OUT/worlds-cost.log" || { cat "$OUT/worlds-cost.log"; fail "worlds cost"; }
+echo "== the whole-screen worlds (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/spaces_test.c -o "$OUT/spaces_test" -lm
+"$OUT/spaces_test" | tee "$OUT/spaces.log" | tail -1
+grep -q "spaces: all ok" "$OUT/spaces.log" || { cat "$OUT/spaces.log"; fail spaces; }
 echo "== the fractal cameras: smooth, and on the detail (-O2)"
 cc -O2 -ffp-contract=off tests/camera_test.c -o "$OUT/camera_test" -lm
 "$OUT/camera_test" | tee "$OUT/camera.log" | tail -1
@@ -129,7 +129,7 @@ grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
 scenarios() {   # $1: the simulator
-    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs visuals corrupt-a; do
+    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs visuals whole corrupt-a; do
         "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
         echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"

@@ -35,6 +35,9 @@ const uint16_t *morph_unpack4(const uint16_t *in, uint16_t *px, int swap); /* a 
                                                                              * panel takes them. The next band */
 /* the worlds drawn straight to the screen (direct.inc): a picture's setting up, then its rows, 0 .. 179 */
 int morph_direct(int world);
+int morph_whole(int world);       /* (it draws the bars' place too: rows -20 .. 219) */
+int morph_direct_work(int world); /* (a slice of what a picture needs before its rows; 0: done) */
+int morph_direct_be(int world, int want); /* before it: the rows in the panel's byte order? 1: they will be */
 void morph_direct_begin(int world, int tick, int energy, int color);
 void morph_direct_row(int yy, int world, uint16_t *out);
 uint16_t *morph_fine(void);                          /* the shared pool's 240 x 180 pixels (only a camera fractal's) */

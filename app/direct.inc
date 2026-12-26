@@ -2,7 +2,8 @@
  * deep zooms' counts; the trails of ATTRACTOR, FLOW, HARMONOGRAPH). No room for a second one, and no need: their rows
  * are coloured as they go to the screen, fast enough to go at the panel's own pace. The colours come from tables made
  * once a picture (in pool.tail), the same colours as morph_row's to a step. Included by core.c (-O2) */
-int morph_direct(int world) { return world == 3 || world == 9 || world == 12 || world == 20 || world == 25 || world == 28; }
+int morph_whole(int world) { return sp_world(world); } /* (its rows go from -20 to 219) */
+int morph_direct(int world) { return sp_world(world) || world == 3 || world == 9 || world == 12 || world == 20 || world == 25 || world == 28; }
 #define DR_OCT 512 /* (entries an octave of 1 + u, u the count over the counts' spread) */
 #define DR_N (8 * DR_OCT)
 typedef struct {
@@ -36,6 +37,7 @@ static void dr_octave(int old, int oct) /* every 4th entry computed, those betwe
 void morph_direct_begin(int world, int tick, int energy, int color)
 {
     morph_begin(world, tick, energy, color);
+    if (sp_world(world)) return;
     dr.gain = px_gain, dr.pal = vis_pal, dr.c = bound(color, 0, 100) * .01f;
     if (world == 9 || world == 12 || world == 20) {
         dr.have[0] = dr.have[1] = 0;
@@ -124,6 +126,10 @@ BLK_INL uint16_t dr_px(int v, int h, float w, const float *bg)
 /* the picture's row yy (0 .. 179), in any order */
 void morph_direct_row(int yy, int world, uint16_t *out)
 {
+    if (sp_world(world)) {
+        sp_row(yy + 20, out); /* (yy -20 .. 219: the bars' place too) */
+        return;
+    }
     if (world == 9 || world == 12 || world == 20) {
         dr_deep_row(yy, out);
         return;

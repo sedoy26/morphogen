@@ -279,12 +279,7 @@ The picture keeps what it already computed: as the view zooms, each screen line 
 the spare time each frame refines the lines furthest from where they should be (the XaoS way). A frame costs the
 same at every depth, and the sound never waits for the picture.
 
-CHORD JULIA is navigated too, through its invariance: a Julia set's map takes it onto itself, so
-when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
-the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits near the rim of the
-chord's bulb of the Mandelbrot set (inside, where the arms branch and spiral).
-Deep in, its constant waits for a wider view to change (the smallest change leaps the fine edges), the edge is held
-gently, and the frame slides to centre the detail. PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
+PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
 (voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail, a chord
 turning the view slowly the short way round, and never stop at a depth: at float precision's floor (or a flat place)
 a new dive fades in over the old one, both still zooming, and out past the whole set a deep view fades in the same
@@ -297,8 +292,36 @@ sparse; the keys pick different branches, and an early key re-aims without a jum
 second; no frame's iterations go over its budget. `tests/worlds_test.c` checks the computed worlds: each moves while
 the music plays and more than in silence, is never blank, gives the same pictures for the same notes, and costs no
 more than the worlds before it. `tests/emu_vis_test.mjs` steps the browser emulator through every world while
-playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia
-navigation.
+playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules.
+
+### The worlds of `app/spaces.inc`
+
+LIVING JULIA, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD and CURRENTS each keep a table or a field in the
+shared pool and draw every pixel of the 240 x 240 screen from it, a row at a time, straight to the panel. The costly
+mathematics is done once, or a little a picture:
+
+- LIVING JULIA: a picture's pixel at z is the last picture's at z^2 + c, a shade darker, and the notes' rings drawn
+  over it. The set is never iterated: it is what is left of the rings after many pictures. z and -z are alike, so half
+  is kept.
+- RINGWORLD, AURORA, CANYON: a column marches over a height map front to back; the picture keeps tone and haze in a
+  byte, and sky, planet, curtains and the water's reflection are added as the rows go out.
+- KLEINIAN: near its two ends the limit set repeats under a spiral, so one tile of signed distances (made by
+  `tools/spaces_data.c`) wraps for ever.
+- BLACK HOLE: each ray's path round the hole is worked out on entry, for every distance and angle; the camera only
+  chooses where in that table the disc's plane lies.
+- LOG FOLD: three steps a pixel, the logarithm from a table, and a map of the plane, folded a step out of itself, for
+  the rest. A quarter of the pixels are worked out; one between is their mean where they agree, worked out where not.
+- CURRENTS: a Turing pattern of four sizes, a cell a pixel, half the plane kept (the rest is it turned round); folds
+  and detail are carried along the edges of the larger shapes. It moves every picture and grows every other one.
+
+On the FM-1 the cost is the count of instructions, near three cycles each with their reads, whether the code runs from
+flash or RAM, and playing takes about half the time. So the rows are written in the panel's byte order
+(`morph_direct_be`), the loops unrolled by four, the colour tables hold light, white and dither's range at once and are
+remade half a picture. Pictures a second on the device, GAMELAN playing, the VISUALS page open: LIVING JULIA 22,
+KLEINIAN 18, BLACK HOLE 15, CANYON 15, AURORA 13, LOG FOLD 11, RINGWORLD 11, CURRENTS 9.
+
+`tests/spaces_test.c` checks that they start from any memory, move without a jump, are sharp to the pixel, fill the
+whole screen and do their work in slices.
 
 ## The tests in detail
 

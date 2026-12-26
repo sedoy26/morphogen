@@ -46,9 +46,9 @@ static float moved(void) /* the mean change over the mean detail: about how many
 }
 int main(void)
 {
-    static const int W[] = {9, 20, 12, 19, 14, 15, 16, 17};
+    static const int W[] = {9, 20, 12, 14, 15, 16, 17};
     static const char *const NAME[32] = {[9] = "MANDELBROT", [20] = "MULTIBROT", [12] = "BURNING SHIP",
-                                         [19] = "CHORD JULIA", [14] = "PHOENIX", [15] = "LYAPUNOV", [16] = "TRICORN",
+                                         [14] = "PHOENIX", [15] = "LYAPUNOV", [16] = "TRICORN",
                                          [17] = "KALEIDO"};
     static const int SC[4] = {0, 3, 11, 13};
     char what[96];

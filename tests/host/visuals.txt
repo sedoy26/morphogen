@@ -1,4 +1,4 @@
-# the VISUALS page: EDIT, then EDIT again (EDIT once more back to SOUND). K1 WORLD a detent a world, round the 29; K2
+# the VISUALS page: EDIT, then EDIT again (EDIT once more back to SOUND). K1 WORLD a detent a world, round the 36; K2
 # SPEED, K3 REACT (50 the middle), K4 COLOUR (0: the world's own); the same on any layer; SAVE keeps them; HOME +
 # ALGORITHM still picks the world, and K1 shows it
 wait 600
@@ -76,10 +76,10 @@ expect world 24
 turn ALGO -1
 wait 60
 expect world 22
-turn ALGO 8
+turn ALGO 15
 wait 60
 expect world 0
 turn ALGO -1
 wait 60
-expect world 30
+expect world 37
 release HOME
