@@ -2,7 +2,7 @@
  * deep zooms' counts; the trails of ATTRACTOR, FLOW, HARMONOGRAPH). No room for a second one, and no need: their rows
  * are coloured as they go to the screen, fast enough to go at the panel's own pace. The colours come from tables made
  * once a picture (in pool.tail), the same colours as morph_row's to a step. Included by core.c (-O2) */
-int morph_whole(int world) { return sp_world(world); } /* (its rows go from -20 to 219) */
+int morph_whole(int world) { return sp_world(world) && !keep_world(world); } /* (its rows go from -20 to 219) */
 int morph_direct(int world) { return sp_world(world) || world == 3 || world == 9 || world == 12 || world == 20 || world == 25 || world == 28; }
 #define DR_OCT 512 /* (entries an octave of 1 + u, u the count over the counts' spread) */
 #define DR_N (8 * DR_OCT)

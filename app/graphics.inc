@@ -143,7 +143,6 @@ union {
         uint8_t shown[14400], next[14400]; /* CLIFFORD: the picture's map, and the next one, built row by row */
     } clifford;
     uint16_t deepmu[180][240]; /* MANDELBROT, MULTIBROT: the picture's smooth counts (deep.inc) */
-    uint16_t fine[180][240];   /* the camera's fractals: the whole picture, refined at its edges (app.c, morph_fine) */
     struct {
         float ax[2400], ay[2400], ah[2400];
         uint8_t trail[90][120];
@@ -936,7 +935,7 @@ typedef struct {
 } CamHome;
 static const CamHome cam_home[WORLD_N] = {
     [12] = {-.5f, -.45f, 1.6f, 2.0f, 0, 3},
-    [14] = {0, 0, 1.25f, 3.0f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
+    [14] = {0, 0, 1.25f, 2.7f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
     [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, .9f, .02f, 2},
     [18] = {0, 0, 2.7f, .6f, 0, 0}};
 /* the burning ship is noise almost everywhere deep down, the tricorn smooth bands: their known places are not (the
@@ -955,7 +954,6 @@ static struct {
      * zooming; out past the whole set, a deep view the same way. The old view while it fades: centre, half-width, turn,
      * iterations; rf its share of the pixels (1 .. 0); deepx, deepy where the last deep dive was (the way back in) */
     float rf, rx, ry, rs, rcr, rsr, deepx, deepy, rspan; /* rspan: the new dive's length, decades (its fade: within half) */
-    int riter, niter;
     float dz;
     float jang; /* the dives' turn per journey, eased */
     float kch, sbx, sby; /* KALEIDO's chord, eased; the dives' steering, eased */
@@ -983,13 +981,30 @@ static float cam_ease(float x)
 }
 static float music_chord(void);
 static float music_cohere(void);
-static float cam_calm(void);
+/* log2 of any positive float (fract_log2 stops at 1e-6) */
+static float fract_log2w(float x) { return x < 1e-6f ? fract_log2(x * 1.8446744e19f) - 64 : fract_log2(x); }
 /* the parameters the worlds' sets are drawn with now; shared by the worlds and by the camera's probe */
-static void phoenix_p(float t, float *ca, float *p)
+static void phoenix_p(float *ca, float *p) /* (each dive its own) */
 {
-    float calm = cam_calm(), k = music_cohere();
-    *ca = .595f + .02f * calm * vs(t * .09f);
-    *p = -.5f + .07f * calm * (1 - k) * vc(t * .13f);
+    *ca = .595f + .02f * vs(2.4f * cam.relays);
+    *p = -.5f + .05f * vc(1.7f * cam.relays);
+}
+static int lyap_bits(void) /* LYAPUNOV: the chord's six steps of A and B */
+{
+    static const uint8_t SEQ[7] = {0x2a, 0x0f, 0x36, 0x19, 0x0d, 0x33, 0x2d};
+    return SEQ[bound(cfg[CHORD], 0, 6)];
+}
+static int lyap_calm(int bits, float a, float b) /* does it settle there? (roughly) */
+{
+    float v = .5f, prod = 1, sum = 0;
+    a = clampf(a, 2, 3.99f), b = clampf(b, 2, 3.99f);
+    for (int i = 0; i < 36; i++) {
+        const float r = bits >> (i % 6) & 1 ? a : b;
+        v = r * v * (1 - v);
+        if (i >= 12) prod *= r * (1 - v - v);
+        if (i % 6 == 5) sum += fract_log2w(vf(prod) + 1e-18f), prod = 1;
+    }
+    return sum < 0;
 }
 /* how long a point of the world takes to escape: limit if it never does */
 static int cam_probe(int world, float X, float Y, float t, int limit)
@@ -998,7 +1013,7 @@ static int cam_probe(int world, float X, float Y, float t, int limit)
     if (world == 14) {
         zx = Y;
         zy = X;
-        phoenix_p(t, &a, &p);
+        phoenix_p(&a, &p);
         b = 0;
     }
     for (int n = 0; n < limit; n++) {
@@ -1063,7 +1078,13 @@ static void cam_music(float dt) /* the angle drifts slowly with the voices' bend
     cam.mangle = cam.nudge;
 }
 static float cam_pow2(float x) { return x <= 0 ? cam_exp2(maxf(x, -24)) : 1 / cam_exp2(maxf(-x, -24)); }
-static int cam_old; /* this pixel is the fading old view's (a relay) */
+/* PHOENIX, LYAPUNOV, TRICORN and KALEIDO (keep.inc): how fast the camera may go there, so that the picture stays sharp: decades and half
+ * screens a second, times keep_pace (.3 .. 1: down when the lines fall behind); keep_busy: a new dive is not whole yet */
+#define KEEP_ZOOM .10f
+#define KEEP_SLIDE .14f
+static float keep_pace = 1;
+static int keep_busy;
+static int keep_world(int w) { return w >= 14 && w <= 17; }
 static void deep_frame(int world, float dt, float dz);
 static void cam_frame(int world)
 {
@@ -1072,7 +1093,6 @@ static void cam_frame(int world)
     if (world != cam.world || cfg[SCENE] != cam.scene) { /* a new world, or a new scene: a new picture */
         cam.world = world;
         cam.scene = cfg[SCENE];
-        cam.u = 0;
         cam.chord = music_chord();
         cam.spin = 0;
         cam.zworld = -1; /* no zoom carried over */
@@ -1133,6 +1153,7 @@ static void cam_frame(int world)
         cam.tdir += (want - cam.tdir) * minf(1, rdt / 2);
         float rate = .04f * (1 - act) + (.03f + .5f * act * act) * cam.tdir;
         dz = rate * rdt + .3f * dz;
+        if (keep_world(world)) dz = clampf(dz, -KEEP_ZOOM * keep_pace * rdt, KEEP_ZOOM * keep_pace * rdt);
         cam.dz = dz;
     }
     if (world == 9 || world == 20 || world == 12) { /* the deep zoom steers itself (deep.inc) */
@@ -1195,6 +1216,7 @@ static void cam_frame(int world)
     float floor = maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f;
     float maxd = minf(h->decades, fract_log2(h->hs / floor) * .30103f);
     float d = prevd + (flat ? minf(cam.dz, 0) : cam.dz);
+    if (keep_world(world) && keep_busy && cam.rf > 0) d = prevd; /* (not shown yet: it holds still till it is whole) */
     /* never a stop: in at the floor (or a flat place), a new dive from a decade down; out past the whole set, a deep
      * view. The old one fades out under it, zooming on */
     int relay = 0;
@@ -1204,7 +1226,7 @@ static void cam_frame(int world)
     }
     if (cam.rf > 0) { /* the old view zooms on as the new one does */
         cam.rs *= cam_pow2(-3.3219f * cam.dz);
-        cam.rf -= maxf(rdt / 1.2f, vf(cam.dz) / (.45f * cam.rspan));
+        if (!(keep_world(world) && keep_busy)) cam.rf -= maxf(rdt / 1.2f, vf(cam.dz) / (.45f * cam.rspan));
     }
     if (relay) {
         cam.rx = cam.x + cam.s * (cam.vox * cam.cr - cam.voy * cam.sr); /* (the old view as it was shown, slid) */
@@ -1213,7 +1235,6 @@ static void cam_frame(int world)
         cam.rs = cam.s;
         cam.rcr = cam.cr;
         cam.rsr = cam.sr;
-        cam.riter = cam.iter;
         cam.rf = 1;
         cam.relays++;
         cam.journey++;
@@ -1227,6 +1248,22 @@ static void cam_frame(int world)
         } else {
             cam.gx = relay > 0 ? h->hx : cam.deepx;
             cam.gy = relay > 0 ? h->hy : cam.deepy;
+            if (world == 15 && relay > 0) { /* (where calm and chaos meet the most, of 24 places) */
+                const int bits = lyap_bits();
+                uint32_t dice = (uint32_t)cam.journey * 2654435761u + 1u;
+                int best = -1;
+                for (int i = 0; i < 24; i++) {
+                    const float X = h->hx + .42f * ((cam_rand(&dice) & 65535) / 32768.f - 1), Y = h->hy + .42f * ((cam_rand(&dice) & 65535) / 32768.f - 1);
+                    int n = 0;
+                    for (int k = 0; k < 9; k++) n += lyap_calm(bits, X + .05f * (k % 3 - 1), Y + .04f * (k / 3 - 1));
+                    n = n > 6 ? 2 * (9 - n) : n; /* (the best: two thirds calm) */
+                    if (n > best) best = n, cam.gx = X, cam.gy = Y;
+                }
+            }
+            if (world == 17 && relay > 0) { /* (KALEIDO's middle is one flat bead: in among those round it) */
+                const float way = 2.4f * cam.journey;
+                cam.gx = .30f * vc(way), cam.gy = .24f * vs(way);
+            }
         }
         cam.tx = cam.x = cam.gx;
         cam.ty = cam.y = cam.gy;
@@ -1256,19 +1293,17 @@ static void cam_frame(int world)
         maxd = minf(h->decades, fract_log2(h->hs / (maxf(vf(cam.tx) + vf(cam.ty), .25f) * 1.6e-4f)) * .30103f);
         d = minf(d, maxd);
     }
-    cam.u = .08f * sat(d / .3f); /* for cam_calm: the whole set (0) or a dive */
     cam.depth = d;
     cam.iter = (int)(26 * d);
-    cam.niter = cam.iter; /* (the old view's pixels, while it fades: its own depth's, cam.riter) */
-    if (h->rot > 0) { /* a chord turns the view: the short way round, at most a slow turn a second (at once, it lurches) */
+    if (keep_world(world)) cam.jang = world == 15 ? 0 : .9f * cam.relays, cam.spin = 0; /* (a view holds its turn; A and B end at 4: LYAPUNOV has none) */
+    else if (h->rot > 0) { /* a chord turns the view: the short way round, at most a slow turn a second (at once, it lurches) */
         float d = 6.2831853f * music_chord() - cam.spin;
         d -= 6.2831853f * (float)(int)(d / 6.2831853f + (d >= 0 ? .5f : -.5f));
         cam.spin += clampf(d * minf(1, dt * .8f), -.12f * dt, .12f * dt);
         float j = .9f * cam.journey - cam.jang; /* (each journey its own angle: turned to, not jumped to) */
         cam.jang += clampf(j * minf(1, dt * .8f), -.12f * dt, .12f * dt);
     }
-    cam.rot = h->rot > 0 ? .3f * h->rot * now + cam.jang + cam.spin : 0;
-    cam.rot += cam.mangle;
+    cam.rot = keep_world(world) ? cam.jang : (h->rot > 0 ? .3f * h->rot * now + cam.jang + cam.spin : 0) + cam.mangle;
     cam.cr = vc(cam.rot);
     cam.sr = vs(cam.rot);
     cam.punch += (vis_bass - cam.punch) * .5f;
@@ -1309,25 +1344,15 @@ static void cam_frame(int world)
         cam.voy += (on * clampf(cam.voy + cyd, -.6f, .6f) - cam.voy) * k;
     }
 #ifdef CAMDEBUG
-    fprintf(stderr, "cam t %.2f u %.3f d %.2f s %.2e x %.6f y %.6f\n", now, cam.u, d, cam.s, cam.x, cam.y);
+    fprintf(stderr, "cam t %.2f d %.2f s %.2e x %.6f y %.6f\n", now, d, cam.s, cam.x, cam.y);
 #endif
 }
 static void cam_map(int x, int y, float *wx, float *wy)
 {
     float X = (x + .5f - 120) / 120, Y = (y + .5f - 110) / 120;
-    if (cam_old) {
-        *wx = cam.rx + cam.rs * (X * cam.rcr - Y * cam.rsr);
-        *wy = cam.ry + cam.rs * (X * cam.rsr + Y * cam.rcr);
-        return;
-    }
     X += cam.vox, Y += cam.voy;
     *wx = cam.x + cam.s * (X * cam.cr - Y * cam.sr);
     *wy = cam.y + cam.s * (X * cam.sr + Y * cam.cr);
-}
-static float cam_calm(void) /* 1 showing the whole set, 0 on a dive: the set itself moves with the music only then */
-{
-    if (cam.world < 0 || cam_home[cam.world].decades <= 0 || cam_home[cam.world].mode == 4) return 1;
-    return 1 - cam_ease((cam.u - .03f) / .05f) * (1 - cam_ease((cam.u - .93f) / .05f));
 }
 static void cam_measure(int x, int y, Ink a)
 {
@@ -1516,19 +1541,6 @@ static Ink aurora(float u)
     return mix(f[k & 7], f[(k + 1) & 7], a * a * (3 - 2 * a));
 }
 
-/* log2 of any positive float (fract_log2 stops at 1e-6) */
-static float fract_log2w(float x) { return x < 1e-6f ? fract_log2(x * 1.8446744e19f) - 64 : fract_log2(x); }
-/* what the camera's fractals take from the music, once a picture (not at every pixel) */
-static struct { float ca, p, kx, ky; } fq;
-static void fract_prep(int world, float t)
-{
-    if (world == 14) phoenix_p(t, &fq.ca, &fq.p);
-    if (world == 17) {
-        const float calm = cam_calm();
-        fq.kx = .9f + calm * (.07f * vs(t * .07f) + .12f * (1 - music_cohere()));
-        fq.ky = .6f + calm * .06f * vc(t * .05f) - .2f * cam.kch;
-    }
-}
 /* BURNING SHIP: the armada under the ship, the zoom breathing with the ensemble */
 static Ink burningship(int x, int y, float t, float e, float c)
 {
@@ -1546,89 +1558,6 @@ static Ink burningship(int x, int y, float t, float e, float c)
     if (n == limit) return ink(4, 3, 8);
     float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
     return light(fire(sm * .045f + .2f * c + .05f * e), .45f + .55f * sat(sm / 14));
-}
-/* LYAPUNOV: the logistic map driven by a sequence of A and B taken from the chord; a and b kept under 4 */
-static Ink lyapunov(int x, int y, float t, float e, float c)
-{
-    static uint8_t SEQ[7] ENS_DATA = {0x2a, 0x0f, 0x36, 0x19, 0x0d, 0x33, 0x2d}; /* six-step patterns of A and B */
-    int bits = SEQ[bound(cfg[CHORD], 0, 6)];
-    float a, b;
-    cam_map(x, 220 - y, &a, &b);
-    a = clampf(a, 2.f, 3.99f);
-    b = clampf(b, 2.f, 3.99f);
-    float v = .5f, sum = 0;
-    int steps = 52 + cam.iter;
-    const float r6[6] = {bits & 1 ? a : b,      bits >> 1 & 1 ? a : b, bits >> 2 & 1 ? a : b,
-                         bits >> 3 & 1 ? a : b, bits >> 4 & 1 ? a : b, bits >> 5 & 1 ? a : b};
-    /* (a, b under 4: v stays inside .009 .. .998. The logarithm of four steps' product, not of each) */
-    float prod = 1;
-    int i = 0, q = 0;
-    for (; i < 12; i++, q = q == 5 ? 0 : q + 1) v = r6[q] * v * (1 - v);
-    for (; i < steps; i++, q = q == 5 ? 0 : q + 1) {
-        const float r = r6[q];
-        v = r * v * (1 - v);
-        prod *= r * (1 - v - v);
-        if ((i & 3) == 3) sum += fract_log2w(vf(prod)), prod = 1;
-    }
-    sum += fract_log2w(vf(prod));
-    float lam = sum / (steps - 12);
-    if (lam < 0) {
-        float s = rootf(sat(-lam * .5f));
-        Ink band = fire(.32f + .35f * s + .1f * c);       /* contours of equal stability */
-        return light(band, .55f + .45f * (.5f + .5f * vc(s * 25.f)));
-    }
-    return mix(ink(8, 14, 34), ink(30, 80, 130), sat(lam * .6f) * (.3f + .3f * e));
-}
-/* TRICORN: the mandelbrot's mirror (z conjugated), turning slowly */
-static Ink tricorn(int x, int y, float t, float e, float c)
-{
-    float a, b;
-    cam_map(x, y, &a, &b);
-    float zx = 0, zy = 0, m = 0, trap = 9, xx = 0, yy = 0;
-    int n = 0, limit = 56 + cam.iter;
-    for (; n < limit && m < 16; n++) {
-        const float xy = zx * zy;
-        zx = xx - yy + a, zy = b - xy - xy;
-        xx = zx * zx, yy = zy * zy, m = xx + yy;
-    }
-    if (n == limit) {
-        zx = zy = 0; /* (the orbit again, for its trap: only inside) */
-        for (int i = 0; i < limit && zx * zx + zy * zy < 16; i++) { /* (the same sums as above; never past the escape) */
-            const float xy = zx * zy, nx = zx * zx - zy * zy + a;
-            zy = b - xy - xy, zx = nx;
-            trap = minf(trap, vf(zx) + vf(zy) * .5f);
-        } /* inside: dim rings round the orbit's closest pass by the axis (not a flat hole) */
-        float tr = rootf(trap);
-        return light(fract_palette(tr * 2.6f + .6f + .25f * c, 0), .12f + .3f * sat((.5f - tr) * 2) * (.6f + .4f * vc(tr * 40)));
-    }
-    float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
-    return light(fract_palette(sm * .06f + .25f * c, 0), (.5f + .5f * sat(sm / 10)) * (.86f + .14f * vc(sm * 6.2831853f)));
-}
-/* KALEIDO: the Kali set (p = |p| / |p|^2 - c), its constant drawn by the ensemble and the chord */
-static Ink kaleido(int x, int y, float t, float e, float c)
-{
-    float px, py;
-    (void)t;
-    cam_map(x, y, &px, &py);
-    const float cx = fq.kx, cy = fq.ky;
-    /* the iterations grow with the depth, the next one faded in (a whole one at once: the pattern jumps) */
-    float itf = 6 + 26 * maxf(0, cam_old ? 0 : cam.depth) / 2;
-    int its = (int)itf;
-    float f = itf - its, trap = 9, acc = 0, trap0 = 9, acc0 = 0;
-    float r = px * px + py * py;
-    for (int i = 0; i <= its; i++) {
-        if (i == its) trap0 = trap, acc0 = acc;
-        const float d = 1 / (r + 1e-4f);
-        px = vf(px) * d - cx;
-        py = vf(py) * d - cy;
-        r = px * px + py * py;
-        trap = minf(trap, r);
-        acc += 1 / (1 + r * (1.5f + 1.5f * r)); /* ~exp(-1.5 r) */
-    }
-    float v = sat((1 - f) * acc0 * 2.2f / its + f * acc * 2.2f / (its + 1));
-    float glow = sat(1 - rootf((1 - f) * trap0 + f * trap) * 1.5f);
-    Ink col = aurora(.15f + .55f * v + .25f * c + .2f * cam.kch);
-    return mix(light(col, .15f + .85f * v * v), ink(255, 240, 200), glow * glow * .5f);
 }
 /* CLIFFORD: a strange attractor; the chord picks one of four shapes, the ensemble bends it. A shape that has
  * collapsed onto a few points (an orbit that settled) is drawn again from the first */
@@ -1785,7 +1714,6 @@ void morph_post(int y, int st, int effect, uint16_t *row)
     }
 }
 /* a picture's setting up, once (its first row's call, or morph_px's caller's): the camera, the world's prep */
-#include "settle.inc"
 void morph_begin(int world, int tick, int energy, int color)
 {
     world = bound(world, 0, WORLD_N - 1);
@@ -1828,46 +1756,8 @@ void morph_begin(int world, int tick, int energy, int color)
         if (sp_world(world)) sp_prep(world, e, c);
         quick_place(world);
         quick_prep(world, t, e, c);
-        fract_prep(world, t);
-        settle_prep(world);
     }
 }
-/* the camera's fractals, a pixel: 14 PHOENIX, 15 LYAPUNOV, 16 TRICORN, 17 KALEIDO */
-static uint16_t fract_px(int world, int x, int y, float t, float e, float c, int measure)
-{
-    Ink a;
-    {
-        /* a relay: the old view's share of the pixels, dithered, shrinking */
-        cam_old = cam.rf > 0 && ((x & 3) * 4 + (y & 3) * 7 + ((x >> 2) ^ (y >> 2)) * 5) % 16 < cam.rf * 16;
-        cam.iter = cam_old ? cam.riter : cam.niter;
-        if (world == 14) {
-            const uint16_t v = settle_px(x, y, c, measure && !cam_old);
-            cam_old = 0;
-            cam.iter = cam.niter;
-            return v;
-        }
-        a = world == 15 ? lyapunov(x, y, t, e, c)
-            : world == 16 ? tricorn(x, y, t, e, c)
-                          : kaleido(x, y, t, e, c);
-        if (cam_old) {
-            cam_old = 0;
-            cam.iter = cam.niter;
-            measure = 0;
-        }
-    }
-    if (measure && (cam.depth > 0 || cam_home[world].decades > 0)) cam_measure(x, y, a);
-    return pack(light(a, px_gain));
-}
-int morph_fractal(int world) { return world >= 14 && world <= 17; }
-/* a pixel of the picture morph_begin set up (a camera fractal: morph_fractal); measure: for the camera's view of where
- * the detail is, the pixels in rows, left to right, top down (the camera's measure compares each with the last) */
-uint16_t morph_px(int x, int y, int world, int measure)
-{
-    x = x < 0 ? 0 : x > 239 ? 239 : x;
-    y = y < 20 ? 20 : y > 199 ? 199 : y;
-    return fract_px(world, x, y, cam.t, cachee * .01f, cachec * .01f, measure);
-}
-uint16_t *morph_fine(void) { return &scratch.fine[0][0]; }
 uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, int effect)
 {
     y = bound(y, 0, 239);
@@ -1894,10 +1784,6 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
     else if (!quick_row(world, y, morph_step, morph_need))
         for (int x = 0, o = 0, dx = morph_step; x < 240; x += dx, o++) {
             if (morph_need && !morph_need[x]) continue;
-            if (morph_fractal(world)) { /* (the camera's fractals: fract_px) */
-                row[o] = fract_px(world, x, y, t, e, c, !morph_need);
-                continue;
-            }
             Ink a;
             switch (world) {
             case 0: a = tunnel(x + .5f, y + .5f, t, e, c); break;

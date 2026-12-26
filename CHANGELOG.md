@@ -7,6 +7,8 @@
   detail stream.
 - LIVING JULIA takes CHORD JULIA's place: rings of light, one a note, repeating down into the set.
 - These eight fill the whole screen when nothing has been touched for six seconds. A touch brings the bars back.
+- PHOENIX, LYAPUNOV, TRICORN and KALEIDO are sharp while they move, and move calmly. PHOENIX's and TRICORN's finest
+  threads show unbroken; KALEIDO's beads have clear colours and edges, and smaller ones appear as it dives.
 
 ## 0.6.0
 

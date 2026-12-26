@@ -38,12 +38,14 @@ static void run(int world, const char *name)
     int stuck = 0, frames = 0, r0;
     for (int fr = 0; fr < 900; fr++) { /* in, 90 s */
         float d0 = cam.depth;
+        const float s0 = cam.rs;
         int rl = cam.relays;
         push(.6f);
         draw(world);
         if (fr < 30) continue;
         frames++;
-        stuck += !(cam.depth > d0 + 1e-4f || cam.relays != rl);
+        /* (a new dive holds still behind the old one till it is whole; the old one, shown, goes on) */
+        stuck += !(cam.depth > d0 + 1e-4f || cam.relays != rl || (cam.rf > 0 && cam.rs < s0));
     }
     snprintf(what, sizeof what, "%s: pushed in 90 s, frames stuck (share)", name);
     check(what, stuck < frames / 50, (float)stuck / frames);
@@ -53,12 +55,13 @@ static void run(int world, const char *name)
     stuck = frames = 0;
     for (int fr = 0; fr < 600; fr++) { /* out, 60 s */
         float d0 = cam.depth;
+        const float s0 = cam.rs;
         int rl = cam.relays;
         push(-.6f);
         draw(world);
         if (fr < 30) continue;
         frames++;
-        stuck += !(cam.depth < d0 - 1e-4f || cam.relays != rl);
+        stuck += !(cam.depth < d0 - 1e-4f || cam.relays != rl || (cam.rf > 0 && cam.rs > s0));
     }
     snprintf(what, sizeof what, "%s: pushed out 60 s, frames stuck (share)", name);
     check(what, stuck < frames / 50, (float)stuck / frames);

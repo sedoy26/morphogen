@@ -87,6 +87,9 @@ echo "== the whole-screen worlds (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/spaces_test.c -o "$OUT/spaces_test" -lm
 "$OUT/spaces_test" | tee "$OUT/spaces.log" | tail -1
 grep -q "spaces: all ok" "$OUT/spaces.log" || { cat "$OUT/spaces.log"; fail spaces; }
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/keep_test.c -o "$OUT/keep_test" -lm
+"$OUT/keep_test" | tee "$OUT/keep.log" | tail -1
+grep -q "keep: all ok" "$OUT/keep.log" || { cat "$OUT/keep.log"; fail keep; }
 echo "== the fractal cameras: smooth, and on the detail (-O2)"
 cc -O2 -ffp-contract=off tests/camera_test.c -o "$OUT/camera_test" -lm
 "$OUT/camera_test" | tee "$OUT/camera.log" | tail -1

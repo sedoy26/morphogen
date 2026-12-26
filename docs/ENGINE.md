@@ -279,9 +279,18 @@ The picture keeps what it already computed: as the view zooms, each screen line 
 the spare time each frame refines the lines furthest from where they should be (the XaoS way). A frame costs the
 same at every depth, and the sound never waits for the picture.
 
+PHOENIX, LYAPUNOV, TRICORN and KALEIDO (`app/keep.inc`) keep their picture as lines, as the deep zooms do: when the
+camera moves, each screen line takes the kept line nearest to it, and those furthest off are worked out anew. No pixel is
+blended. For that a view does not turn and its set holds still (a new dive has its own), and the camera never goes faster
+than the lines can follow (`KEEP_ZOOM`, `KEEP_SLIDE`, `keep_pace`). A new dive is worked out whole behind the old one
+before it fades in. PHOENIX and TRICORN are coloured by the distance to the set, from the orbit's derivative, so a thread
+thinner than a dot is still drawn unbroken; how thick it is, in dots, is decided in the colour table, at every zoom anew.
+KALEIDO's beads are coloured by the step that came nearest to the middle; those too small to show are left out. LYAPUNOV
+dives where calm and chaos meet. `tests/keep_test.c` checks the lines' distance from their places and the camera's pace.
+
 PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
-(voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail, a chord
-turning the view slowly the short way round, and never stop at a depth: at float precision's floor (or a flat place)
+(voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail,
+and never stop at a depth: at float precision's floor (or a flat place)
 a new dive fades in over the old one, both still zooming, and out past the whole set a deep view fades in the same
 way. `tests/relay_test.c` checks they keep moving the way they are pushed; `tests/camera_test.c` that every fractal
 world moves smoothly (few moves of over 3 pixels a tenth of a second) and shows detail, not plain background.

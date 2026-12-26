@@ -16,7 +16,7 @@
 #define SP_LAST 37
 static int sp_world(int w) /* (declared in graphics.inc) */
 {
-     return w == 19 || (w >= SP_FIRST && w <= SP_LAST);
+     return w == 19 || keep_world(w) || (w >= SP_FIRST && w <= SP_LAST);
 }
 #define SP_INL static inline __attribute__((always_inline))
 /* ---- the colours: 64 hues x 128 lights, white over the brightest; the places between dithered */
@@ -26,6 +26,7 @@ static float sp_soft(float v) /* (0 .. 1 and over: the top rounded) */
     if (v < 0) return 0;
     return v < .75f ? v : 1 - .0625f / (v - .5f);
 }
+static int sp_now = -1; /* the picture's world */
 static int sp_be; /* the rows go straight to the panel: its byte order (morph_direct_be) */
 SP_INL uint16_t sp_way(uint32_t v) { return (uint16_t)(sp_be ? (v >> 8 | v << 8) : v); }
 /* a table of 64 hues x 128 tones: a tone's light k and white w (256 = 1), and its hue's shift, 64ths. All the light a
@@ -1524,17 +1525,18 @@ static void currents_row(int y, uint16_t *out)
 }
 
 /* ------------------------------------------------------------------------------------------------------------ */
+#include "keep.inc"
 /* before a picture begins: are its rows wanted in the panel's byte order? 1: they will be */
 int morph_direct_be(int world, int want)
 {
     return sp_be = want && sp_world(world);
 }
-static int sp_now = -1; /* the picture's world */
 static void sp_prep(int world, float e, float c)
 {
     static int be;
     sp_all = world != wl.world || be != sp_be, be = sp_be, sp_now = world; /* (wl_enter's own word for it) */
-    if (world == 19) julia_prep(world, e, c);
+    if (keep_world(world)) keep_prep(world, e, c);
+    else if (world == 19) julia_prep(world, e, c);
     else if (world == 34) klein_prep(world, e, c);
     else if (world == 35) hole_prep(world, e, c);
     else if (world == 36) fold_prep(world, e, c);
@@ -1544,6 +1546,7 @@ static void sp_prep(int world, float e, float c)
 /* a slice of what the picture needs before its first row (a millisecond or two); 0: all done */
 int morph_direct_work(int world)
 {
+    if (keep_world(world)) return keep_work();
     if (world >= 31 && world <= 33) return land_work();
     return world == 37 ? currents_work() : 0;
 }
@@ -1552,7 +1555,8 @@ static void sp_row(int y, uint16_t *out) /* the screen's row y, 0 .. 239 */
     while (morph_direct_work(sp_now)) {
     }
     y = bound(y, 0, 239);
-    if (sp_now == 19) julia_row(y, out);
+    if (keep_world(sp_now)) keep_row(y, out);
+    else if (sp_now == 19) julia_row(y, out);
     else if (sp_now == 34) klein_row(y, out);
     else if (sp_now == 35) hole_row(y, out);
     else if (sp_now == 36) fold_row(y, out);

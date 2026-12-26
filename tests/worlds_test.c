@@ -229,28 +229,23 @@ static void physarum_spread(void)
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "cost")) {
-        double most = 0;
-        int mw = 0;
-        for (int w = 0; w <= 20; w++) {
-            if (w == 13 || w == 19 || w == 9 || w == 20 || w == 12 || w == 3 || w == 5 || w == 8 || w == 10 || w == 11)
-                continue; /* (the deep zooms; the new worlds) */
-            double m = picture_ms(w);
-            if (m > most) most = m, mw = w;
-        }
-        printf("the costliest world before: %d, %.2f ms a picture\n", mw, most);
+        /* (the bar: two and a half times CLIFFORD's picture, a world that stays as it is; 2.7 ms where that takes 1.1.
+         * It was the slowest old world's, PHOENIX and LYAPUNOV's 5.3 ms, till they were kept as lines) */
+        const double most = 2.5 * picture_ms(18);
+        printf("the bar: %.2f ms a picture\n", most);
         static const int NEWW[5] = {3, 5, 8, 10, 11};
         for (int i = 0; i < 5; i++) {
             double m = picture_ms(NEWW[i]);
             char what[96];
-            snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[NEWW[i]], most * 1.05);
-            check(what, m <= most * 1.05, (float)m);
+            snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[NEWW[i]], most);
+            check(what, m <= most, (float)m);
         }
         for (int w = 21; w <= WORLDS_LAST; w++) {
             if (w == 23) continue; /* (gone) */
             double m = picture_ms(w);
             char what[96];
-            snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[w], most * 1.05);
-            check(what, m <= most * 1.05, (float)m);
+            snprintf(what, sizeof what, "%s: ms a picture (at most %.2f)", NAME[w], most);
+            check(what, m <= most, (float)m);
         }
     } else
     {
