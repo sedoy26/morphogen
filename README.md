@@ -17,7 +17,7 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 | **24 scenes** | from DUB TECHNO and BERLIN SCHOOL to GAMELAN and TINTINNABULI, each with its own key, tuning, chords, rhythm and cast of instruments |
 | **16 timbres** | choirs, glass and bowed strings, granular clouds, plucked strings, a blown tube, wavetables, 16-partial additive, Xenakis's stochastic synthesis |
 | **Four instruments under the keys** | a piano keyboard that plays the layer you select: three machines out of sixteen, and a sound of the keys' own, others in every scene |
-| **Six effects to play** | DIVE, CRUSH, GATE, RING, WASH and RADIO, over everything, on SEL + OP1 to OP6 |
+| **Six effects to play** | DIVE, CRUSH, GATE, RING, WASH and RADIO, over everything, on FX + OP1 to OP6 |
 | **A mastering chain** | that listens to each scene: bass that even a small speaker plays, calm highs, scenes of even loudness |
 | **8 textures** | surf, solar wind, a pulsar, whistlers, aurora, a deep drone, glass rain, a magnetar |
 | **36 visual worlds** | flights over alien land, a black hole, endless fractal dives, slime mould, sand on a plate, hyperbolic tilings, impossible figures, all computed live and moved by the music |
@@ -34,7 +34,7 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 4. Turn **KNOB 1**: how together the voices are.
 5. Press **FX** four times and turn KNOB 1 for a texture.
 6. Turn **SELECT** for another world.
-7. Hold **SEL** and tap **OP1**, the first black key: everything under water. Again to end it.
+7. Hold **FX** and tap **OP1**, the first black key: everything under water. Again to end it.
 
 | ![DEEP CURRENT](app/docs/img/home.png) | ![Timbres](app/docs/img/timbre.png) | ![Waves](app/docs/img/waves.png) | ![The director](app/docs/img/director.png) |
 | :---: | :---: | :---: | :---: |

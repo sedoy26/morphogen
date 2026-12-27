@@ -19,6 +19,21 @@ expect master2 51
 expect master3 99
 wait 300
 shot master.png
+# MASTER 2: WIDTH; its other knobs do nothing
+press SEL
+tap GLO
+release SEL
+wait 60
+expect page 33
+expect master4 50
+turn K1 1
+turn K2 5
+turn K4 5
+wait 300
+expect master4 51
+expect master0 49
+expect master3 99
+shot master2.png
 tap SAVE
 wait 2500
 expect save_state 0
@@ -28,4 +43,5 @@ expect master0 49
 expect master1 49
 expect master2 51
 expect master3 99
+expect master4 51
 expect sick 0

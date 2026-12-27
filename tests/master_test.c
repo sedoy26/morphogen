@@ -12,11 +12,13 @@ char *getenv(const char *); /* (stdlib.h: its signal() is a name of graphics.inc
 static float a[2 * N], b[2 * N];
 static int fails;
 static void check(const char *w, int ok, double v) { printf("  %s %s (%.2f)\n", ok ? "ok" : "FAIL", w, v), fails += !ok; }
+static int width = 50;
 static void play(int s, int amount, float *o)
 {
     memset(&ma, 0, sizeof ma);
     morph_init(44100);
     for (int i = 0; i < 4; i++) morph_master(i, i == 3 ? amount : 50);
+    morph_master(4, width);
     morph_scene(s, 0);
     if (!morph_get(RUN)) morph_set(62, 0);
     for (int i = 0; i < N; i += 256) morph_block(256), memcpy(o + 2 * i, morph_audio(), 512 * sizeof(float));
@@ -75,6 +77,21 @@ int main(void)
     check("never clipping (the peak)", peak < .95, peak);
     check("the lows in the middle (sides under 70 Hz, dB)", side < -3, side);
     check("no click of its own (the greatest step over the greatest without it)", jump < 2.2, jump);
+    /* the width: sides over 300 Hz against the middle, WIDTH 0 / 50 / 100; the middle (what mono plays) hardly touched */
+    double w[3], least = 99, widest = -99, grew = 99, mono = 0;
+    for (int s = 0; s < 24; s += 1) {
+        double mid[3];
+        for (int k = 0; k < 3; k++) {
+            width = 50 * k, play(s, 100, b), width = 50;
+            mid[k] = band(b, 300, 9000, 1), w[k] = band(b, 300, 9000, -1) - mid[k];
+        }
+        if (getenv("SHOW")) printf("%2d width %6.1f %6.1f %6.1f  middle %5.1f %5.1f\n", s + 1, w[0], w[1], w[2], mid[1] - mid[0], mid[2] - mid[0]);
+        least = fmin(least, w[1]), widest = fmax(widest, w[2]), grew = w[0] < -9 ? fmin(grew, w[1] - w[0]) : grew, mono = fmax(mono, fabs(mid[1] - mid[0]));
+    }
+    check("WIDTH 50: no scene narrow (its sides against the middle, dB, the least)", least > -11, least);
+    check("WIDTH 100: never more sides than middle (dB, the most)", widest < 3, widest);
+    check("WIDTH 50: a narrow scene wider than without (dB, the least)", grew > 1, grew);
+    check("in mono nothing goes missing (WIDTH 50 against 0, dB)", mono < 1.5, mono);
     /* off: not a sample changed by it, whatever its other knobs say */
     play(3, 0, a);
     memset(&ma, 0, sizeof ma), morph_init(44100), morph_master(0, 100), morph_master(1, 0), morph_master(2, 100), morph_master(3, 0), morph_scene(3, 0);

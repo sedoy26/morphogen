@@ -1,4 +1,4 @@
-/* tests/perf_test.c: the six effects over the mix (perf.inc: SEL + OP1 .. OP6, black keys). In every scene, and on the
+/* tests/perf_test.c: the six effects over the mix (perf.inc: FX + OP1 .. OP6, black keys). In every scene, and on the
  * keys alone, each is plainly heard, never clips, comes and goes without a click, and leaves nothing behind it; off,
  * not a sample is changed. It includes core.c itself. */
 #include "../app/core.c"

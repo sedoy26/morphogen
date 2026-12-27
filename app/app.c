@@ -367,9 +367,9 @@ static struct {
     uint32_t saves;
     int screen;                             /* the screen effects on (HOME + the first row: bits 0 .. 5) */
     int vis[3];                             /* the VISUALS page: SPEED, REACT (50 the middle), COLOUR (0 none) */
-    uint8_t master[4];                      /* the MASTER page: LOWS, HIGHS, GLUE (50 the middle), AMOUNT (0 off) */
-} st = {2, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}, {50, 50, 50, 100}};
-/* the six effects over the mix (perf.inc), on SEL + the black keys printed OP1 .. OP6 */
+    uint8_t master[5];                      /* the MASTER pages: LOWS, HIGHS, GLUE (50 the middle), AMOUNT (0 off), WIDTH */
+} st = {2, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}, {50, 50, 50, 100, 50}};
+/* the six effects over the mix (perf.inc), on FX + the black keys printed OP1 .. OP6 */
 static const char *const PERF_FX[6] = {"DIVE", "CRUSH", "GATE", "RING", "WASH", "RADIO"};
 #define PERF_BITS 0x40F800 /* (their bits in a picture's effects: morph_post) */
 static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
@@ -556,6 +556,7 @@ static int session_load(void)
     st.octave = clamp((int8_t)ses.octave, -2, 2);
     if (ses.rsv[1] & 64)
         for (int i = 0; i < 4; i++) st.master[i] = (uint8_t)clamp(ses.world[(ses.slot + 1 + i) & 7], 0, 100), morph_master(i, st.master[i]);
+    if (ses.rsv[1] & 128) st.master[4] = (uint8_t)clamp(ses.world[(ses.slot + 5) & 7], 0, 100), morph_master(4, st.master[4]);
     bank_load(OBJ_BANK2, 8);
     bank_load(OBJ_BANK3, 16);
     morph_scene(ses.slot % NSCENES, 0);
@@ -600,11 +601,11 @@ static void session_build(void)            /* the engine's scenes into ses (the 
     ses.sync = (uint8_t)snap_g[G_SYNC];
     ses.kbd = (uint8_t)st.kbd;
     ses.rsv[0] = (uint8_t)((snap_g[G_ARP] & 1) | 2); /* (2: the layout was chosen with PIANO the first) */
-    ses.rsv[1] = 64; /* (64: the MASTER page's values kept, below) */
+    ses.rsv[1] = 64 | 128; /* (64: the MASTER page's values kept, below; 128: WIDTH's too) */
     ses.octave = (uint8_t)(int8_t)st.octave;
     for (int s = 0; s < 8; s++) ses.world[s] = st.world[s];
-    /* (only the shown scene's world is read back, alike in all eight: four of the others hold the MASTER page) */
-    for (int i = 0; i < 4; i++) ses.world[(ses.slot + 1 + i) & 7] = st.master[i];
+    /* (only the shown scene's world is read back, alike in all eight: five of the others hold the MASTER pages) */
+    for (int i = 0; i < 5; i++) ses.world[(ses.slot + 1 + i) & 7] = st.master[i];
     ses.sum = ses_sum(&ses);
 }
 
@@ -758,7 +759,7 @@ typedef struct {
 } page_t;
 enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV,
        P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_KEYS, P_PULSE, P_FIGURE, P_PHRASES, P_SENDS,
-       P_VISUALS, P_MACROS, P_DIRECTOR, P_LINES, P_LFO2, P_ELFO, P_WAVES, P_SOUNDS, P_MASTER, P_N };
+       P_VISUALS, P_MACROS, P_DIRECTOR, P_LINES, P_LFO2, P_ELFO, P_WAVES, P_SOUNDS, P_MASTER, P_MASTER2, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -832,6 +833,7 @@ static const page_t PAGES[P_N] = {
                 {"PULSE LEVEL", 0, G_FXP + FX_PLEVEL, 2, F_NUM}, {"PHRASES", 0, G_FXP + FX_HOFTEN, 2, F_NUM}}},
     /* the mastering chain (master.inc), one for every scene (SEL + GLO again) */
     {"MASTER", {{"LOWS", 2, 4, 2, F_NUM}, {"HIGHS", 2, 5, 2, F_NUM}, {"GLUE", 2, 6, 2, F_NUM}, {"AMOUNT", 2, 7, 2, F_NUM}}},
+    {"MASTER 2", {{"WIDTH", 2, 8, 2, F_NUM}}}, /* (the other three knobs: nothing) */
 };
 
 static struct {
@@ -841,6 +843,7 @@ static struct {
     uint32_t perf_at[6];                    /* (since when) */
     int home_from;                          /* HOME pressed on this page of its own (P_HOME, MACROS, DIRECTOR: the
                                              * next at its release, if it was not held for something else); -1 */
+    uint32_t fx_used;                       /* ... while FX was: no page of its own on release */
     uint32_t sel_used;                      /* something else happened while SEL was held: no MIXER page on release */
     int keynote[NKEYS];                     /* the note a held key started (-1: none) */
     int keychord[NKEYS];                    /* 1: a held key set a chord or a root */
@@ -1047,6 +1050,7 @@ void app_say(const char *a, const char *b)
 
 static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .. 3), or -1 */
 {
+    if (!c->label) return;
     /* (step 2 marks the 0 .. 100 kind: now by 1, faster with speed; step 1 the counted kind, a detent a value) */
     int v = control_value(c) + (c->step == 2 && knob >= 0 ? (int)e * knob_speed(knob, e) : (int)e * c->step);
     int further = c->fmt == F_ATT || c->fmt == F_REL || c->fmt == F_HZ || c->fmt == F_GATE;
@@ -1158,7 +1162,7 @@ static int black_index(uint32_t k)
     return -1;
 }
 
-/* SEL + OP1 .. OP6 (the first six black keys): an effect over the mix. A tap: on, and again: off; held longer: while
+/* FX + OP1 .. OP6 (the first six black keys): an effect over the mix. A tap: on, and again: off; held longer: while
  * it is held */
 #define PERF_HOLD 400u
 static void perf_set(int mask)
@@ -1178,13 +1182,16 @@ static void key_down(uint32_t k, uint32_t btn)
             post(C_SET, G_MASK, snap_g[G_MASK] ^ (1 << w));
             st.dirty = 1;
             app_say(LAYER_NAME[w], (snap_g[G_MASK] >> w & 1) ? "OFF" : "ON");
-        } else if (b >= 0 && b < 6) {
-            const int on = !(ui.perf >> b & 1);
-            perf_set(ui.perf ^ 1 << b);
-            if (on) ui.perf_held |= 1 << b, ui.perf_at[b] = plat_ms();
-            app_say(PERF_FX[b], on ? "ON" : "OFF");
-            ui.keynote[k] = -3;
         }
+        return;
+    }
+    if ((btn >> B_FX & 1u) && b >= 0 && b < 6) { /* FX + OP1 .. OP6: an effect over the mix (the other keys play on) */
+        const int on = !(ui.perf >> b & 1);
+        ui.fx_used = 1;
+        perf_set(ui.perf ^ 1 << b);
+        if (on) ui.perf_held |= 1 << b, ui.perf_at[b] = plat_ms();
+        app_say(PERF_FX[b], on ? "ON" : "OFF");
+        ui.keynote[k] = -3;
         return;
     }
     if (st.kbd == 2) {                      /* chromatic: every key a note, F3 up */
@@ -1223,17 +1230,29 @@ static void key_up(uint32_t k)
     ui.keynote[k] = -1;
 }
 
+static void fx_page(void) /* FX, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS */
+{
+    ui.page = ui.page == P_FX         ? P_HALL
+              : ui.page == P_HALL     ? P_ECHO
+              : ui.page == P_ECHO     ? P_WAVES
+              : ui.page == P_WAVES    ? P_ILLUSION
+              : ui.page == P_ILLUSION ? P_ILLUSION2
+              : ui.page == P_ILLUSION2 ? P_SENDS
+                                      : P_FX;
+}
+
 static void button_down(uint32_t b, uint32_t btn)
 {
     int sel = btn >> B_SEL & 1u;
     if (b != B_SEL && sel) ui.sel_used = 1;
+    if (b != B_FX) ui.fx_used = 1;
     if (b != B_HOME) ui.home_from = -1;
     if ((btn >> B_HOME & 1u) && b <= B_GLO) { /* HOME + the first row (FX .. GLO): a screen effect on or off */
         static const uint8_t BIT[6] = {[B_FX] = 0, [B_SEL] = 1, [B_ENV] = 2, [B_LFO] = 3, [B_EDIT] = 4, [B_GLO] = 5};
         int i = BIT[b];
         st.screen ^= 1 << i;
         ui.bar_at = 0, ui.bar_hash = 0;
-        if (b == B_SEL) ui.sel_used = 1; /* (not the MIX page at its release) */
+        ui.sel_used |= b == B_SEL, ui.fx_used |= b == B_FX; /* (no page at its release) */
         app_say(SCREEN_FX[i], st.screen >> i & 1 ? "ON" : "OFF");
         return;
     }
@@ -1259,16 +1278,8 @@ static void button_down(uint32_t b, uint32_t btn)
             ui.page = page_now() == P_SEQ ? P_LINES : P_SEQ; /* (as shown: a pulse's page is SEQUENCE here) */
         }
         break;
-    case B_GLO: ui.page = !sel ? P_GLO : ui.page == P_SETUP ? P_MASTER : P_SETUP; break; /* HARMONY; SETUP, MASTER */
-    case B_FX: /* FX, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS */
-        ui.page = ui.page == P_FX         ? P_HALL
-                  : ui.page == P_HALL     ? P_ECHO
-                  : ui.page == P_ECHO     ? P_WAVES
-                  : ui.page == P_WAVES    ? P_ILLUSION
-                  : ui.page == P_ILLUSION ? P_ILLUSION2
-                  : ui.page == P_ILLUSION2 ? P_SENDS
-                                          : P_FX;
-        break;
+    case B_GLO: ui.page = !sel ? P_GLO : ui.page == P_SETUP ? P_MASTER : ui.page == P_MASTER ? P_MASTER2 : P_SETUP; break; /* HARMONY; SETUP, MASTER, MASTER 2 */
+    case B_FX: ui.fx_used = 0; break; /* (its pages at its release: fx_page) */
     case B_EDIT: ui.page = ui.page == P_EDIT ? P_VISUALS : P_EDIT; break; /* SOUND (or TIMBRE), VISUALS */
     case B_ENV: ui.page = ui.page == P_ENV ? P_KEYS : ui.page == P_KEYS ? P_SOUNDS : P_ENV; break; /* BREATH (or ENVELOPE), KEYS, SOUNDS */
     case B_LFO: /* LFO, LFO 2; on the ensemble TONE, LFO 1, LFO 2 */
@@ -1333,6 +1344,7 @@ static void input(void)
         if ((btn & bit) && !(ui.btn & bit)) button_down(k, btn);
     }
     if (!(btn >> B_SEL & 1u) && (ui.btn >> B_SEL & 1u) && !ui.sel_used) ui.page = P_MIX;   /* SEL alone */
+    if (!(btn >> B_FX & 1u) && (ui.btn >> B_FX & 1u) && !ui.fx_used) fx_page();   /* FX alone */
     if (!(btn >> B_HOME & 1u) && (ui.btn >> B_HOME & 1u) && ui.home_from >= 0) {            /* HOME alone, again */
         ui.page = ui.home_from == P_HOME ? P_MACROS : ui.home_from == P_MACROS ? P_DIRECTOR : P_HOME;
         ui.home_from = -1;
@@ -1374,8 +1386,8 @@ static void lights(void)
     static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO,  B_GLO,  B_FX,  B_EDIT, B_ENV, B_LFO, B_SEL,
                                           B_HOME, B_SEQ, B_EDIT, B_ENV, B_LFO, B_SEL, B_FX,  B_FX,
                                           B_FX,   B_FX,  B_ENV,  B_SEQ, B_SEQ, B_SEQ, B_FX,  B_EDIT,
-                                          B_HOME, B_HOME, B_SEQ, B_LFO, B_LFO, B_FX, B_ENV, B_GLO};
-    _Static_assert(P_MASTER == 32 && P_N == 33, "a page's button");
+                                          B_HOME, B_HOME, B_SEQ, B_LFO, B_LFO, B_FX, B_ENV, B_GLO, B_GLO};
+    _Static_assert(P_MASTER2 == 33 && P_N == 34, "a page's button");
     static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
     uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
@@ -1506,6 +1518,7 @@ static void draw_footer(void)
     cv_text(236 - text_w(&FONT_XS, t), 2, &FONT_XS, t, C_AMB);
     for (int i = 0; i < 4; i++) {
         const control_t *c = &pg->c[i];
+        if (!c->label) continue; /* (MASTER 2 has one) */
         value_text(c, control_value(c), t);
         if (i < 3)                          /* never into the next value */
             while (text_w(&FONT_XS, t) > 57) {
@@ -1968,7 +1981,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "vspeed")) *got = st.vis[0];
     else if (!strcmp(what, "vreact")) *got = st.vis[1];
     else if (!strcmp(what, "vcolour")) *got = st.vis[2];
-    else if (!strncmp(what, "master", 6) && what[6] >= '0' && what[6] <= '3') *got = morph_master_get(what[6] - '0');
+    else if (!strncmp(what, "master", 6) && what[6] >= '0' && what[6] <= '4') *got = morph_master_get(what[6] - '0');
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "hits")) *got = snap_l[focus()][L_HITS];

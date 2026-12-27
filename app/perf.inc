@@ -1,4 +1,4 @@
-/* app/perf.inc: the six effects on SEL + OP1 .. OP6 (the first six black keys), over the finished mix, so that they
+/* app/perf.inc: the six effects on FX + OP1 .. OP6 (the first six black keys), over the finished mix, so that they
  * are heard in every scene, on every layer, on the keys, running or stopped. Each has its part in
  * the picture too (graphics.inc perf_pic), as long as it is on; the top bar names them (app.c draw_header).
  *   DIVE   everything under water: a resonant low-pass that wobbles

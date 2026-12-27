@@ -1,9 +1,9 @@
-# the six effects over the mix: SEL + the first six black keys (printed OP1 .. OP6): a tap on, again off; held longer, on
-# while it is held, SEL let go or not; no page turned, no note played; PANIC ends them
+# the six effects over the mix: FX + the first six black keys (printed OP1 .. OP6): a tap on, again off; held longer, on
+# while it is held, FX let go or not; no page turned, no note played; PANIC ends them
 wait 7500
 expect perf 0
 expect page 9
-press SEL
+press FX
 key b0 down
 wait 40
 key b0 up
@@ -18,34 +18,34 @@ wait 60
 expect perf 3
 wait 60
 expect softkeys 10
-release SEL
+release FX
 wait 60
 expect page 9
 wait 1500
 shot perf-label.png
-press SEL
+press FX
 key b0 down
 wait 40
 key b0 up
 key b1 down
 wait 40
 key b1 up
-release SEL
+release FX
 wait 60
 expect perf 0
 wait 300
 shot perf-off.png
 # held
-press SEL
+press FX
 key b2 down
-release SEL
+release FX
 wait 700
 expect perf 4
 key b2 up
 wait 60
 expect perf 0
 # all six
-press SEL
+press FX
 key b0 down
 wait 40
 key b0 up
@@ -70,7 +70,7 @@ key b5 down
 wait 40
 key b5 up
 wait 40
-release SEL
+release FX
 wait 1500
 expect perf 63
 shot perf-all.png
@@ -86,6 +86,15 @@ expect perf 63
 tap PLAY
 wait 1500
 expect sick 0
+# SEL + those keys: nothing (they were the effects' once)
+press SEL
+key b0 down
+wait 40
+key b0 up
+release SEL
+wait 60
+expect perf 63
+expect page 9
 # they are over the music, not in the scene: another scene, still on
 turn PRESET 1
 wait 300
@@ -118,6 +127,16 @@ tap FX
 release HOME
 wait 50
 expect screen 0
+# FX alone: its pages, at its release
+press FX
+wait 40
+expect page 9
+release FX
+wait 60
+expect page 4
+tap FX
+wait 60
+expect page 15
 # the keys: a piano unless another layout was chosen; that one kept
 expect kbd 2
 key b4 down

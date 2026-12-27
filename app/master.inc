@@ -10,11 +10,15 @@
  *   lows      in the middle: their sides taken out
  *   glue      a slow compressor in the log domain, 2:1, a soft knee, the lows not driving it, a dry part kept
  *   peaks     held under the last limiter's cut
+ *   width     over 300 Hz only, and measured too: the music's own sides raised, then, where a scene is nearly all middle, a
+ *             scattered copy of the middle added to one side and taken from the other: in mono all of it cancels
  *   level     quiet scenes and loud ones brought nearer (8 dB at most), over seconds
  * The measuring rests in silence, in a tail and while an effect is on (it would undo DIVE), and the sub steps back for it. AMOUNT 0: not a sample is changed. */
-enum { MA_LOWS, MA_HIGHS, MA_GLUE, MA_AMOUNT, MA_N };
-static int ma_set[MA_N] = {50, 50, 50, 100};
+enum { MA_LOWS, MA_HIGHS, MA_GLUE, MA_AMOUNT, MA_WIDTH, MA_N };
+static int ma_set[MA_N] = {50, 50, 50, 100, 50};
 #define MA_SUB 32
+#define MA_AP0 113
+#define MA_AP1 251
 #ifndef MA_TL
 #define MA_TL 2.f     /* lows against the middle, dB */
 #define MA_TP -11.f    /* 800 Hz .. 3.2 kHz against the middle */
@@ -35,6 +39,10 @@ static struct {
     float fp, fh;                   /* the bursts' followers */
     float ph, inc;
     float pk;                       /* the peaks' follower */
+    float gw, gx, dw, dx;           /* WIDTH: the sides' gain, the scattered middle's; their steps */
+    float sl[2], ml[2], es, ew, as, aw; /* the sides and the middle over 300 Hz (two poles); energies, as above */
+    float scat[MA_AP0 + MA_AP1];      /* the scatter: two all-passes, 2.6 and 5.7 ms */
+    int a0, a1;
     int n, scene, fresh;
 } ma;
 void morph_master(int i, int v) { if (i >= 0 && i < MA_N) ma_set[i] = bound(v, 0, 100); }
@@ -60,6 +68,8 @@ static void ma_step(float vol) /* every 32 samples: where the gains go next */
     const float k = 1.f / MA_SUB, u = 1 / maxf(vol * vol, 1e-4f), dt = MA_SUB / (float)sr; /* (what VOLUME does is no quiet music) */
     const float el = ma.el * k * u, em = ma.em * k * u, ep = ma.ep * k * u, eh = ma.eh * k * u, up = ep + eh, all = el + em + up;
     const float g2 = 1 + ma.gp, g3 = 1 + ma.gh, eo = ma.eo * k * u + g2 * g2 * ep + g3 * g3 * eh; /* (as the bands leave it; the ear's 3 dB more of the upper two) */
+    const float es = ma.es * k * u, ew = ma.ew * k * u;
+    ma.es = ma.ew = 0;
     ma.el = ma.em = ma.ep = ma.eh = ma.eo = 0;
     if (ma.scene != cfg[SCENE]) ma.scene = cfg[SCENE], ma.fresh = (int)(3.f / dt);
     /* (15 dB under the music's own level is a tail, not music: turned up, it would not fade) */
@@ -69,6 +79,7 @@ static void ma_step(float vol) /* every 32 samples: where the gains go next */
         /* (one loud note among many soft is not the scene: FELT PIANO's low one, every 16 s, passed for a bass) */
         ma.al += (minf(el, 4 * ma.al + 1e-5f) - ma.al) * a, ma.am += (minf(em, 4 * ma.am + 1e-5f) - ma.am) * a;
         ma.ah += (minf(eh, 4 * ma.ah + 1e-5f) - ma.ah) * a, ma.ap += (minf(ep, 4 * ma.ap + 1e-5f) - ma.ap) * a;
+        ma.as += (minf(es, 4 * ma.as + 1e-5f) - ma.as) * a, ma.aw += (minf(ew, 4 * ma.aw + 1e-5f) - ma.aw) * a;
         ma.ao += (eo - ma.ao) * a;
         ma.all += (.25f * el + em + up - ma.all) * a;
     }
@@ -93,6 +104,11 @@ static void ma_step(float vol) /* every 32 samples: where the gains go next */
     const float glue = ma_set[MA_GLUE] * .01f * 1.4f; /* (50: 70 % of it, the rest dry) */
     const float gc = ma_gain((ma.lev - minf(glue, 1.4f) * (ma.red - 2)) * on);
     ma.dl = (ma_gain(bl * on) - 1 - ma.gl) * k * .05f, ma.dp = (ma_gain(bp * on) - 1 - ma.gp) * k * .12f, ma.dh = (ma_gain(bh * on) - 1 - ma.gh) * k * .15f;
+    /* WIDTH 50: the sides led to 5.5 dB under the middle, 100: 1, 0: nothing done */
+    const float wm = ma_set[MA_WIDTH] * .01f, wt = -10 + 9 * wm, wa = minf(4 * wm, 1) * on, ws = ma_db(ma.as) - ma_db(ma.aw);
+    const float wb = clampf(wt - ws, 0, 6), left = ma_gain(2 * wt) - ma_gain(2 * (ws + wb)); /* (what the sides still lack, a power) */
+    ma.dw = ((ma_gain(wb) - 1) * wa - ma.gw) * k * .05f;
+    ma.dx = ((left > 1e-4f ? minf(ma_gain(ma_db(left)), .6f) : 0) * wa - ma.gx) * k * .05f;
     ma.ds = (sub * vol * on * (pfx.live ? .3f : 1.f) - ma.gs) * k * .1f, ma.dc = (gc - 1 - ma.gc) * k * .3f;
     /* the chord's root, G1 .. F#2, gliding */
     const int pc = ((cfg[ROOT] + degree(cfg[CHORD])) % 12 + 12) % 12;
@@ -102,10 +118,10 @@ static void ma_step(float vol) /* every 32 samples: where the gains go next */
 static int ma_begin(void) /* a block: is there anything to do */
 {
     if (!ma_set[MA_AMOUNT] && ma.on < .001f) {
-        if (ma.on != 0) ma.on = ma.gl = ma.gp = ma.gh = ma.gs = ma.gc = 0;
+        if (ma.on != 0) ma.on = ma.gl = ma.gp = ma.gh = ma.gs = ma.gc = ma.gw = ma.gx = 0;
         return 0;
     }
-    if (!(absf(ma.lo[0]) + absf(ma.lo[1]) + absf(ma.md[0]) + absf(ma.md[1]) + absf(ma.hi[0]) + absf(ma.hi[1]) + absf(ma.o2) + ma.all + ma.env < 1e4f))
+    if (!(absf(ma.lo[0]) + absf(ma.lo[1]) + absf(ma.md[0]) + absf(ma.md[1]) + absf(ma.hi[0]) + absf(ma.hi[1]) + absf(ma.o2) + absf(ma.sl[1]) + absf(ma.ml[1]) + absf(ma.scat[ma.a0]) + absf(ma.scat[MA_AP0 + ma.a1]) + ma.all + ma.env < 1e4f))
         ma_reset();
     ma.on += (ma_set[MA_AMOUNT] * .01f - ma.on) * .1f;
     return 1;
@@ -129,6 +145,20 @@ static void ma_tick(float *l, float *r, float vol) /* a sample */
     ma.ph = wrap(ma.ph + ma.inc);
     const float g = 1 + ma.gc;
     float x = a - s + w + ma.gp * pa + ma.gh * ha, y = b + s + w + ma.gp * pb + ma.gh * hb;
+    /* the width */
+    const float sd = .5f * (x - y), mi = .5f * (x + y);
+    ma.sl[0] += .0418f * (sd - ma.sl[0]), ma.sl[1] += .0418f * (sd - ma.sl[0] - ma.sl[1]);
+    ma.ml[0] += .0418f * (mi - ma.ml[0]), ma.ml[1] += .0418f * (mi - ma.ml[0] - ma.ml[1]);
+    const float su = sd - ma.sl[0] - ma.sl[1], mu = mi - ma.ml[0] - ma.ml[1];
+    ma.es += su * su, ma.ew += mu * mu;
+    ma.gw += ma.dw, ma.gx += ma.dx;
+    float *p0 = ma.scat + ma.a0, *p1 = ma.scat + MA_AP0 + ma.a1;
+    const float q0 = mu + .5f * *p0, t0 = *p0 - .5f * q0, q1 = t0 + .5f * *p1, t1 = *p1 - .5f * q1;
+    *p0 = q0, *p1 = q1;
+    if (++ma.a0 >= MA_AP0) ma.a0 = 0;
+    if (++ma.a1 >= MA_AP1) ma.a1 = 0;
+    const float wide = ma.gw * su + ma.gx * t1;
+    x += wide, y -= wide;
     ma.eo += x * x + y * y;
     x *= g, y *= g;
     ma.pk = maxf(ma.pk * .9997f, maxf(absf(x), absf(y))); /* (peaks held under what the last limiter bends, not cuts: 75 ms) */

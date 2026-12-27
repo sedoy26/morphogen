@@ -130,7 +130,7 @@ VIDEO = [(0, "HALOS", 8, "It plays by itself.", "Voices drift apart, and meet on
          (11, "BLACK HOLE", 7, "24 scenes.", "DARK AMBIENT: a drone, and a hall that never ends.", ""),
          (19, "KLEINIAN", 7, "Each its own cast.", "BERLIN SCHOOL: sequences, and a filter that opens.", ""),
          (17, "AURORA", 7, "Textures from space.", "ALIEN SIGNAL: whistlers falling through the hall.", ""),
-         (8, "PHOENIX", 9, "Six effects you play.", "SEL and a black key. Here: DIVE, then GATE.", "fx"),
+         (8, "PHOENIX", 9, "Six effects you play.", "FX and a black key. Here: DIVE, then GATE.", "fx"),
          (20, "CANYON", 7, "Its own tunings.", "GAMELAN: struck metal, off the piano's keys.", ""),
          (15, "TITAN", 7, "36 visual worlds.", "Computed as you listen. Your playing steers them.", ""),
          (3, "MANDELBROT", 8, "MORPHOGEN", "Free firmware for the M-VAVE FM-1.", "")]
@@ -166,7 +166,7 @@ def video_part(job):
     rate, n = MEASURED[world][0], secs * FPS
     shots = frames(rate, secs).split("\nwait ")
     if do == "fx":                    # DIVE for a third of it, a moment without, GATE
-        tap = "press SEL\nkey {0} down\nwait 40\nkey {0} up\nrelease SEL\n"
+        tap = "press FX\nkey {0} down\nwait 40\nkey {0} up\nrelease FX\n"
         for at, key in ((1.2, "b0"), (4.2, "b0"), (5, "b2"), (8, "b2")):
             shots[int(at * rate)] += "\n" + tap.format(key).rstrip("\n")
     run(f"wait 500\nspin PRESET {scene}\nwait 200\n{to_world(world)}tap PLAY\nwait 9000\nwav a.wav\n" +

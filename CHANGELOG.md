@@ -36,7 +36,8 @@ Everything now goes through a mastering chain that listens to each scene and cor
 - **Highs that sit in the mix**: the upper mids and the highs are each led down to a darker balance, and sudden harsh notes are held.
 - **Cleaner**: the last limiter no longer bends every sound, only the peaks.
 - **Even scenes**: the quietest and the loudest used to be about 9 dB apart. Now it is about 4.
-- **Yours to turn**: LOWS, HIGHS, GLUE and AMOUNT on the MASTER page (SEL + GLO, twice). AMOUNT at 0 is the sound without it.
+- **Wider**: narrow scenes open up on headphones and speakers, the bass stays in the middle, and in mono nothing goes missing.
+- **Yours to turn**: LOWS, HIGHS, GLUE and AMOUNT on the MASTER page (SEL + GLO, twice), WIDTH on MASTER 2 (once more). AMOUNT at 0 is the sound without it.
 
 ### Every scene its own cast
 
@@ -48,7 +49,7 @@ Everything now goes through a mastering chain that listens to each scene and cor
 
 - **The keys are a piano's**: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
 - **They play the layer you have selected**: A, B and C each with their own machine and register, D with the keys' own sound. Four instruments in every scene.
-- **Six effects over everything you hear**: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH, GATE, RING, WASH or RADIO. Tap to keep one on, or hold it. The top of the screen names those that are on, their keys glow, and the picture plays along.
+- **Six effects over everything you hear**: hold FX and press OP1 to OP6, the first six black keys, for DIVE, CRUSH, GATE, RING, WASH or RADIO. Tap to keep one on, or hold it. The top of the screen names those that are on, their keys glow, and the picture plays along.
 
 ### Changed controls
 
