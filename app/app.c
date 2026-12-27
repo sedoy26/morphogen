@@ -1557,6 +1557,12 @@ static const uint16_t *pr_base, *pr_in; /* (its bands' start, and the next to go
 static uint32_t pr_free = ~0u, pr_at;
 static uint32_t spread565(uint16_t p) { return ((uint32_t)p | (uint32_t)p << 16) & 0x07E0F81Fu; }
 static uint32_t blend565(uint32_t a, uint32_t b, uint32_t w) { return ((a * (32u - w) + b * w) >> 5) & 0x07E0F81Fu; }
+static void swap_row(uint16_t *d) /* a row's 240 pixels, each its bytes the other way round, two at once */
+{
+    typedef uint32_t __attribute__((may_alias)) Pair;
+    Pair *const p = (Pair *)d;
+    for (int x = 0; x < 120; x++) p[x] = (p[x] & 0x00FF00FFu) << 8 | (p[x] >> 8 & 0x00FF00FFu);
+}
 static void lr_strip(void) /* the shown picture's next strip, to the screen */
 {
     uint32_t tb = plat_ticks24();
@@ -1571,7 +1577,7 @@ static void lr_strip(void) /* the shown picture's next strip, to the screen */
         for (int r = 0; r < 12; r++) {
             uint16_t *d = &half[r * 240];
             morph_post(VIS_Y0 + s0 + r, pr_stp, fx, d);
-            for (int x = 0; x < 240; x++) d[x] = swap16(d[x]);
+            swap_row(d);
         }
     lcd_blit(0, (uint32_t)(VIS_Y0 + s0), 240, 12, half); /* (left running: the next blit, or cv_begin, waits for it) */
     pr_strip++;
@@ -1656,7 +1662,7 @@ static int dr_rows(int world)
             morph_direct_row(s * 12 + r, world, d);
             if (post) morph_post(VIS_Y0 + s * 12 + r, pr_stp, fx, d);
             if (!panel)
-                for (int x = 0; x < 240; x++) d[x] = swap16(d[x]);
+                swap_row(d);
         }
         lcd_blit(0, (uint32_t)(VIS_Y0 + s * 12 + r0), 240, (uint32_t)(r1 - r0), &half[r0 * 240]);
     }

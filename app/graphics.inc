@@ -1517,23 +1517,34 @@ int morph_budget = 256; /* a picture's own work (a deep zoom's refinement, NEBUL
 /* the picture's part of the six effects over the mix (perf.inc), while they are on; rows 20 .. 199, top to bottom; on:
  * bits. None takes the picture's detail: DIVE sways its rows, CRUSH leaves fewer colours, GATE passes dimmer bands over
  * it, RING parts its red and its blue, WASH draws its lights out, RADIO gives it lines and now and then a slip */
+typedef uint32_t __attribute__((may_alias)) Pair; /* two pixels at once (every row starts on a word) */
 static void perf_pic(int y, int on, uint16_t *row)
 {
-    static uint16_t in[240];
+    Pair *const two = (Pair *)row;
+    static uint16_t in[288] __attribute__((aligned(4)));
     const float t = (float)(vis_ms % 100000u) * .001f;
     const int yy = y - 20;
     int move = 0;
     if (on >> PF_DIVE & 1) move = (int)(5.5f * vs((float)yy * .05f + t * 2.4f) + 2.5f * vs((float)yy * .13f - t * 1.7f) + 100.5f) - 100;
     if (on >> PF_RADIO & 1) move += (int)((vis_ms / 60u * 7919u + (uint32_t)(yy / 9) * 104729u) % 23u) / 22 * 8;
     const int part = on >> PF_RING & 1 ? 3 + (int)(2.9f * vs(t * 2.4f)) : 0;
-    if (move || part) {
-        for (int x = 0; x < 240; x++) in[x] = row[x];
-        for (int x = 0; x < 240; x++)
-            row[x] = (uint16_t)((in[bound(x + move - part, 0, 239)] & 0xF800) | (in[bound(x + move, 0, 239)] & 0x07E0) |
-                                (in[bound(x + move + part, 0, 239)] & 0x001F));
+    if (move && !part) { /* (the edge's pixel goes on past the edge) */
+        const int n = move < 0 ? -move : move;
+        if (move > 0) {
+            for (int x = 0; x < 240 - n; x++) row[x] = row[x + n];
+            for (int x = 240 - n; x < 240; x++) row[x] = row[239 - n];
+        } else {
+            for (int x = 239; x >= n; x--) row[x] = row[x - n];
+            for (int x = 0; x < n; x++) row[x] = row[n];
+        }
+    } else if (part) { /* (a copy with its edges drawn out: no pixel asked for lies outside it) */
+        for (int x = 0; x < 120; x++) ((Pair *)in)[12 + x] = two[x];
+        for (int x = 0; x < 24; x++) in[x] = row[0], in[264 + x] = row[239];
+        const uint16_t *g = in + 24 + move, *r = g - part, *b = g + part;
+        for (int x = 0; x < 240; x++) row[x] = (uint16_t)((r[x] & 0xF800) | (g[x] & 0x07E0) | (b[x] & 0x001F));
     }
     if (on >> PF_CRUSH & 1) /* (eight levels a channel, black still black) */
-        for (int x = 0; x < 240; x++) row[x] = (uint16_t)((row[x] & 0xE71C) | (row[x] >> 3 & 0x18E3));
+        for (int x = 0; x < 120; x++) two[x] = (two[x] & 0xE71CE71Cu) | (two[x] >> 3 & 0x18E318E3u);
     if (on >> PF_WASH & 1) {
         int r = 0, g = 0, b = 0;
         for (int x = 0; x < 240; x++) {
@@ -1546,7 +1557,7 @@ static void perf_pic(int y, int on, uint16_t *row)
         }
     }
     if (((on >> PF_RADIO & 1) && yy % 3 == 0) || ((on >> PF_GATE & 1) && (yy + 3600 - (int)(vis_ms / 18u % 3600u)) % 36 < 15))
-        for (int x = 0; x < 240; x++) row[x] = (uint16_t)((row[x] & 0xF7DE) >> 1);
+        for (int x = 0; x < 120; x++) two[x] = (two[x] & 0xF7DEF7DEu) >> 1;
 }
 void morph_post(int y, int st, int effect, uint16_t *row)
 {
@@ -1555,7 +1566,7 @@ void morph_post(int y, int st, int effect, uint16_t *row)
     /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
     if ((effect >> 16 & 63 || effect >> 24 & 127) && y >= 20 && y < 200)
         screen_fx(y, (effect >> 16 & 63) | (effect >> 24 & 127) << 8, row);
-    for (int x = 0; x < 240; x++) {
+    if ((effect & (1 << 10 | 1 << 6)) || (st >= 0 && y >= 238)) for (int x = 0; x < 240; x++) {
         if (effect & (1 << 10)) row[x] = pack(light(unpack(row[x]), .12f));
         if (effect & (1 << 6)) row[x] ^= 0xffff;
         if (st >= 0 && y >= 238 && x / 15 == st % 16) row[x] = 0xf9a4;
