@@ -370,7 +370,7 @@ static struct {
     float tf[7][2], tl[7][2], tp[7][2], tft[7][2], tlt[7][2]; /* TARTINI: frequency, level, phase, targets */
     float tb[32];    /* TARTINI: its tones summed, to the next control tick */
     int ti;
-    float vg; /* the voices' gain (convergence_render's gainv): TARTINI's tones at their level */
+    float vg; /* the voices' gain (convergence_render's gv): TARTINI's tones at their level */
 } il;
 static void illusion_reset(void)
 {
@@ -1831,7 +1831,7 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
     int pon = fxp[FX_PLEVEL] > 0 && j0 == 0 && !fxp[FX_LSND]; /* (on an instrument of its own: nothing recedes) */
     float pduck = .5f * fxp[FX_PLEVEL] * .01f, pse = maxf(fxp[FX_SPE], echo) * .01f, psh = maxf(fxp[FX_SPH], room) * .01f; /* (the layer's DELAY and REVERB: the least of each) */
     float pmk = 1 / (1 - .95f * pduck); /* (made up: the fabric as loud as without the pulse, the strikes above it) */
-    float pg0 = (1 - pduck) * pmk; /* (the unstruck gain; the strikes' sends, summed) */
+    float pg0 = (1 - pduck) * pmk; /* (the unstruck gain) */
     float *const sL = erun.sL, *const sR = erun.sR, *const sZ = erun.sZ;
     float(*const ib)[ENS_RUN] = erun.ib;
     for (int i = 0; i < m; i++) sL[i] = sR[i] = sZ[i] = 0;

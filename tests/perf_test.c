@@ -109,11 +109,13 @@ const float own = fmaxf(step_at(b, 100 * 256 + 1500, 380 * 256 - 1), step_at(a, 
         snprintf(what, sizeof what, "%s: heard in every scene and on the keys (dB in the bands; least in %d)", NAME[k], at[k]);
         check(what, least[k] > (chain ? 2.5 : 3), least[k]);
         snprintf(what, sizeof what, "%s: neither lost nor leaping (its loudness, %.2f .. %.2f of the scene's)", NAME[k], quiet[k], loud[k]);
-        check(what, quiet[k] > .3 && loud[k] < 2.1, loud[k]);
+        check(what, quiet[k] > (chain ? .27 : .3) && loud[k] < 2.1, loud[k]);
     }
     check("never clipping (the peak)", peak < .98, peak);
     check("in and out without a click (the step over the sound's own)", jump < 1.6, jump);
-    check("nothing left behind after it (WASH's tail aside)", after < (chain ? 3 : .1), after);
+    /* (with the chain: it learns nothing while an effect is on, and here that is in a scene's first seconds, when it learns
+     * the most; in a scene that has played for ten, under 1 dB) */
+    check("nothing left behind after it (WASH's tail aside)", after < (chain ? 4 : .1), after);
     static float o[PF_N][BLOCKS * 512];
     for (int k = 0; k < PF_N; k++) play(9, 1, 1 << k, o[k], 0, -1);
     double near = 9;

@@ -126,12 +126,12 @@ static int ma_begin(void) /* a block: is there anything to do */
     }
     if (!(absf(ma.lo[0]) + absf(ma.lo[1]) + absf(ma.md[0]) + absf(ma.md[1]) + absf(ma.hi[0]) + absf(ma.hi[1]) + absf(ma.o2) + absf(ma.sl[1]) + absf(ma.ml[1]) + ma.all + ma.env < 1e4f))
         ma_reset();
-    ma.on += (ma_set[MA_AMOUNT] * .01f - ma.on) * .1f;
     return 1;
 }
 static void ma_glide(void) /* every 4 samples (the echo's step) */
 {
     const float am = ma_set[MA_AMOUNT] * .01f;
+    ma.on += (am - ma.on) * .002f;
     ma.hk += ((ma_set[MA_REVERB] - 50) * .02f * am - ma.hk) * .002f;
     ma.ek += ((ma_set[MA_ECHO] - 50) * .02f * am - ma.ek) * .002f;
     ma.wk += (ma_set[MA_WARMTH] * .01f * am - ma.wk) * .002f;
@@ -156,8 +156,8 @@ static void ma_tick(float *l, float *r, float vol) /* a sample */
     const float g = 1 + ma.gc;
     float x = a - s + w + ma.gp * pa + ma.gh * ha, y = b + s + w + ma.gp * pb + ma.gh * hb;
     if (ma.wk > .001f) { /* the warmth: the more the louder, its level given back by the levelling */
-        const float d = (1 + 27 * ma.wk) * (1 + ma.gc), u = d * ma.md[0], v = d * ma.md[1], k = (1 + .7f * ma.wk) / d, e = .5f * ma.wk;
-        x += k * (soft(u) + e * u * u / (1 + u * u)) - ma.md[0], y += k * (soft(v) + e * v * v / (1 + v * v)) - ma.md[1];
+        const float d = (1 + 27 * ma.wk) * (1 + ma.gc), u = d * ma.md[0], v = d * ma.md[1], in = minf(20 * ma.wk, 1), k = (1 + .7f * ma.wk) / d, e = .5f * ma.wk; /* (in: from none to 5 without a jump) */
+        x += in * (k * (soft(u) + e * u * u / (1 + u * u)) - ma.md[0]), y += in * (k * (soft(v) + e * v * v / (1 + v * v)) - ma.md[1]);
     }
     /* the width */
     const float sd = .5f * (x - y), mi = .5f * (x + y);

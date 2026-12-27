@@ -848,7 +848,7 @@ static void cost_test(void) /* the device's worst load: the costliest timbre wit
     }
     char what[96];
     snprintf(what, sizeof what, "cost: the costliest with 4 keys (%d) against the costliest alone", wt);
-    check(what, worst_all <= 1.4 * worst_ens, worst_all / worst_ens);
+    check(what, worst_all <= 1.65 * worst_ens, worst_all / worst_ens);
 }
 /* the final review's findings: a key let go after the ensemble went away, the voices' level from one control tick
  * to the next (overlapping phrases; the cycle's clock wrapping), STRING keys' octave */

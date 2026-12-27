@@ -124,6 +124,48 @@ int main(void)
         check("everything at 100: never clipping (the peak)", top < .95, top);
         check("WARMTH 100: heard (what it changes, dB)", 10 * log10(d0 / e0) > -17, 10 * log10(d0 / e0));
     }
+    /* WASH with REVERB and ECHO at 0: the music stays; WARMTH let in and out: no step of their own */
+    {
+        double least = 99, jump = 0;
+        for (int s = 0; s < 24; s += 5) {
+            double e[2] = {0};
+            for (int k = 0; k < 2; k++) {
+                morph_init(44100), morph_scene(s, 0);
+                for (int i = 0; i < 8; i++) morph_master(i, i == 3 ? 100 : i > 4 ? 0 : 50);
+                if (!morph_get(RUN)) morph_set(62, 0);
+                for (int i = 0; i < 172 * 7; i++) {
+                    if (i == 172 * 4 && k) morph_perf(1 << PF_WASH);
+                    morph_block(256);
+                    if (i > 172 * 5) for (int j = 0; j < 512; j++) e[k] += morph_audio()[j] * morph_audio()[j];
+                }
+                morph_perf(0);
+            }
+            least = fmin(least, 10 * log10(e[1] / e[0]));
+        }
+        check("WASH with REVERB 0, ECHO 0: still heard (against without it, dB, the least)", least > -14, least);
+        /* WARMTH 0 to 1 and back, read where the last limiter is straight */
+        for (int s = 0; s < 24; s += 5) {
+            for (int k = 0; k < 2; k++) {
+                float *o = k ? b : a;
+                morph_init(44100), morph_scene(s, 0);
+                for (int i = 0; i < 8; i++) morph_master(i, i == 3 ? 100 : i == 7 ? 0 : 50);
+                if (!morph_get(RUN)) morph_set(62, 0);
+                for (int i = 0; i < 172 * 6; i++) {
+                    if (k && i == 172 * 4) morph_master(7, 1);
+                    if (k && i == 172 * 5) morph_master(7, 0);
+                    morph_block(256);
+                    if (i >= 172 * 4) memcpy(o + (i - 172 * 4) * 512, morph_audio(), 512 * sizeof *o);
+                }
+            }
+            double own = 0;
+            for (int i = 4; i < 172 * 2 * 512; i++)
+                if (fmax(fmax(fabs(a[i]), fabs(a[i - 2])), fmax(fabs(b[i]), fabs(b[i - 2]))) < .57)
+                    own = fmax(own, fabs((b[i] - a[i]) - 2 * (b[i - 2] - a[i - 2]) + (b[i - 4] - a[i - 4])));
+            if (getenv("SHOW")) printf("%2d WARMTH: its own sharpest bend %.4f\n", s + 1, own);
+            jump = fmax(jump, own);
+        }
+        check("WARMTH let in and out: no step (its sharpest bend)", jump < .0015, jump);
+    }
     /* off: not a sample changed by it, whatever its other knobs say */
     play(3, 0, a);
     memset(&ma, 0, sizeof ma), morph_init(44100), morph_master(0, 100), morph_master(1, 0), morph_master(2, 100), morph_master(3, 0), morph_scene(3, 0);

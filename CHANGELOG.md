@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.7.0
 
 **Seven new worlds, a deeper sound, a cast for every scene, piano keys, and six effects to play.**
 

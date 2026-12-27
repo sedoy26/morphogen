@@ -29,7 +29,6 @@ enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_HAAS, FX_TARTINI, 
        FX_L2 = 48, FX_WAVE = 64, FX_WLEVEL, FX_WMOTION, FX_WTONE, FX_N };   /* morph_get/set 70 + i (core.c) */
 #define G_FXP 70
 #define GEN_CONVERGE 9
-#define SCENE_FIELDS (32 + 4 * L_N + 128 + FX_N)
 
 /* ------------------------------------------------------------------ commands, UI -> render --- */
 enum { C_SET, C_LAYER, C_LOCAL, C_FX, C_PANIC, C_SCENE, C_STORE, C_CAPTURE, C_UNDO, C_CONVERGE, C_PERF, C_MASTER };
@@ -867,7 +866,6 @@ static struct {
 } ui;
 
 #define VIS_Y0 20
-#define VIS_STRIPS 15                       /* 15 strips of 12 rows: rows 20 .. 199 */
 #define FOOT_Y 200
 
 static int focus(void) { return snap_g[G_FOCUS] & 3; }
@@ -1382,6 +1380,7 @@ static void input(void)
     if ((e = plat_enc(EN_PRESET)) != 0) turned = 1, scene_select(e);
     for (k = 0; k < 4; k++)
         if ((e = plat_enc(EN_K1 + (int)k)) != 0) turned = 1, turn(&PAGES[page_now()].c[k], e, (int)k);
+    if ((turned || keys & ~ui.keys) && btn >> B_FX & 1u) ui.fx_used = 1; /* (FX held through something else: no page at its release) */
     if (btn || keys || btn != ui.btn || keys != ui.keys || turned) ui.touched = plat_ms();
     ui.btn = btn;
     ui.keys = keys;
@@ -1580,8 +1579,6 @@ static uint32_t rf_evals, rf_pics; /* (and their pixels computed, pictures) */
 static int pr_strip = LR_STRIPS, pr_fx, pr_stp;
 static const uint16_t *pr_base, *pr_in; /* (its bands' start, and the next to go) */
 static uint32_t pr_free = ~0u, pr_at;
-static uint32_t spread565(uint16_t p) { return ((uint32_t)p | (uint32_t)p << 16) & 0x07E0F81Fu; }
-static uint32_t blend565(uint32_t a, uint32_t b, uint32_t w) { return ((a * (32u - w) + b * w) >> 5) & 0x07E0F81Fu; }
 static void swap_row(uint16_t *d) /* a row's 240 pixels, each its bytes the other way round, two at once */
 {
     typedef uint32_t __attribute__((may_alias)) Pair;

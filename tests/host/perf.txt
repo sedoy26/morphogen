@@ -127,6 +127,23 @@ tap FX
 release HOME
 wait 50
 expect screen 0
+# FX held through a knob's turn, or a key played: the page stays
+wait 100
+expect page 9
+press FX
+turn K1 1
+turn K1 -1
+wait 60
+release FX
+wait 100
+expect page 9
+press FX
+key b7 down
+wait 60
+key b7 up
+release FX
+wait 100
+expect page 9
 # FX alone: its pages, at its release
 press FX
 wait 40

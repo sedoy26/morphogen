@@ -45,7 +45,7 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 Connect the FM-1 by USB, open the [installer](https://sedoy26.github.io/morphogen/install/) in Chrome or Edge, and press Install. It takes about a minute. Or, from a terminal, with a package from [Releases](https://github.com/sedoy26/morphogen/releases):
 
 ```
-python3 base/tools/fm1_install.py morphogen-0.6.0.fwsc
+python3 base/tools/fm1_install.py morphogen-0.7.0.fwsc
 ```
 
 The installer can put M-VAVE's own firmware back at any time, and any other FM-1 firmware installs over this one. MORPHOGEN can't read other firmwares' projects or samples, so save yours first. Both flash chips the FM-1 ships with are supported. You install at your own risk.

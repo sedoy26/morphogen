@@ -63,13 +63,6 @@ static void sp_lut(uint16_t *lut, const Ink *hue, float white, float gain)
     sp_table(lut, hue, k, w, no);
 }
 static const uint8_t sp_by[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-/* h: 0 .. 255, round; v: the light, 256 = 1 (to 319); d: the pixel's dither, 0 .. 15 */
-SP_INL uint16_t sp_ink(const uint16_t *lut, int h, int v, int d)
-{
-    h = (h + (d >> 2)) >> 2 & 63, v = ((v + (d >> 1)) * 103) >> 8;
-    v = v < 0 ? 0 : v > 127 ? 127 : v;
-    return lut[h << 7 | v];
-}
 /* a colour of ten bits a channel, dithered to the screen's */
 SP_INL uint32_t sp_deep(float r, float g, float b) /* (0 .. 1) */
 {

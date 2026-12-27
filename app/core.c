@@ -230,7 +230,7 @@ static int sync_internal;
 static int stat_notes[4], stat_pcs[4];
 static int stat_sick; /* blocks whose state went bad and was reset (morph_get 67) */
 static float fx_near = 1, fx_hallmix, lay_dry[4] = {1, 1, 1, 1}, ens_dry = 1; /* the dry sound's levels, gliding */
-static float fxaccL, fxaccR, fxrev, wetL, wetR, prevWetL, prevWetR, dampL, dampR, dampRev, delayTapL, delayTapR, dcL,
+static float fxaccL, fxaccR, wetL, wetR, prevWetL, prevWetR, dampL, dampR, delayTapL, delayTapR, dcL,
     dcR, prevL, prevR;
 ENS_INL static float clampf(float x, float a, float b)
 {
@@ -264,7 +264,7 @@ static void fxclear(void)
     hallrt = -1;
     hallmod = 0;
     dp = rp = fxphase = 0;
-    fxaccL = fxaccR = fxrev = wetL = wetR = prevWetL = prevWetR = dampL = dampR = dampRev = dcL = dcR = prevL =
+    fxaccL = fxaccR = wetL = wetR = prevWetL = prevWetR = dampL = dampR = dcL = dcR = prevL =
         prevR = 0;
     delayTapL = delayTapR = 0;
 }
@@ -1067,7 +1067,6 @@ static void advance(void)
         s /= 2;
     }
     if (fxmask & (1 << 10)) return;
-    int root = cfg[ROOT] + degree(cfg[CHORD]);
     int beat = sr * 60 / cfg[BPM];
     for (int l = 0; l < 4; l++) {
         int *p = lp[l];
@@ -1518,8 +1517,7 @@ static void hall_tick(float in, float space, int freeze)
 }
 /* the load readout (the SETUP page, for the device's first runs): with a clock set, each block's time in its three
  * parts, summed in ticks: the synth voices, the ensemble (with the keys' voices and the illusions), the effects */
-volatile uint32_t morph_prof[8]; /* [6] the longest sequencer pass, [7] the longest ensemble block */
-volatile uint32_t morph_prof_[1]; /* voices, ensemble, effects, blocks; the longest block, its rest (the steps) */
+volatile uint32_t morph_prof[8]; /* voices, ensemble, effects, blocks; the longest block, its rest (the steps); [6] the longest sequencer pass, [7] the longest ensemble block */
 /* the second core (app.c sets these when it runs): the ensemble's block handed to it, done here when it cannot */
 int (*morph_par_run)(void (*fn)(uint32_t), uint32_t arg);
 int (*morph_par_wait)(void);
@@ -2084,7 +2082,6 @@ void morph_render(float *out, int frames)
         if (hmore > 0) rev += .22f * hmore * (L + R), space += (1 - space) * .6f * hmore;
         fxaccL += sendL;
         fxaccR += sendR;
-        fxrev += rev;
         if (++fxphase == 4) {
             fxphase = 0;
             float quarter = sr * 15.f / fxs[3];
@@ -2109,7 +2106,7 @@ void morph_render(float *out, int frames)
             const float eg = (.4f + .9f * space) * (1 + minf(ma.ek, 0));
             wetL = dampL * eg;
             wetR = dampR * eg;
-            fxaccL = fxaccR = fxrev = 0;
+            fxaccL = fxaccR = 0;
         }
         hallacc += rev + (dampL + dampR) * (.10f * (1 + minf(ma.ek, 0)));
         if (++hallphase == 2) {
@@ -2129,7 +2126,10 @@ void morph_render(float *out, int frames)
         if (waves) {
             L += wvb[0][i & 31], R += wvb[1][i & 31];
         }
-        if (wash > 0) L *= 1 - wash, R *= 1 - wash; /* (the hall takes its place: below) */
+        if (wash > 0) { /* (the hall takes its place, below: as much of it as REVERB leaves) */
+            const float stay = 1 - wash * (1 + minf(ma.hk, 0));
+            L *= stay, R *= stay;
+        }
         L = (L * duck * near + (prevWetL + (wetL - prevWetL) * blend) + (hallPL + (hallL - hallPL) * hb) * fx_hallmix) *
             volume;
         R = (R * duck * near + (prevWetR + (wetR - prevWetR) * blend) + (hallPR + (hallR - hallPR) * hb) * fx_hallmix) *
@@ -2254,7 +2254,7 @@ void morph_render(float *out, int frames)
     /* decaying states never reach the denormal range (slow on some FPUs): flushed once a block. A state that is not
      * a finite, sane number (NaN fails every comparison) would hold the sound silent or loud for good: it is reset,
      * the effect lines with it, and the block's output is replaced by silence */
-    float *tiny[] = {&dcL,    &dcR,      &prevL,    &prevR,    &dampL,    &dampR,    &dampRev,  &wetL,
+    float *tiny[] = {&dcL,    &dcR,      &prevL,    &prevR,    &dampL,    &dampR,    &wetL,
                      &wetR,   &prevWetL, &prevWetR, &volume,   &duck,     &hallL,    &hallR,    &hallz[0],
                      &hallz[1], &hallz[2], &hallz[3], &hallz[4], &hallz[5], &hallz[6], &hallz[7]};
     int sick = 0;

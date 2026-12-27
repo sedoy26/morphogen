@@ -224,7 +224,6 @@ static void terrainprep(float t, float e) /* the height's five waves turned on a
 }
 static Ink terrain(int x, int y, float t, float e)
 {
-    float X = x - 120.f, Y = y - 77.f;
     float sx = x - 156.f, sy = y - 65.f;
     float rr = rootf(sx * sx + sy * sy);
     Ink sky = mix(ink(4, 9, 20), ink(30, 18, 38), sat(y / 130.f));
@@ -268,30 +267,9 @@ typedef struct {
     float x, y, z;
 } V3;
 static int nq;
-static V3 rot(V3 a, float x, float y, float z)
-{
-    float c = vc(x), s = vs(x), q = a.y * c - a.z * s;
-    a.z = a.y * s + a.z * c;
-    a.y = q;
-    c = vc(y);
-    s = vs(y);
-    q = a.x * c + a.z * s;
-    a.z = -a.x * s + a.z * c;
-    a.x = q;
-    c = vc(z);
-    s = vs(z);
-    q = a.x * c - a.y * s;
-    a.y = a.x * s + a.y * c;
-    a.x = q;
-    return a;
-}
 static V3 cross(V3 a, V3 b)
 {
     return (V3){a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-static V3 sub(V3 a, V3 b)
-{
-    return (V3){a.x - b.x, a.y - b.y, a.z - b.z};
 }
 static void quadadd(Quad q)
 {
@@ -302,39 +280,6 @@ static void quadadd(Quad q)
         n--;
     }
     quads[n] = q;
-}
-static void box3(float x, float y, float z, float sx, float sy, float sz, float ax, float ay, float az, float t,
-                 Ink c)
-{
-    V3 p[8];
-    for (int i = 0; i < 8; i++) {
-        V3 a = {x + ((i & 1) ? sx : -sx), y + ((i & 2) ? sy : -sy), z + ((i & 4) ? sz : -sz)};
-        p[i] = rot(rot(a, ax, ay, az), .42f + .18f * vs(t * .25f), .58f + t * .16f, -.21f);
-    }
-    static const uint8_t faces[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 4, 6, 2},
-                                        {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}};
-    for (int j = 0; j < 6; j++) {
-        V3 a = p[faces[j][0]], b = p[faces[j][1]], d = p[faces[j][2]];
-        V3 n = cross(sub(b, a), sub(d, a));
-        float len = rootf(n.x * n.x + n.y * n.y + n.z * n.z);
-        if (len < .01f) continue;
-        n.x /= len;
-        n.y /= len;
-        n.z /= len;
-        if (n.x * a.x + n.y * a.y + n.z * (a.z + 340) > 0) continue;
-        Quad q = {0};
-        float l = sat(-.52f * n.x - .68f * n.y - .52f * n.z);
-        q.c = light(c, .25f + .75f * l);
-        q.outline = 1;
-        for (int k = 0; k < 4; k++) {
-            V3 v = p[faces[j][k]];
-            float scale = 295 / (340 + v.z);
-            q.x[k] = 120 + scale * v.x;
-            q.y[k] = 120 + scale * v.y;
-            q.z += v.z * .25f;
-        }
-        quadadd(q);
-    }
 }
 /* STRUCTURE: impossible figures built of blocks (a Penrose triangle, a stepped one, a star, a loop, a spiral):
  * each a path of cubes whose two ends meet only seen down the cube's diagonal, from where the picture looks. While the
@@ -1196,13 +1141,6 @@ static void cam_frame(int world)
 #ifdef CAMDEBUG
     fprintf(stderr, "cam t %.2f d %.2f s %.2e x %.6f y %.6f\n", now, d, cam.s, cam.x, cam.y);
 #endif
-}
-static void cam_map(int x, int y, float *wx, float *wy)
-{
-    float X = (x + .5f - 120) / 120, Y = (y + .5f - 110) / 120;
-    X += cam.vox, Y += cam.voy;
-    *wx = cam.x + cam.s * (X * cam.cr - Y * cam.sr);
-    *wy = cam.y + cam.s * (X * cam.sr + Y * cam.cr);
 }
 static void cam_measure(int x, int y, Ink a)
 {
