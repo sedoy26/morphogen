@@ -13,7 +13,9 @@
   ring of light down it for every note.
 - Every scene has its own cast. Layers A, B and C have eight more machines (KICK, BELL, CHIP, FLUTE, VOX, SNARE, ORGAN,
   HAT), and each scene picks other ones, in other registers.
-- The keys have a sound of their own, and so do the pulse and the phrases, another in every scene. SOUNDS (ENV, third
+- The keys play the layer you have selected: A, B and C each with their own machine and register, D with the keys' own
+  sound.
+- The keys have a sound of their own on D, and so do the pulse and the phrases, another in every scene. SOUNDS (ENV, third
   page) sets both.
 - Scenes you have changed and saved keep their sound. The others become the new ones.
 - SELECT turns through the visual worlds. The layer it used to choose is now SEL + SELECT: hold SEL and turn.

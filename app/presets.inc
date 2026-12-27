@@ -133,7 +133,7 @@ enum { CHOIR, GLASS, ORGAN, BOWED, VAPOR, SHIMMER, REED, ABYSS, GRAIN, STRING, T
 static const uint8_t scene_sound[NSCENES][2] = {
     {2, 11}, {10, 7}, {12, 10}, {4, 2}, {16, 4}, {11, 16}, {15, 12}, {6, 1},
     {12, 16}, {7, 14}, {3, 10}, {4, 5}, {16, 15}, {1, 2}, {16, 11}, {15, 12},
-    {1, 10}, {5, 7}, {10, 1}, {7, 15}, {2, 11}, {12, 7}, {8, 4}, {16, 6},
+    {1, 10}, {5, 7}, {10, 1}, {2, 15}, {2, 11}, {12, 7}, {8, 4}, {16, 6},
 };
 /* the register of A, B and C (OCTAVE: 2 as it is, 0 two octaves down) */
 static const uint8_t scene_octave[NSCENES][3] = {
@@ -288,7 +288,7 @@ static const Preset presets[NSCENES] = {
     /* FELT PIANO: major; soft hammered notes that wander and stop, a quiet chord, plucked strings behind */
     {"FELT PIANO", 7, 1, COMP_WALK, 44, 35, 25, 55, 6, 3, 2351,
      {{5, 2, 1, 78, 50, 16, 4, 0, 100, 1, 3, 50, 14, 1, 6, 5, 8, 24, 9, 18, 0, 0, 60, 12, 0},  /* RESON */
-      {1, 4, 1, 62, 36, 16, 1, 2, 90, 2, 5, 80, 15, 1, 8, 6, 12, 40, 8, 14, 0, 0, 70, 16, 0},  /* DUB */
+      {14, 4, 1, 62, 36, 16, 1, 2, 90, 2, 5, 80, 15, 1, 8, 6, 12, 40, 8, 14, 0, 0, 70, 16, 0},  /* ORGAN */
       {2, 10, 1, 70, 64, 16, 5, 0, 88, 2, 2, 62, 12, 1, 4, 5, 14, 38, 11, 20, 0, 0, 60, 20, 0},  /* FRACTAL */
       {E(STRING, 56, 8, 5, 1, 12, 1, 45, 70, 28, 4, 4, 40, 12, 60, 18, 20, 50, 0)}}},
 };

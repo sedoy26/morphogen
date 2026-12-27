@@ -754,6 +754,13 @@ static int keys_fabric(void)
         if ((cfg[MASK] & (1 << l)) && lp[l][GEN] == 9 && lp[l][MODE] == 1) return 1;
     return 0;
 }
+/* the layer the keys play: the one selected (A, B, C: its machine, its envelope); -1: the keys' own voices (the ensemble
+ * selected, or ARP: they feed the pulse) */
+static int keys_layer(void)
+{
+    const int l = bound(cfg[FOCUS], 0, 3);
+    return cv_arp || (lp[l][GEN] == 9 && lp[l][MODE] == 1) ? -1 : l;
+}
 /* a key's pitch: the note, in just intonation against the chord's root when the scene's tuning is JUST or HARMONIC
  * (the ensemble's voices sit there as they meet), equal otherwise */
 ENS_INL static float key_pitch(int n)

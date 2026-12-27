@@ -92,7 +92,7 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 
 ## 4. Playing the keys
 
-The white keys play the scene's scale over three octaves, in the ensemble's tuning and in a sound of their own, another in every scene. They sound with the music stopped too.
+The white keys play the scene's scale over three octaves, and sound with the music stopped too. They play the layer you have selected (SEL + SELECT): A, B and C each their own machine, D the scene's keys sound. So every scene gives you four instruments.
 
 While you hold keys, the voices pull together onto your chord. With **ARP** lit, your keys feed the pulse instead: hold a chord and it plays figures from it.
 
@@ -100,9 +100,9 @@ While you hold keys, the voices pull together onto your chord. With **ARP** lit,
 
 ![The KEYS page: attack, decay, sustain and release](img/keys.png "KEYS: ENV, pressed twice")
 
-The KEYS page sets how your notes start and end, from 1 ms to about a minute.
+The KEYS page sets how your notes start and end with layer D selected, from 1 ms to about a minute. On A, B and C the layer's own ENVELOPE does.
 
-**SOUNDS** (ENV, third page) picks who plays what. KEYS SOUND is the sound of your keys, LEAD SOUND that of the pulse and the phrases: any of the sixteen timbres, or AS VOICES, the same as the ensemble. PULSE LEVEL and PHRASES set how much of the lead you hear.
+**SOUNDS** (ENV, third page) picks who plays what. KEYS SOUND is the sound of your keys with layer D selected, LEAD SOUND that of the pulse and the phrases: any of the sixteen timbres, or AS VOICES, the same as the ensemble. PULSE LEVEL and PHRASES set how much of the lead you hear.
 
 **The black keys** act while you hold them. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 

@@ -1216,6 +1216,10 @@ void morph_convergence_preset(void)
     for (int i = 0; i < LPARAMS; i++) lp[3][i] = d[i];
 }
 static int keys_fabric(void); /* (ensemble.inc: the keys in the sound fabric) */
+static int keys_layer(void);     /* (... and the grid layer they play instead, or -1) */
+static void heard_push(int n);
+static uint8_t key_as[128], midi_as[4][128]; /* the note each key went down as (a MIDI note: on each layer): let go as that one */
+static int key_reg(int n, int l) { return bound(n + 12 * (lp[l][OCTAVE] - 2), 0, 127); }
 static void keys_on(int n, int vel);
 static void keys_off(int n);
 static void keys_all_off(void);
@@ -1223,17 +1227,21 @@ void morph_local(int n, int vel)
 {
     if (!vel) /* a key let go: wherever it went down (the ensemble may have come or gone since), it goes up */
         keys_off(n);
-    if (keys_fabric()) { /* the keys' own voices, in the ensemble's sound */
-        if (vel) keys_on(n, vel);
+    if (keys_fabric()) { /* the keys' own voices; a grid layer selected: that layer's machine */
+        const int l = keys_layer();
+        if (vel && l >= 0)
+            key_as[n & 127] = (uint8_t)key_reg(n, l), note(key_as[n & 127], l, vel, -1, 2), heard_push(n); /* (the ensemble gathers onto it all the same) */
+        else if (vel)
+            keys_on(n, vel);
         for (int i = 0; i < 16; i++) /* (a key held from before the ensemble came in: let go) */
-            if (!vel && v[i].manual == 2 && v[i].note == n) v[i].gate = 0;
+            if (!vel && v[i].manual == 2 && v[i].note == key_as[n & 127]) v[i].gate = 0;
         return;
     }
     if (vel)
-        note(n, cfg[FOCUS], vel, -1, 2);
+        key_as[n & 127] = (uint8_t)bound(n, 0, 127), note(n, cfg[FOCUS], vel, -1, 2);
     else
         for (int i = 0; i < 16; i++)
-            if (v[i].manual == 2 && v[i].note == n) v[i].gate = 0;
+            if (v[i].manual == 2 && v[i].note == key_as[n & 127]) v[i].gate = 0;
 }
 void morph_panic(void)
 {
@@ -1350,11 +1358,17 @@ void morph_midi(int st, int a, int b)
                 morph_set(70 + FX_DSTATE, a - 102);
         } else {
             for (int l = 0; l < 4; l++)
-                if ((cfg[MASK] & (1 << l)) && lp[l][MODE] == 0) note(a, l, b, -1, 1);
-            if (keys_fabric()) /* (in the fabric, a note on the scene's channel is a key) */
-                keys_on(a, b);
-            else if (lp[cfg[FOCUS]][MODE] != 0)
-                note(a, cfg[FOCUS], b, -1, 1);
+                if ((cfg[MASK] & (1 << l)) && lp[l][MODE] == 0) midi_as[l][a & 127] = (uint8_t)a, note(a, l, b, -1, 1);
+            if (keys_fabric()) { /* (in the fabric, a note on the scene's channel is a key) */
+                const int l = keys_layer();
+                if (l < 0)
+                    keys_on(a, b);
+                else {
+                    if (lp[l][MODE] != 0 || !(cfg[MASK] & (1 << l))) midi_as[l][a & 127] = (uint8_t)key_reg(a, l), note(midi_as[l][a & 127], l, b, -1, 1); /* (else it has it already) */
+                    heard_push(a);
+                }
+            } else if (lp[cfg[FOCUS]][MODE] != 0)
+                midi_as[cfg[FOCUS] & 3][a & 127] = (uint8_t)a, note(a, cfg[FOCUS], b, -1, 1);
             for (int l = 0; l < 4; l++)
                 if (lp[l][MODE] == 2 && (cfg[MASK] & (1 << l)))
                     note(a + degree(seq[l][(cursor[l]++) & 31]), l, b, sr / 5, 0);
@@ -1363,7 +1377,7 @@ void morph_midi(int st, int a, int b)
         if (cfg[CMD] && a >= 73 && a <= 83) morph_fx(a - 73, 0);
         if (cfg[CMD] && (a == 84 || a == 85) && cv_override == a - 83) morph_set(34, 0);
         for (int i = 0; i < 16; i++)
-            if (v[i].manual == 1 && v[i].note == a) v[i].gate = 0;
+            if (v[i].manual == 1 && v[i].note == midi_as[v[i].layer & 3][a & 127]) v[i].gate = 0;
         keys_off(a);
     } else if (kind == 0xb0) {
         if (a >= 20 && a <= 23) morph_set(a - 20, b * 100 / 127);

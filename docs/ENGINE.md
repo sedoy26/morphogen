@@ -53,7 +53,7 @@ The third eight:
 | 21 | GAMELAN | D pelog | PEDAL | a BELL gong a cycle, BELL and RESON interlocking | PARTIALS |
 | 22 | PSYDUB | F phrygian dominant | PEDAL | an offbeat ACID bass, DUB chords into the echo, HAT in 13 | VAPOR |
 | 23 | DRONE METAL | C# phrygian | DARK | one driven ACID note, held | FOLD |
-| 24 | FELT PIANO | G major | chord walk | soft FRACTAL hammers, a quiet DUB chord | STRING |
+| 24 | FELT PIANO | G major | chord walk | soft FRACTAL hammers, a quiet ORGAN chord | STRING |
 
 PRESET goes 1 .. 24 and round; MIDI command notes 65 .. 72 pick scenes 1 .. 8, 86 .. 93 scenes 9 .. 16 and 94 .. 101
 scenes 17 .. 24, Program Change 0 .. 23 any. The tempo is the instrument's (or the MPC's clock), not the scene's. The session keeps scenes 1 .. 8
@@ -118,6 +118,9 @@ there, in MIXER, for anyone who wants them); instead:
   keep the focused layer's own voice.
 - On the FM-1 a block of sound has time for six voices of the ensemble, the keys' among them (five of PARTIALS): each key
   past that has one of the ensemble's step aside, never the melody's, and it comes back when the keys fall silent.
+- **The layer selected**: with A, B or C selected the keys and MIDI notes play that layer's machine, with its ENVELOPE and
+  in its register (OCTAVE), the layer on or off; with D selected they play KEYS SOUND. The ensemble gathers onto the keys
+  either way, and with ARP on they feed the pulse.
 - **Sounds** (ENV: … SOUNDS): KEYS SOUND and LEAD SOUND, each a timbre or AS VOICES (the ensemble's). With a LEAD SOUND
   the pulse and the phrases play on two of the four key voices, and give way to the ensemble's when four keys are held;
   AS VOICES they are played by the ensemble's voices as before, sample for sample. `tests/sounds_test.c` checks them, the

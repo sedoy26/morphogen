@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+extern char *getenv(const char *);
 static int fails;
 static void check(const char *what, int ok, double v)
 {
@@ -233,8 +234,69 @@ static void casts(void)
             for (int k = 0; k < s; k++) pairs += apart(f[s][l], f[k][l]) < .5;
     check("from scene to scene: at most a tenth of the 828 pairs alike (157 of A's 276 were)", pairs <= 82, pairs);
 }
+/* the keys play the layer selected: a key on A, B, C and D four sounds, in every scene, stopped, the layer on or off */
+static void selected(void)
+{
+    static double f[24][4][21];
+    int alike = 0, hang = 0, next = 0, worst = -1;
+    double low = 9, high = 0, near = 9, clip = 0;
+    for (int s = 0; s < 24; s++) {
+        for (int l = 0; l < 4; l++) {
+            dry(s);
+            if (morph_get(RUN)) morph_set(62, 0);
+            cfg[FOCUS] = l;
+            morph_local(60, 100);
+            hear(44100 * 2);
+            const double r = rms(0, 44100);
+            if (getenv("SHOW")) printf("   %2d %c machine %2d rms %.4f peak %.2f\n", s + 1, 'A' + l, l < 3 ? lp[l][MACHINE] : fxp[FX_KSND], r, peak);
+            low = fmin(low, peak), high = fmax(high, peak), clip = fmax(clip, peak);
+            log2bands(f[s][l], 44100 * 2);
+            cfg[FOCUS] = (l + 1) & 3; /* (let go with another layer selected: let go all the same) */
+            morph_local(60, 0);
+            for (int i = 0; i < 16; i++) hang += v[i].manual && v[i].gate != 0;
+            for (int i = 0; i < KEY_N; i++) hang += cv[EN_N + i].kgate;
+            for (int k = 0; k < l; k++) {
+                const double d = apart(f[s][l], f[s][k]);
+                alike += d < .4;
+                if (getenv("SHOW") && d < .6) printf("   near: %d %c%c %.2f\n", s + 1, 'A' + k, 'A' + l, d);
+                if (d < near) near = d, worst = s * 100 + k * 10 + l;
+            }
+        }
+        for (int l = 0; l < 4 && s; l++) next += apart(f[s][l], f[s - 1][l]) < .5;
+    }
+    /* MIDI the same: two layers playing the channel's notes (MODE 0), one of them selected, in registers far apart */
+    int midi = 0;
+    for (int l = 0; l < 4; l++) {
+        dry(20);
+        cfg[FOCUS] = l;
+        lp[1][MODE] = 0, cfg[MASK] = 15;
+        if (morph_get(RUN)) morph_set(62, 0);
+        morph_midi(0x90 | (morph_get(CHAN) & 15), 60, 100), morph_midi(0x90 | (morph_get(CHAN) & 15), 72, 100);
+        int on = 0, own = 0;
+        for (int i = 0; i < 16; i++) on += v[i].manual && v[i].gate != 0, own += v[i].manual && v[i].gate != 0 && v[i].layer == l;
+        for (int i = 0; i < KEY_N; i++) on += cv[EN_N + i].kgate, own += l == 3 && cv[EN_N + i].kgate;
+        midi += own != 2;
+        morph_midi(0x80 | (morph_get(CHAN) & 15), 60, 0);
+        int left = 0;
+        for (int i = 0; i < 16; i++) left += v[i].manual && v[i].gate != 0;
+        for (int i = 0; i < KEY_N; i++) left += cv[EN_N + i].kgate;
+        midi += left * 2 != on;
+        morph_midi(0x80 | (morph_get(CHAN) & 15), 72, 0);
+        for (int i = 0; i < 16; i++) midi += v[i].manual && v[i].gate != 0;
+    }
+    check("a MIDI note plays the layer selected, and only it is let go", !midi, midi);
+    char what[96];
+    snprintf(what, sizeof what, "a key on A, B, C, D: four sounds in every scene (pairs alike; nearest %.2f at %d)", near, worst);
+    check(what, !alike, alike);
+    check("... another in the next scene (of 92, alike)", next <= 9, next);
+    check("... all to be heard (the quietest's peak)", low > .04, low);
+    check("... none far over another (dB)", 20 * log10(high / low) < 18, 20 * log10(high / low));
+    check("... none clipping", clip < .95, clip);
+    check("... let go with another layer selected, none hangs", !hang, hang);
+}
 int main(void)
 {
+    selected();
     keys();
     lead();
     machines();
