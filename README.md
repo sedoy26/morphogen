@@ -14,10 +14,12 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 
 | | |
 | --- | --- |
-| **24 scenes** | from DUB TECHNO and BERLIN SCHOOL to GAMELAN and TINTINNABULI, each with its own key, tuning, chords and rhythm |
+| **24 scenes** | from DUB TECHNO and BERLIN SCHOOL to GAMELAN and TINTINNABULI, each with its own key, tuning, chords, rhythm and cast of instruments |
 | **16 timbres** | choirs, glass and bowed strings, granular clouds, plucked strings, a blown tube, wavetables, 16-partial additive, Xenakis's stochastic synthesis |
+| **Four instruments under the keys** | a piano keyboard that plays the layer you select: three machines out of sixteen, and a sound of the keys' own, others in every scene |
+| **Six effects to play** | DIVE, CRUSH, GATE, RING, WASH and RADIO, over everything, on SEL + OP1 to OP6 |
 | **8 textures** | surf, solar wind, a pulsar, whistlers, aurora, a deep drone, glass rain, a magnetar |
-| **36 visual worlds** | endless fractal dives, slime mould, sand on a plate, hyperbolic tilings, impossible figures, all computed live and moved by the music |
+| **36 visual worlds** | flights over alien land, a black hole, endless fractal dives, slime mould, sand on a plate, hyperbolic tilings, impossible figures, all computed live and moved by the music |
 | **A director** | that plays the long arc, from stillness to fracture and back |
 | **Real tunings** | just intonation, quarter tones, sixth tones, the harmonic series, pelog |
 | **A long hall** | an eight-line reverb up to about 15 seconds, a tempo echo, and four illusions for the ear |
