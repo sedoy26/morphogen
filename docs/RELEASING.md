@@ -1,7 +1,7 @@
 # Releasing
 
 1. `tests/run.sh` passes, on the commit to release.
-2. The version is in `CHANGELOG.md` and the README's install line. If a page or a picture changed: `./build.sh --host`, then `python3 tools/media.py`.
+2. The version is in `CHANGELOG.md` and the README's install line. If a page or a picture changed: `./build.sh --host`, then `python3 tools/media.py` (its table MEASURED holds each world's speed on a real FM-1: the clips show no more). If the cheat sheet changed, print it to `app/site/cheatsheet.pdf` from the built site, one page.
 3. On a real FM-1, with the release build (`./build.sh --release X.Y.Z`):
    - it installs over M-VAVE's V15 and over another firmware;
    - the update screen grows from a bare island at 0 % to all its branches at 100 %, and the same picture grows at power-on; with the cable pulled mid-way it says USB LOST, and goes on when it is back;

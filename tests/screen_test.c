@@ -2,7 +2,7 @@
  * a few worlds:
  *   - off: the picture as it was, to the pixel;
  *   - MIRROR: the right half the left's mirror image;
- *   - PIXELS: blocks of 4 x 4 pixels or more, one colour each;
+ *   - PIXELS: blocks of 2 x 2 pixels or more, one colour each;
  *   - POSTER: four levels a channel;
  *   - DUOTONE: every pixel a blend of two colours;
  *   - STROBE: a beat brightens the picture, no beat leaves it be;
@@ -78,8 +78,8 @@ int main(void)
         pair(w, 1 << 17);
         n = 0;
         for (int y = 0; y < 180; y++)
-            for (int x = 0; x < 240; x++) n += fb[y][x] != fb[y & ~3][x & ~3];
-        snprintf(what, sizeof what, "world %d: PIXELS: 4 x 4 blocks of one colour (pixels off)", w);
+            for (int x = 0; x < 240; x++) n += fb[y][x] != fb[y - y % sfx.block][x - x % sfx.block];
+        snprintf(what, sizeof what, "world %d: PIXELS: blocks of one colour (pixels off)", w);
         check(what, n == 0, n);
 
         pair(w, 1 << 18);

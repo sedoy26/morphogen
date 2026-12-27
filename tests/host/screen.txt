@@ -1,4 +1,4 @@
-# HOME + the first row's buttons (printed OP1 .. OP6): the screen effects on and off, kept through a reboot; the
+# HOME + the first row's buttons (FX .. GLO): the screen effects on and off, gone after a reboot and with PANIC; the
 # buttons alone still open their pages; old sessions start with none on. (page 9: HOME, this scene's CONVERGE)
 wait 600
 expect screen 0
@@ -25,24 +25,26 @@ expect page 9
 tap SEL
 wait 50
 expect screen 62
-expect dirty 1
 tap SAVE
 wait 100
 expect save_rc 0
 reboot
 wait 800
-expect screen 62
+expect screen 0
 # the buttons alone: their pages, the effects as they were
 tap FX
 wait 50
-expect screen 62
+expect screen 0
 expect page 4
 press HOME
 tap LFO
-tap SEL
 tap ENV
-tap EDIT
-tap GLO
+wait 50
+expect screen 12
+shot screen-label.png
 release HOME
+press SEL
+tap PLAY
+release SEL
 wait 50
 expect screen 0

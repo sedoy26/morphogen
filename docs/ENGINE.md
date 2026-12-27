@@ -15,16 +15,16 @@ the other three layers generate bass, lines and rhythms over the same harmony, a
 eight-line feedback delay network reverb (up to ~15 s). Every voice has its own tone filter (a state-variable
 low-pass with resonance that BLOOMs open as the voices meet, and tracks their pitch), drive, octave and stereo width.
 Holding a key pulls the voices together onto the chord it plays; letting go lets them drift again. The keys play in
-the ensemble's own timbre and tuning, on four voices of their own (see The sound fabric).
+the ensemble's tuning and a timbre of their own, on four voices of their own (see The sound fabric).
 
 | # | Scene | Key | Harmony | Ensemble | Tuning | Visual world |
 |---|---|---|---|---|---|---|
 | 1 | DEEP CURRENT | D dorian | 16-bar form | CHOIR (formants) | just | MANDELBROT |
 | 2 | COUNTERPOINT | A minor | chord walk | ORGAN | quarter tones | MULTIBROT |
-| 3 | CELL GARDEN | E phrygian | cinematic form | GLASS (FM) | sixth tones | MANDELBROT |
+| 3 | CELL GARDEN | E phrygian | cinematic form | FM6 | sixth tones | MANDELBROT |
 | 4 | SLOW ASCENT | F major | ascending form | SHIMMER | just | MULTIBROT |
-| 5 | MODAL WALK | G mixolydian | chord walk | REED | harmonic series | MANDELBROT |
-| 6 | PENTA DRIFT | C# pentatonic | deep form | VAPOR (rung noise) | quarter tones | MULTIBROT |
+| 5 | MODAL WALK | G mixolydian | chord walk | TUBE | harmonic series | MANDELBROT |
+| 6 | PENTA DRIFT | C# pentatonic | deep form | GRAIN | quarter tones | MULTIBROT |
 | 7 | NIGHT ENGINE | C minor | chord walk | BOWED | sixth tones | MULTIBROT |
 | 8 | CONVERGENCE | D dorian | chord walk | ABYSS | harmonic series | MANDELBROT |
 
@@ -33,27 +33,27 @@ parts its style needs switched on:
 
 | # | Scene | Key | Harmony | Layers playing | Ensemble |
 |---|---|---|---|---|---|
-| 9 | DUB TECHNO | C minor | PEDAL | low thump on the beat, dub chords into a long echo, hats | STRING |
-| 10 | ACID LINE | A minor | chord walk | resonant acid bass (turing notes), glitch ticks | FOLD |
-| 11 | MINIMAL PULSE | E dorian | PEDAL | two patterns of 12 and 13 steps phasing (Reich) | GLASS |
-| 12 | DARK AMBIENT | C# phrygian | DARK | a drone under everything, a slow bell motif, an endless hall | ABYSS |
-| 13 | IDM GLITCH | F# minor | cinematic form | bass in 7, glitch in 11, noise in 9 steps | XENAKIS |
+| 9 | DUB TECHNO | C minor | PEDAL | KICK on the beat, DUB chords into a long echo, HAT | STRING |
+| 10 | ACID LINE | A minor | chord walk | ACID bass (turing notes), KICK, HAT | FOLD |
+| 11 | MINIMAL PULSE | E dorian | PEDAL | RESON in 12 steps and CHIP in 13, phasing (Reich) | GLASS |
+| 12 | DARK AMBIENT | C# phrygian | DARK | a DRIFT drone under everything, a slow BELL motif, an endless hall | ABYSS |
+| 13 | IDM GLITCH | F# minor | cinematic form | CHIP bass in 7, GLITCH in 11, SNARE in 9 steps | XENAKIS |
 | 14 | BEATING DRONES | D pentatonic | COSMIC | the ensemble alone, held long, difference tones | PARTIALS |
-| 15 | LO-FI KEYS | F dorian | chord walk, swung | round bass, hats, soft chords, a bell motif | TABLE |
-| 16 | ARP RUSH | A minor | COSMIC | offbeat bass, a fast climbing arpeggio, a motif lead | SHIMMER |
+| 15 | LO-FI KEYS | F dorian | chord walk, swung | round FRACTAL bass, an ORGAN motif, SNARE | TABLE |
+| 16 | ARP RUSH | A minor | COSMIC | offbeat ACID bass, a CHIP motif lead | SHIMMER |
 
 The third eight:
 
 | # | Scene | Key | Harmony | Layers playing | Ensemble |
 |---|---|---|---|---|---|
-| 17 | CINE TENSION | C harmonic minor | LAMENT | a low ticking ostinato, a far bell | BOWED |
-| 18 | ALIEN SIGNAL | B lydian | chord walk | bleeps in 11, a line in 13 steps | XENAKIS, in the harmonic series |
-| 19 | TINTINNABULI | A minor | PEDAL | a few bells | GLASS, every phrase with its bell voice |
-| 20 | BERLIN SCHOOL | E minor | SLOW | a running sequencer, its shadow in 12 | TABLE |
-| 21 | GAMELAN | D pelog | PEDAL | a gong a cycle, two metal parts interlocking | PARTIALS |
-| 22 | PSYDUB | F phrygian dominant | PEDAL | an offbeat bass, chords into the echo, ticks in 13 | VAPOR |
-| 23 | DRONE METAL | C# phrygian | DARK | one driven bass note, held | FOLD |
-| 24 | FELT PIANO | G major | chord walk | soft hammered notes, a quiet chord | STRING |
+| 17 | CINE TENSION | C harmonic minor | LAMENT | a low RESON ostinato, a far BELL | BOWED |
+| 18 | ALIEN SIGNAL | B lydian | chord walk | CHIP bleeps in 11, a FLUTE line in 13 steps | XENAKIS, in the harmonic series |
+| 19 | TINTINNABULI | A minor | PEDAL | a few notes of BELL | GLASS, every phrase with its bell voice |
+| 20 | BERLIN SCHOOL | E minor | SLOW | a running ACID sequencer, its CHIP shadow in 12 | TABLE |
+| 21 | GAMELAN | D pelog | PEDAL | a BELL gong a cycle, BELL and RESON interlocking | PARTIALS |
+| 22 | PSYDUB | F phrygian dominant | PEDAL | an offbeat ACID bass, DUB chords into the echo, HAT in 13 | VAPOR |
+| 23 | DRONE METAL | C# phrygian | DARK | one driven ACID note, held | FOLD |
+| 24 | FELT PIANO | G major | chord walk | soft FRACTAL hammers, a quiet ORGAN chord | STRING |
 
 PRESET goes 1 .. 24 and round; MIDI command notes 65 .. 72 pick scenes 1 .. 8, 86 .. 93 scenes 9 .. 16 and 94 .. 101
 scenes 17 .. 24, Program Change 0 .. 23 any. The tempo is the instrument's (or the MPC's clock), not the scene's. The session keeps scenes 1 .. 8
@@ -113,14 +113,36 @@ there, in MIXER, for anyone who wants them); instead:
   chord), LAMENT (the bass stepping down).
   SLOW ASCENT, CONVERGENCE, BEATING DRONES and ARP RUSH take COSMIC. `tests/harmony_test.c`, `melody_test.c` and
   `stars_test.c` check them.
-- **Keys** (ENV: KEYS): the keys and MIDI notes on the scene's channel play in the ensemble's timbre and tuning, with
-  their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
+- **Keys** (ENV: KEYS): the keys and MIDI notes on the scene's channel play in the ensemble's tuning and in KEYS SOUND
+  (SOUNDS) when D is selected, with their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
   keep the focused layer's own voice.
 - On the FM-1 a block of sound has time for six voices of the ensemble, the keys' among them (five of PARTIALS): each key
   past that has one of the ensemble's step aside, never the melody's, and it comes back when the keys fall silent.
+- **The layer selected**: with A, B or C selected the keys and MIDI notes play that layer's machine, with its ENVELOPE and
+  in its register (OCTAVE), the layer on or off; with D selected they play KEYS SOUND. The ensemble gathers onto the keys
+  either way, and with ARP on they feed the pulse.
+- **Sounds** (ENV: … SOUNDS): KEYS SOUND and LEAD SOUND, each a timbre or AS VOICES (the ensemble's). With a LEAD SOUND
+  the pulse and the phrases play on two of the four key voices, and give way to the ensemble's when four keys are held;
+  AS VOICES they are played by the ensemble's voices as before, sample for sample. `tests/sounds_test.c` checks them, the
+  sixteen machines, and that the scenes' parts are unlike each other.
 - **ARP**: on (lit), the held keys become the pulse's notes, shaped by tension (and running, at the tempo, with the
   transport stopped); they no longer pull the voices together. Let go, the pulse returns to the ensemble.
-  SEL + ARP steps the keyboard's layouts (NOTES, CHORDS, CHROMA), as ARP alone used to.
+  SEL + ARP steps the keyboard's layouts: PIANO (every key a semitone, from F; the first), NOTES, CHORDS.
+- **Effects over the mix** (`app/perf.inc`): FX + the first six black keys (printed OP1 .. OP6): DIVE, CRUSH, GATE, RING,
+  WASH, RADIO, after everything else and before the limiter, so every scene has them. A tap latches, a hold lasts while
+  held. Each moves the picture a little too while it is on, never its detail
+  (`perf_pic`, graphics.inc); the header, lit, names them (`draw_header`, app.c).
+  `tests/perf_test.c` measures each in all 24 scenes and on the keys alone; `tests/host/perf.txt` checks the keys.
+- **The ensemble in runs** (`app/ensemble.inc`, `convergence_render`): up to 16 samples at a time, never across a control tick, a
+  step or an ARP strike; each voice works from locals and stores its state once a run (memory is the slowest thing on this chip).
+- **Mastering** (`app/master.inc`), after the effects, before the limiter, one for all scenes: four bands (split at
+  110 Hz, 800 Hz, 3.2 kHz) measured over seconds and led to a slope darker than finished records' (5 dB an octave down:
+  Pestana, Ma, Reiss, AES 135), bursts in the upper two held within 15 ms; overtones of the lows (90 .. 300 Hz);
+  a sine on the chord's root where a scene has no lows for a shelf to raise; mono lows; a 2:1 soft-knee log-domain
+  compressor; a slow level by the chain's own output; width over 300 Hz
+  (the sides raised to 6 dB at most, then two all-passes' scatter of the middle, added to one side and taken from the other: mono
+  cancels it), WIDTH on MASTER 2; REVERB and ECHO there turn the scene's own hall and echo down, or feed them all of the music; WARMTH bends what is
+  under 800 Hz; a last limiter that is straight up to .6. `tests/master_test.c` measures it in every scene. AMOUNT 0 changes not a sample.
 - **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL. The ensemble's DELAY and REVERB (EFFECTS) are
   the least of each: turned up, they are heard on the keys and the pulse too.
 
@@ -138,7 +160,7 @@ go from 200 s a turn to 50 a second. A grid layer's targets: INDEX, PITCH, AMP, 
 LFO RATE (the other LFO's), RATIO, FEEDBACK. The ensemble's: BRIGHT, PITCH, LEVEL, PAN, CUTOFF, UNISON, ECHO, HALL,
 DRIVE, LFO RATE, RESON, WIDTH, COHERE, DRIFT. PITCH at DEPTH 100 is an octave each way. `tests/lfo_test.c` checks them.
 
-Each button pages through its screens: ENV is BREATH (ENVELOPE on a grid layer) then KEYS; SEQ on the ensemble is
+Each button pages through its screens: ENV is BREATH (ENVELOPE on a grid layer), KEYS, SOUNDS; SEQ on the ensemble is
 PULSE, FIGURE, PHRASES, LINES, CYCLE (on a grid layer SEQUENCE, LINES); FX is EFFECTS, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2,
 SENDS. Each scene has its own pulse, figure, phrase and key settings. When the FM-1 runs short of time, the pulse
 and phrases give way before any key voice.
@@ -195,14 +217,14 @@ is none.
 ILLUSION 2 holds WAVES' level and the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
 50 by default).
 
-**The VISUALS page** (EDIT, then EDIT again): K1 WORLD (a detent a world, the same as HOME + ALGORITHM), K2 SPEED
+**The VISUALS page** (EDIT, then EDIT again): K1 WORLD (a detent a world, the same as SELECT), K2 SPEED
 (the pictures' clocks, a quarter at 0, as before at 50, 4x at 100), K3 REACT (the beats' flashes: none at 0, as before
 at 50, twice at 100), K4 COLOUR (the colours turned round the grey axis, brightness kept: 0 the world's own, 100 a full
 turn). For the whole instrument, like the world; SAVE keeps them (in the second store object).
 `tests/vistune_test.c` and `tests/host/visuals.txt` check them.
 
-Twenty-nine visual worlds, one shown for every scene: a scene change keeps the picture; hold HOME and turn ALGORITHM
-to choose another (MANDELBROT out of the box). A session keeps the world its scene showed when it was saved.
+Thirty-six visual worlds, one shown for every scene: a scene change keeps the picture; turn SELECT to choose
+another (MANDELBROT out of the box). A session keeps the world its scene showed when it was saved.
 
 Every picture is computed, none stored: a formula or a small simulation, its state in the screen's shared memory.
 
@@ -242,9 +264,9 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
 - **FEEDBACK**: video feedback, each picture the last one zoomed, turned and fading, its colours drifting; the notes
   mark the rim by pitch class, a figure turns in the middle as loud as the music.
 
-Over any world, the screen effects: hold HOME and press a button of the first row (printed OP1 … OP6) to turn one
-on or off; several at once; saved with the session, like the world. FX: MIRROR (the left half mirrored); SEL:
-PIXELS (blocks of 4, 8 or 12 pixels, bigger as the music gets busy); ENV: POSTER (four levels a channel); LFO:
+Over any world, the screen effects: hold HOME and press a button of the first row (FX to GLO) to turn one
+on or off; several at once, named in the header; not saved, and PANIC ends them. FX: MIRROR (the left half mirrored); SEL:
+PIXELS (blocks of 2, 3 or 4 pixels, bigger as the music gets busy); ENV: POSTER (four levels a channel); LFO:
 DUOTONE (the brightness between two of the chord's colours); EDIT: STROBE (beats and hits flash the picture); GLO:
 HUE DRIFT (the colours turn, faster as the music moves). Drawn a row at a time after the world's own row, so they
 cost little and need no picture memory. `tests/screen_test.c` and `tests/host/screen.txt` check them.
@@ -279,14 +301,18 @@ The picture keeps what it already computed: as the view zooms, each screen line 
 the spare time each frame refines the lines furthest from where they should be (the XaoS way). A frame costs the
 same at every depth, and the sound never waits for the picture.
 
-CHORD JULIA is navigated too, through its invariance: a Julia set's map takes it onto itself, so
-when the view gets too close for float precision it moves itself on by a map (too far out: back, through a preimage
-the music picks). JULIA's constant follows the voices' strays and the chord; CHORD JULIA sits near the rim of the
-chord's bulb of the Mandelbrot set (inside, where the arms branch and spiral).
-Deep in, its constant waits for a wider view to change (the smallest change leaps the fine edges), the edge is held
-gently, and the frame slides to centre the detail. PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
-(voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail, a chord
-turning the view slowly the short way round, and never stop at a depth: at float precision's floor (or a flat place)
+PHOENIX, LYAPUNOV, TRICORN and KALEIDO (`app/keep.inc`) keep their picture as lines, as the deep zooms do: when the
+camera moves, each screen line takes the kept line nearest to it, and those furthest off are worked out anew. No pixel is
+blended. For that a view does not turn and its set holds still (a new dive has its own), and the camera never goes faster
+than the lines can follow (`KEEP_ZOOM`, `KEEP_SLIDE`, `keep_pace`). A new dive is worked out whole behind the old one
+before it fades in. PHOENIX and TRICORN are coloured by the distance to the set, from the orbit's derivative, so a thread
+thinner than a dot is still drawn unbroken; how thick it is, in dots, is decided in the colour table, at every zoom anew.
+KALEIDO's beads are coloured by the step that came nearest to the middle; those too small to show are left out. LYAPUNOV
+dives where calm and chaos meet. `tests/keep_test.c` checks the lines' distance from their places and the camera's pace.
+
+PHOENIX, LYAPUNOV, TRICORN and KALEIDO dive as the deep zooms do
+(voices apart: in; settled: out; a melody's steps, the phrases' too, add to it), toward the busiest detail,
+and never stop at a depth: at float precision's floor (or a flat place)
 a new dive fades in over the old one, both still zooming, and out past the whole set a deep view fades in the same
 way. `tests/relay_test.c` checks they keep moving the way they are pushed; `tests/camera_test.c` that every fractal
 world moves smoothly (few moves of over 3 pixels a tenth of a second) and shows detail, not plain background.
@@ -297,8 +323,36 @@ sparse; the keys pick different branches, and an early key re-aims without a jum
 second; no frame's iterations go over its budget. `tests/worlds_test.c` checks the computed worlds: each moves while
 the music plays and more than in silence, is never blank, gives the same pictures for the same notes, and costs no
 more than the worlds before it. `tests/emu_vis_test.mjs` steps the browser emulator through every world while
-playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules, `tests/nav_test.c` the Julia
-navigation.
+playing and checks the sound never waits for the picture. `tests/zoom_test.c` checks the zoom's rules.
+
+### The worlds of `app/spaces.inc`
+
+HALOS, TITAN, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD and CURRENTS each keep a table or a field in the
+shared pool and draw every pixel of the 240 x 240 screen from it, a row at a time, straight to the panel. The costly
+mathematics is done once, or a little a picture:
+
+- HALOS: a picture's pixel at z is the last picture's at z^2 + c, a shade darker, and the notes' rings drawn
+  over it. The set is never iterated: it is what is left of the rings after many pictures. z and -z are alike, so half
+  is kept.
+- TITAN, AURORA, CANYON: a column marches over a height map front to back; the picture keeps tone and haze in a
+  byte, and sky, planet, curtains and the water's reflection are added as the rows go out.
+- KLEINIAN: near its two ends the limit set repeats under a spiral, so one tile of signed distances (made by
+  `tools/spaces_data.c`) wraps for ever.
+- BLACK HOLE: each ray's path round the hole is worked out on entry, for every distance and angle; the camera only
+  chooses where in that table the disc's plane lies.
+- LOG FOLD: three steps a pixel, the logarithm from a table, and a map of the plane, folded a step out of itself, for
+  the rest. A quarter of the pixels are worked out; one between is their mean where they agree, worked out where not.
+- CURRENTS: a Turing pattern of four sizes, a cell a pixel, half the plane kept (the rest is it turned round); folds
+  and detail are carried along the edges of the larger shapes. It moves every picture and grows every other one.
+
+On the FM-1 the cost is the count of instructions, near three cycles each with their reads, whether the code runs from
+flash or RAM, and playing takes about half the time. So the rows are written in the panel's byte order
+(`morph_direct_be`), the loops unrolled by four, the colour tables hold light, white and dither's range at once and are
+remade half a picture. Pictures a second on the device, GAMELAN playing, the VISUALS page open: HALOS 22,
+KLEINIAN 18, BLACK HOLE 15, CANYON 15, AURORA 13, LOG FOLD 11, TITAN 11, CURRENTS 9.
+
+`tests/spaces_test.c` checks that they start from any memory, move without a jump, are sharp to the pixel, fill the
+whole screen and do their work in slices.
 
 ## The tests in detail
 

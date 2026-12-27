@@ -6,7 +6,7 @@ tap ARP
 wait 60
 expect arp 1
 expect arplit 1
-expect kbd 0
+expect kbd 2
 tap ARP
 wait 60
 expect arp 0
@@ -15,18 +15,18 @@ press SEL
 tap ARP
 release SEL
 wait 60
-expect kbd 1
+expect kbd 0
 expect arp 0
 press SEL
 tap ARP
 release SEL
 wait 60
-expect kbd 2
+expect kbd 1
 press SEL
 tap ARP
 release SEL
 wait 60
-expect kbd 0
+expect kbd 2
 expect arp 0
 # held keys under ARP: the pulse plays them; none stuck after
 tap ARP

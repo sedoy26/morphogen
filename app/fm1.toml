@@ -20,7 +20,7 @@ tagline = "a synth that writes its own music, and lets you steer"
 licence = "MPL-2.0"
 credits = "Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita, Hügelton Instruments)."
 author = "sedoy26"
-description = "A generative synth that plays itself and follows you. Six microtonal voices drift apart and meet on every chord, over bass, lines and rhythms that keep changing. 24 scenes from dub techno to gamelan, 16 timbres, 8 space textures, a long hall, and 29 visual worlds computed as you listen. Runs alone or on a MIDI clock."
+description = "A generative synth that plays itself and follows you. Six microtonal voices drift apart and meet on every chord, over bass, lines and rhythms that keep changing. 24 scenes from dub techno to gamelan, 16 timbres, 8 space textures, a long hall, and 36 visual worlds computed as you listen. Runs alone or on a MIDI clock."
 repo = "https://github.com/sedoy26/morphogen"
 site = "https://sedoy26.github.io/morphogen/"
 install = "https://sedoy26.github.io/morphogen/install/"
@@ -28,5 +28,4 @@ screenshot = "docs/card.png"
 tags = ["synth", "generative", "sequencer", "ambient"]
 words = "words.tsv"
 ir_pass = "ir_pass.py"            # the IR unchanged: turns on the IR route the stack check reads
-stack_bounds = ["branch=7"]    # graphics.inc BRANCH: called with depth 6, returns at 0: 7 levels
 usb_serial = true              # the USB serial carries the configuration (a computer sees this firmware as its own device)

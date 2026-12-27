@@ -12,6 +12,9 @@ void morph_undo(void);
 void morph_midi(int status, int a, int b);
 void morph_local(int n, int vel);
 void morph_fx(int key, int down);
+void morph_perf(int mask); /* the six effects over the mix (perf.inc): bits 0 .. 5 */
+void morph_master(int i, int v); /* the mastering chain (master.inc): 0 LOWS, 1 HIGHS, 2 GLUE, 3 AMOUNT, 0 .. 100 */
+int morph_master_get(int i);
 void morph_panic(void);
 void morph_render(float *out, int frames);
 void morph_sync(void); /* the second core's pending ensemble block back: before anything touches the engine */
@@ -23,8 +26,6 @@ extern const uint8_t *morph_need; /* 240 flags: only these pixels of the row (0:
 extern int morph_budget; /* a picture's refinement (the deep zooms'), /256 */
 void morph_post(int y, int st, int effect, uint16_t *row);
 void morph_begin(int world, int tick, int energy, int color); /* a picture's setting up (morph_row's first call does it) */
-int morph_fractal(int world);                        /* a camera fractal: morph_px gives its pixels one at a time */
-uint16_t morph_px(int x, int y, int world, int measure); /* (after morph_begin: a pixel of that picture, packed, lit) */
 /* the picture at the screen's resolution, two rows at a time (k 0 .. 89) into its buffer (blocks.inc); T: how far
  * pixels may differ and those between them be blended (0: never), in green's 64 steps. The pixels computed */
 int morph_pair(int k, int T, int world, int tick, int energy, int color);
@@ -35,11 +36,11 @@ const uint16_t *morph_unpack4(const uint16_t *in, uint16_t *px, int swap); /* a 
                                                                              * panel takes them. The next band */
 /* the worlds drawn straight to the screen (direct.inc): a picture's setting up, then its rows, 0 .. 179 */
 int morph_direct(int world);
+int morph_whole(int world);       /* (it draws the bars' place too: rows -20 .. 219) */
+int morph_direct_work(int world); /* (a slice of what a picture needs before its rows; 0: done) */
+int morph_direct_be(int world, int want); /* before it: the rows in the panel's byte order? 1: they will be */
 void morph_direct_begin(int world, int tick, int energy, int color);
 void morph_direct_row(int yy, int world, uint16_t *out);
-uint16_t *morph_fine(void);                          /* the shared pool's 240 x 180 pixels (only a camera fractal's) */
-int morph_pattern_get(int l, int i);
-void morph_pattern_set(int l, int i, int d);
 int morph_scene_get(int s, int field);
 void morph_scene_set(int s, int field, int value);
 

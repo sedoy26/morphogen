@@ -56,6 +56,7 @@ static void run(int scene, int pipe, float (*o)[512], int feedback)
 }
 int main(void)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     char what[160];
     for (int scene = 0; scene < 32; scene++) {
         eager = scene >= 16;

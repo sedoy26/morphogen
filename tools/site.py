@@ -23,7 +23,7 @@ SCENES = [
     "A shimmer that climbs for minutes", "A reed walking through the modes", "Breath and rung noise on five notes",
     "Bowed strings, restless, at night", "Deep voices parting and meeting", "Low thump, dub chords, endless echo",
     "A squelching bass that mutates", "Two patterns, 12 against 13", "A drone and a hall that never ends",
-    "Rhythms in 7, 11 and 9 that never line up", "Close tones beating against each other", "Swung hats, round bass, soft chords",
+    "Rhythms in 7, 11 and 9 that never line up", "Close tones beating against each other", "A swung snare, round bass, soft organ chords",
     "A fast arpeggio, always rising", "A low ticking, a far bell", "Bleeps from somewhere, whistlers falling", "A few bells, each with its shadow",
     "A running sequencer and a slow filter", "Struck metal in pelog, interlocking", "Offbeat bass, chords into the echo",
     "One driven bass note, held", "Soft hammers and quiet chords"]

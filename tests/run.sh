@@ -23,10 +23,6 @@ cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined app/core.
    -o "$OUT/zoom_test" -lm
 "$OUT/zoom_test" | tee "$OUT/zoom.log" | tail -1
 grep -q "zoom: all ok" "$OUT/zoom.log" || { cat "$OUT/zoom.log"; fail zoom; }
-echo "== the notes navigate the fractals (ASan, UBSan)"
-cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined tests/nav_test.c -o "$OUT/nav_test" -lm
-"$OUT/nav_test" | tee "$OUT/nav.log" | tail -1
-grep -q "nav: all ok" "$OUT/nav.log" || { cat "$OUT/nav.log"; fail nav; }
 echo "== the journey fractals never stop at a depth (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/relay_test.c -o "$OUT/relay_test" -lm
 "$OUT/relay_test" | tee "$OUT/relay.log" | tail -1
@@ -87,10 +83,28 @@ grep -q "worlds: all ok" "$OUT/worlds.log" || { cat "$OUT/worlds.log"; fail worl
 cc -O2 -ffp-contract=off tests/worlds_test.c -o "$OUT/worlds_cost" -lm
 "$OUT/worlds_cost" cost | tee "$OUT/worlds-cost.log" | tail -1
 grep -q "worlds: all ok" "$OUT/worlds-cost.log" || { cat "$OUT/worlds-cost.log"; fail "worlds cost"; }
+echo "== the whole-screen worlds (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/spaces_test.c -o "$OUT/spaces_test" -lm
+"$OUT/spaces_test" | tee "$OUT/spaces.log" | tail -1
+grep -q "spaces: all ok" "$OUT/spaces.log" || { cat "$OUT/spaces.log"; fail spaces; }
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/keep_test.c -o "$OUT/keep_test" -lm
+"$OUT/keep_test" | tee "$OUT/keep.log" | tail -1
+grep -q "keep: all ok" "$OUT/keep.log" || { cat "$OUT/keep.log"; fail keep; }
 echo "== the fractal cameras: smooth, and on the detail (-O2)"
 cc -O2 -ffp-contract=off tests/camera_test.c -o "$OUT/camera_test" -lm
 "$OUT/camera_test" | tee "$OUT/camera.log" | tail -1
 grep -q "camera: all ok" "$OUT/camera.log" || { cat "$OUT/camera.log"; fail camera; }
+echo "== who plays what: the keys, the lead, the machines, the casts (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sounds_test.c -o "$OUT/sounds_test" -lm
+"$OUT/sounds_test" | tee "$OUT/sounds.log" | tail -1
+grep -q "sounds: all ok" "$OUT/sounds.log" || { cat "$OUT/sounds.log"; fail sounds; }
+echo "== the six effects over the mix (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/perf_test.c -o "$OUT/perf_test" -lm
+{ "$OUT/perf_test"; "$OUT/perf_test" master; } | tee "$OUT/perf.log" | tail -1
+[ "$(grep -c "perf: all ok" "$OUT/perf.log")" = 2 ] || { cat "$OUT/perf.log"; fail perf; }
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/master_test.c -o "$OUT/master_test" -lm
+"$OUT/master_test" | tee "$OUT/master.log" | tail -1
+grep -q "master: all ok" "$OUT/master.log" || { cat "$OUT/master.log"; fail master; }
 echo "== the ensemble's sound (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sound_test.c \
    -o "$OUT/sound_test" -lm
@@ -129,7 +143,7 @@ grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
 scenarios() {   # $1: the simulator
-    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs visuals corrupt-a; do
+    for t in play sync save governor powercut worlds scenes scenes16 tone arp perf master pages screen knobs visuals whole corrupt-a; do
         "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
         echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"
@@ -164,6 +178,9 @@ PYEOF
     gunzip -c tests/host/v6.img.gz > "$HO/v6.img"
     "$1" tests/host/v6load.txt "$HO" > "$HO/v6load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v6load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v6load.log" | head; fail "version-6 session"; }
+    gunzip -c tests/host/v7.img.gz > "$HO/v7.img"
+    "$1" tests/host/v7load.txt "$HO" > "$HO/v7load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v7load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v7load.log" | head; fail "version-7 session"; }
     echo "  ok   a version-5 session loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"

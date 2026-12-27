@@ -50,19 +50,19 @@ You can go back at any time. The installer's last section puts M-VAVE's own firm
 The [browser version](../emu/) walks you through these steps on the instrument itself.
 
 1. **Press PLAY.** The music starts and keeps changing. Give it half a minute.
-2. **Hold a white key, or a few.** Every key is in the scene's scale, so nothing sounds wrong. The voices gather round the chord you hold and drift off when you let go.
+2. **Hold a key, or a few.** They are laid out as a piano's. The voices gather round the chord you hold and drift off when you let go.
 3. **Turn PRESETS.** That's another scene. While music plays, it comes in at the next bar.
 4. **Turn KNOB 1** on the first screen. On most scenes it is COHERENCE: high, the voices lock into one chord; low, they wander.
 5. **Press FX four times** to reach WAVES and turn KNOB 1 for a texture: surf, solar wind, a pulsar. KNOB 2 is how loud.
-6. **Hold HOME and turn ALGORITHM** for another picture.
-7. **Hold a black key** to bend the music while it is down.
+6. **Turn SELECT** for another picture.
+7. **Hold FX and tap OP1,** the first black key. Everything goes under water, and the screen says DIVE. The same again ends it.
 8. **Press SAVE** if you like where you ended up. SAVE is lit whenever there is something to keep.
 
 ---
 
 ## 3. The screen and the controls
 
-The top line shows the scene, where the tempo comes from (INT is the FM-1's own), the tempo, and RUN while it plays. The picture is in the middle. At the bottom is the current page: its name, the layer it acts on, the chord playing now, and four values. KNOB 1 to KNOB 4 change those four.
+The top line shows the scene, where the tempo comes from (INT is the FM-1's own clock, EXT an outside one, WAIT an outside one that has gone quiet), the tempo, and RUN while it plays. The picture is in the middle. At the bottom is the current page: its name, the layer it acts on, the chord playing now, and four values. KNOB 1 to KNOB 4 change those four.
 
 Turn a knob slowly for single steps. Spin it and the steps grow, so one quick spin crosses the whole range.
 
@@ -70,15 +70,17 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 | --- | --- |
 | PLAY | Start and stop. SEL + PLAY silences every note. |
 | PRESETS | The scene, 1 to 24. |
-| SELECT | The layer the pages act on: A, B, C or D. D is usually the ensemble. |
-| ALGORITHM | How that layer makes its notes. HOME + ALGORITHM picks the picture. |
+| SELECT | The picture: 36 visual worlds. |
+| SEL + SELECT | Hold SEL and turn: the layer the pages act on, A, B, C or D. D is usually the ensemble. |
+| ALGORITHM | How that layer makes its notes. |
 | HOME | The first page. Again: MACROS, then DIRECTOR. |
 | SEQ | PULSE, FIGURE, PHRASES, LINES, CYCLE. On layers A to C: SEQUENCE, LINES. |
 | FX | EFFECTS, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS. |
 | EDIT | TIMBRE (SOUND on layers A to C), then VISUALS. |
-| ENV | BREATH (ENVELOPE on layers A to C), then KEYS. |
+| ENV | BREATH (ENVELOPE on layers A to C), then KEYS, then SOUNDS. |
 | LFO | TONE, LFO 1, LFO 2. On layers A to C: LFO, LFO 2. |
-| GLO | HARMONY. SEL + GLO: SETUP. |
+| GLO | HARMONY. SEL + GLO: SETUP, again: MASTER, again: MASTER 2. |
+| FX + OP1 to OP6 (the first six black keys) | An effect over everything: see Effects you play, in part 4. |
 | SEL | VOICES (MIXER on layers A to C). Hold it for the second functions. |
 | REC | Holds what is playing for 4 bars, so you can play over it. SEL + REC: only the current layer. |
 | ARP | Your held keys become the pulse's notes. |
@@ -91,17 +93,45 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 
 ## 4. Playing the keys
 
-The white keys play the scene's scale over three octaves, in the ensemble's own timbre and tuning. They sound with the music stopped too.
+The keys are a piano's: every key a semitone, white and black, from F. They sound with the music stopped too, and play the layer you have selected (SEL + SELECT): A, B and C each their own machine, D the scene's keys sound. So every scene gives you four instruments.
 
 While you hold keys, the voices pull together onto your chord. With **ARP** lit, your keys feed the pulse instead: hold a chord and it plays figures from it.
 
-**SEL + ARP** changes what the keys are: NOTES (the scale), CHORDS (white keys 1 to 7 choose the chord, the rest the root) or CHROMA (every key a semitone).
+**SEL + ARP** changes what the keys are: PIANO, NOTES (the white keys are the scene's scale, so nothing sounds wrong) or CHORDS (white keys 1 to 7 choose the chord, the rest the root). SAVE keeps your choice.
 
 ![The KEYS page: attack, decay, sustain and release](img/keys.png "KEYS: ENV, pressed twice")
 
-The KEYS page sets how your notes start and end, from 1 ms to about a minute.
+The KEYS page sets how your notes start and end with layer D selected, from 1 ms to about a minute. On A, B and C the layer's own ENVELOPE does.
 
-**The black keys** act while you hold them. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
+**SOUNDS** (ENV, third page) picks who plays what. KEYS SOUND is the sound of your keys with layer D selected, LEAD SOUND that of the pulse and the phrases: any of the sixteen timbres, or AS VOICES, the same as the ensemble. PULSE LEVEL and PHRASES set how much of the lead you hear.
+
+**Effects you play.** Hold FX and press one of the first six black keys, printed OP1 to OP6. They work on everything you hear, in every scene, on your keys too.
+
+| FX + | Effect | What you hear |
+| --- | --- | --- |
+| OP1 | DIVE | Under water, wobbling |
+| OP2 | CRUSH | Broken into coarse steps |
+| OP3 | GATE | Chopped in sixteenths, on the beat |
+| OP4 | RING | A robot's voice, in the chord |
+| OP5 | WASH | All echo and hall, breathing with the beat |
+| OP6 | RADIO | A small, driven speaker, its reception coming and going |
+
+A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of FX. Use several at once if you like. While any is on, the top of the screen is lit and names it, its key glows, and the picture plays along: DIVE sways it, RING splits its colours. SEL + PLAY ends them all. They are not saved.
+
+**The master.** Everything goes through one mastering chain at the end. It listens to the scene and corrects it: fuller lows that a small speaker plays too, calmer upper mids and highs, a soft bass note under scenes that have none, narrow scenes opened up, a gentle compressor, quiet scenes brought nearer to loud ones. Its pages are MASTER (SEL + GLO, twice) and MASTER 2 (three times), one for all scenes:
+
+| Knob | What it does |
+| --- | --- |
+| LOWS | More or less bass than the chain would choose. 50 is its own choice. |
+| HIGHS | The same for the upper mids and the highs. Turn it down if a scene is too sharp for you. |
+| GLUE | How much it holds the loud and the quiet together. |
+| AMOUNT | The whole chain. 0 is off: turn it to hear the difference. |
+| WIDTH (MASTER 2) | How wide the stereo is. 50 opens narrow scenes, 100 is very wide, 0 leaves it alone. The bass stays in the middle. You hear it on headphones or two speakers. |
+| REVERB (MASTER 2) | The hall, for everything at once. 50 is each scene's own, 0 none, 100 a cathedral. |
+| ECHO (MASTER 2) | The same for the echo, in time with the tempo. |
+| WARMTH (MASTER 2) | A soft, tape-like colour on the lows and mids. 0 is none. |
+
+**The black keys, in NOTES and CHORDS,** act while you hold them. Many of them need layers A to C playing. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 
 ---
 
@@ -141,7 +171,7 @@ The KEYS page sets how your notes start and end, from 1 ms to about a minute.
 
 ## 6. The scenes
 
-The first eight are the ensemble alone, with its pulse and its phrases. The rest bring their own bass, lines and rhythms.
+The first eight are the ensemble alone, with its pulse and its phrases. The rest bring their own bass, lines and rhythms. Every scene has its own cast: other machines on layers A to C (in the first eight they wait, switched off), another sound for your keys, another for the pulse and the phrases.
 
 | | Scene | Key | What you hear |
 | --- | --- | --- | --- |
@@ -154,12 +184,12 @@ The first eight are the ensemble alone, with its pulse and its phrases. The rest
 | 7 | NIGHT ENGINE | C minor | Bowed strings, restless |
 | 8 | CONVERGENCE | D dorian | Deep voices parting and meeting |
 | 9 | DUB TECHNO | C minor | A low thump, dub chords, a long echo |
-| 10 | ACID LINE | A minor | A squelching bass that mutates |
+| 10 | ACID LINE | A minor | A squelching bass that mutates, over a kick and hats |
 | 11 | MINIMAL PULSE | E dorian | Two patterns, 12 steps against 13 |
 | 12 | DARK AMBIENT | C# phrygian | A drone and a hall that never ends |
 | 13 | IDM GLITCH | F# minor | Rhythms in 7, 11 and 9 steps |
 | 14 | BEATING DRONES | D pentatonic | Close tones beating against each other |
-| 15 | LO-FI KEYS | F dorian | Swung hats, round bass, soft chords |
+| 15 | LO-FI KEYS | F dorian | A swung snare, round bass, soft organ chords |
 | 16 | ARP RUSH | A minor | A fast arpeggio, always rising |
 | 17 | CINE TENSION | C harmonic minor | A low ticking, a far bell |
 | 18 | ALIEN SIGNAL | B lydian | Bleeps in 11 steps, whistlers falling |
@@ -253,7 +283,11 @@ Press FX to step through these pages.
 
 ![The VISUALS page over the world APOLLONIAN](img/visuals.png "VISUALS: EDIT, twice")
 
-Hold HOME and turn ALGORITHM to choose one of 29 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures. Nothing is stored. Each is computed while you listen and moved by the music. When the voices drift apart the fractals dive in; when they settle, they rise out. Your last key picks the branch.
+Turn SELECT to choose one of 36 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures, flights over alien land, a black hole. Each is computed while you listen and moved by the music.
+
+Eight of them (HALOS, TITAN, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
+
+When the voices drift apart the fractals dive in; when they settle, they rise out. Your last key picks the branch.
 
 VISUALS (EDIT, twice) also has SPEED, REACT (how much the beats flash) and COLOUR.
 
@@ -272,14 +306,14 @@ Six effects go over any world. Hold HOME and press:
 
 ## 10. Sequencing the other layers
 
-Layers A, B and C are pattern layers: bass, chords, lines, rhythm. Turn SELECT to reach one. SEL + a white key (1 to 4) turns a layer on or off.
+Layers A, B and C are pattern layers: bass, chords, lines, rhythm. Hold SEL and turn SELECT to reach one. SEL + a white key (1 to 4) turns a layer on or off.
 
 ![The mixer page](img/mixer.png "SEL alone: levels")
 
 | Page | Values |
 | --- | --- |
 | SEQUENCE (SEQ) | LENGTH, HITS, ROTATE, PROB |
-| SOUND (EDIT) | MACHINE, INDEX, RATIO, FEEDBACK. The machines are ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE. |
+| SOUND (EDIT) | MACHINE, INDEX, RATIO, FEEDBACK. The machines are ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE, KICK, BELL, CHIP, FLUTE, VOX, SNARE, ORGAN, HAT. |
 | ENVELOPE (ENV) | ATTACK, RELEASE, GATE, DETUNE |
 | MIXER (SEL) | LEVEL, PAN, MODE, RANGE |
 
@@ -289,7 +323,7 @@ ALGORITHM chooses how the layer writes: EUCLID, TURING, WALK, ARP, CHORD, DRONE,
 
 ## 11. Saving
 
-SAVE keeps all 24 scenes as you have changed them, the picture and its effects, the keys' layout and ARP. While music plays, it waits until you stop. Changing something never saves by itself; SAVE lights to remind you. In the browser, your work stays in that browser.
+SAVE keeps all 24 scenes as you have changed them, the picture, the MASTER page, the keys' layout and ARP. Effects are not saved, neither the sound's nor the screen's. While music plays, it waits until you stop. Changing something never saves by itself; SAVE lights to remind you. In the browser, your work stays in that browser.
 
 ---
 

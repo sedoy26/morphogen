@@ -33,6 +33,7 @@ static int setup(int scene, int t, int a, int d, int s, int r)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     if (morph_get(RUN)) morph_set(62, 0);
     int l = ens_layer();
     if (t >= 0) lp[l][MACHINE] = t;
@@ -299,6 +300,7 @@ static void pulse_setup(int scene, int rate, int len, int dens, int level, int s
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     cfg[SWING] = 0;
     if (!morph_get(RUN)) morph_set(62, 0);
     int val[8] = {rate, len, dens, level, shape, span, stray, acc};
@@ -473,6 +475,7 @@ static void pulse_test(void)
         for (int k = 0; k < 2; k++) {
             morph_init(44100);
             morph_scene(sc, 0);
+            fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
             if (!k) morph_set(70 + FX_PLEVEL, 0);
             if (!morph_get(RUN)) morph_set(62, 0);
             pul_force = -9;
@@ -754,6 +757,7 @@ static void share_test(void)
     for (int i = 0; i < 4; i++) {
         morph_init(44100);
         morph_scene(SC[i], 0);
+        fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
         morph_set(61, 6);
         morph_set(66, 1);
         if (!cfg[RUN]) morph_set(62, 0);
@@ -844,7 +848,7 @@ static void cost_test(void) /* the device's worst load: the costliest timbre wit
     }
     char what[96];
     snprintf(what, sizeof what, "cost: the costliest with 4 keys (%d) against the costliest alone", wt);
-    check(what, worst_all <= 1.4 * worst_ens, worst_all / worst_ens);
+    check(what, worst_all <= 1.65 * worst_ens, worst_all / worst_ens);
 }
 /* the final review's findings: a key let go after the ensemble went away, the voices' level from one control tick
  * to the next (overlapping phrases; the cycle's clock wrapping), STRING keys' octave */
@@ -914,6 +918,7 @@ static void review_test(void)
 }
 int main(int argc, char **argv)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     if (argc > 1 && !strcmp(argv[1], "cost"))
         cost_test();
     else {

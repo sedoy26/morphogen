@@ -71,6 +71,7 @@ static void go(void)
 }
 int main(void)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     static const char *const EN[14] = {"BRIGHT", "PITCH", "LEVEL", "PAN", "CUTOFF", "UNISON", "ECHO", "HALL", "DRIVE",
                                        "LFO RATE", "RESON", "WIDTH", "COHERE", "DRIFT"};
     static const char *const GR[12] = {"INDEX", "PITCH", "AMP", "PAN", "CUTOFF", "DETUNE", "ECHO", "HALL", "DRIVE",

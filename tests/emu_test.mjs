@@ -55,10 +55,11 @@ for (let s = 0; s < 8; s++) {
   emu.send({ type: "enc", role: E.PRESET, n: 1 });
   emu.run(2500);                            // queued to the next bar
 }
+const playing = emu.run(1500);
 tap(B.PLAY);
 emu.run(2500);                              // (an echo and a hall that are heard ring a little longer)
 const stopped = emu.run(1500);
-check(stopped < 0.05, `PLAY stops; the tails fade (peak ${stopped.toFixed(4)})`);
+check(stopped < 0.2 * playing, `PLAY stops; the tails fade (peak ${stopped.toFixed(4)}, of ${playing.toFixed(3)})`);
 
 // an MPC: Start, clock at 120 BPM, Stop
 midi([0xfa]);

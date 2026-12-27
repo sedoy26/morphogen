@@ -126,7 +126,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   <div class="help">
   <section>
     <h2>Start here</h2>
-    <p>Press <b>PLAY</b>. Each scene is a slowly changing piece: THE ENSEMBLE (up to eight voices) drifts apart and
+    <p>Press <b>PLAY</b>. Each scene is a slowly changing piece: THE ENSEMBLE (up to six voices) drifts apart and
       comes together on each chord, a soft <b>pulse</b> plays the notes it holds, and now and then one voice sings a
       short <b>phrase</b>. Turn <b>PRESET</b> for another scene (while playing it changes at the next bar). The four
       knobs <b>K1–K4</b> under the screen change the four values the screen shows; the screen and the screen reader
@@ -135,14 +135,19 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   <section>
     <h2>Playing the keys</h2>
     <ul>
-      <li><b>White keys</b> (NOTES layout): the scene's scale from its root, three octaves. They play in the ensemble's
-        own timbre and tuning with their own envelope (ENV: KEYS), and sound even when stopped. Holding keys pulls the
+      <li><b>The keys</b> are a piano's (PIANO layout): every key a semitone, from F. They play the layer
+        selected (SEL + SELECT): A, B, C each its own machine, D the scene's keys sound (ENV: SOUNDS, KEYS), and sound even when stopped. Holding keys pulls the
         voices together onto your chord; let go and they drift again.</li>
       <li><b>OCT −</b> and <b>OCT +</b>: the keys an octave down or up (up to two).</li>
-      <li><b>Black keys</b>, held: momentary tricks on the music: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE,
+      <li><b>Black keys</b> in the NOTES and CHORDS layouts, held: momentary tricks on the music: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE,
         MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall), VOID (the parts drop out), from left to right.</li>
-      <li><b>SEL + ARP</b> changes the keyboard's layout: NOTES; CHORDS (white keys 1–7 pick the chord I–VII, the rest
-        the root C–G#); CHROMA (every key a note, from F).</li>
+      <li><b>SEL + ARP</b> changes the keyboard's layout: PIANO; NOTES (the white keys the scene's
+        scale from its root); CHORDS (white keys 1–7 pick the chord I–VII, the rest
+        the root C–G#).</li>
+      <li><b>Effects you play</b>, over everything you hear: hold FX and press one of the first six black keys (printed
+        OP1 to OP6): DIVE (under water), CRUSH, GATE (sixteenths), RING (a robot), WASH (all echo and hall), RADIO. A
+        tap: on, again: off; held longer: while it is held. The top of the screen names it and its key glows while it is on. SEL + PLAY
+        ends them.</li>
       <li><b>ARP</b> (lit when on): the keys you hold become the pulse's notes, played as a figure and shaped by the
         music's tension, even with the transport stopped; held keys then don't pull the voices together.</li>
       <li><b>SEL + the first four white keys</b>: layers A, B, C, D on or off.</li>
@@ -153,22 +158,23 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <h2>The buttons</h2>
     <ul>
       <li><b>PLAY</b>: start or stop. <b>SEL + PLAY</b>: PANIC, every note off.</li>
-      <li><b>HOME</b>: the main page; tapped again, MACROS → DIRECTOR → back. <b>HOME + ALGORITHM</b> (turn): the visual world. <b>HOME + a button of the
-        first row</b> (printed OP1 … OP6): a screen effect on or off, over any world (see below).</li>
+      <li><b>HOME</b>: the main page; tapped again, MACROS → DIRECTOR → back. <b>HOME + a button of the
+        first row</b> (FX to GLO): a screen effect on or off, over any world (see below).</li>
       <li><b>SEQ</b>: on the ensemble, PULSE → FIGURE → PHRASES → LINES → CYCLE, a page each press; on a grid layer
         SEQUENCE → LINES. <b>SEL + SEQ</b>: load CONVERGENCE (the ensemble set up anew).</li>
-      <li><b>GLO</b>: HARMONY. <b>SEL + GLO</b>: SETUP.</li>
+      <li><b>GLO</b>: HARMONY. <b>SEL + GLO</b>: SETUP, and again: MASTER, the mastering chain (LOWS, HIGHS, GLUE, AMOUNT; 0 is off); again: MASTER 2 (WIDTH, the stereo; REVERB and ECHO, 50 each scene's own; WARMTH).</li>
       <li><b>FX</b>: EFFECTS → HALL → ECHO → WAVES → ILLUSION → ILLUSION 2 → SENDS, a page each press.</li>
       <li><b>EDIT</b>: SOUND (TIMBRE on the ensemble); press again for VISUALS: WORLD (a click a world), SPEED,
         REACT (how much the beats flash), COLOUR (the colours turned; 0 the world's own). SPEED and REACT are 50 in the
         middle. SAVE keeps them. <b>ENV</b>: ENVELOPE (BREATH on the ensemble), press again for
-        KEYS. <b>LFO</b>: LFO, press again for LFO 2 (on the ensemble TONE → LFO 1 → LFO 2). <b>SEL</b> alone: MIXER (VOICES on the ensemble).</li>
+        KEYS, again for SOUNDS. <b>LFO</b>: LFO, press again for LFO 2 (on the ensemble TONE → LFO 1 → LFO 2). <b>SEL</b> alone: MIXER (VOICES on the ensemble).</li>
       <li><b>REC</b>: from the next bar, what plays holds still for 4 bars (it stops changing: room to play over it).
         <b>SEL + REC</b>: the same, with only the focused layer playing.</li>
       <li><b>SAVE</b>: keep everything (lit when there are changes; while playing it waits for the stop).
         <b>SEL + SAVE</b>: UNDO the last pattern change.</li>
       <li><b>ARP</b>, <b>SEL + ARP</b>: see Playing the keys.</li>
-      <li>Knobs: <b>SELECT</b> chooses the layer the pages show (A–D; the ensemble is usually D);
+      <li>Knobs: <b>SELECT</b> the visual world; <b>SEL + SELECT</b> (hold SEL, turn) the layer the pages show (A–D; the
+        ensemble is usually D; in the browser right-click SEL to keep it held);
         <b>ALGORITHM</b> the layer's GENERATOR (EUCLID, TURING, WALK, ARP, CHORD, DRONE, CELL, MARKOV, COUNTER,
         CONVERGE); <b>PRESET</b> the scene.</li>
     </ul>
@@ -209,7 +215,8 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li><b>TIMBRE</b> (EDIT): TIMBRE (CHOIR, GLASS, ORGAN, BOWED, VAPOR, SHIMMER, REED, ABYSS, GRAIN, STRING, TUBE,
         TABLE, PARTIALS, XENAKIS, FOLD, FM6), BRIGHT, SPAN (the voices' spread in pitch), UNISON.</li>
       <li><b>BREATH</b> (ENV): SWELL, FADE, GLIDE, GRAIN. <b>KEYS</b> (ENV again): ATTACK, DECAY, SUSTAIN, RELEASE of
-        the keys, from 1 ms to a minute.</li>
+        the keys, from 1 ms to a minute. <b>SOUNDS</b> (ENV again): KEYS SOUND, the keys' timbre; LEAD SOUND, the pulse's and
+        the phrases' (AS VOICES: the ensemble's); PULSE LEVEL; PHRASES, how often one sings.</li>
       <li><b>TONE</b> (LFO): CUTOFF, RESONANCE, BLOOM (the filter opening as the voices meet), DRIVE.
         <b>LFO 1</b>, <b>LFO 2</b> (LFO again): RATE (200 s a turn to 50 HZ), DEPTH, SHAPE, TARGET: BRIGHT, PITCH, LEVEL,
         PAN, CUTOFF, UNISON, ECHO, HALL, DRIVE, LFO RATE (the other one's), RESON, WIDTH, COHERE, DRIFT.</li>
@@ -221,10 +228,10 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <ul>
       <li><b>HOME</b>: ACTIVITY, EVOLVE, COLOR, SPACE (for the whole scene).</li>
       <li><b>SEQUENCE</b> (SEQ): LENGTH, HITS, ROTATE, PROB.</li>
-      <li><b>SOUND</b> (EDIT): MACHINE (ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE), INDEX, RATIO,
-        FEEDBACK.</li>
+      <li><b>SOUND</b> (EDIT): MACHINE (ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE, KICK,
+        BELL, CHIP, FLUTE, VOX, SNARE, ORGAN, HAT), INDEX, RATIO, FEEDBACK.</li>
       <li><b>ENVELOPE</b> (ENV): ATTACK (1 ms to 45 s), RELEASE (6 ms to 95 s), GATE (half a step to 15 steps),
-        DETUNE; press ENV again for KEYS. The screen shows the time itself. LFO RATE goes from 0.04 to 56 HZ.</li>
+        DETUNE; press ENV again for KEYS, again for SOUNDS. The screen shows the time itself. LFO RATE goes from 0.04 to 56 HZ.</li>
       <li><b>LFO</b>, <b>LFO 2</b> (LFO again): RATE, DEPTH, SHAPE, TARGET: INDEX, PITCH, AMP, PAN, CUTOFF, DETUNE, ECHO,
         HALL, DRIVE, LFO RATE (the other one's), RATIO, FEEDBACK.</li>
       <li><b>MIXER</b> (SEL): LEVEL, PAN, MODE (FOLLOW, GEN, RESPOND, OFF), RANGE.</li>
@@ -258,28 +265,32 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
   <section>
     <h2>The visual worlds</h2>
     <p>The screen moves with the music: tension dives in, calm rises out, busy music moves faster, and your keys
-      steer. One world shows for every scene (a scene change keeps it); hold HOME and turn ALGORITHM to choose
-      another (in the browser: right-click HOME to keep it held, turn ALGORITHM, right-click HOME again). SAVE keeps
-      it. The screen effects go over any world, as many at once as you like: hold HOME and press a button of the
-      first row (in the browser: right-click HOME, click the buttons, right-click HOME again). SAVE keeps them.</p>
+      steer. One world shows for every scene (a scene change keeps it); turn SELECT to choose
+      another. SAVE keeps it. The screen effects go over any world, as many at once as you like: hold HOME and press a button of the
+      first row (in the browser: right-click HOME, click the buttons, right-click HOME again). The top of the screen names those that are on; SEL + PLAY ends them. They are not saved.</p>
     <ul>
-      <li>FX (OP1): MIRROR, the left half mirrored onto the right.</li>
-      <li>SEL (OP2): PIXELS, big blocks, bigger when the music is busy.</li>
-      <li>ENV (OP3): POSTER, four levels a colour, a print.</li>
-      <li>LFO (OP4): DUOTONE, two colours of the chord's.</li>
-      <li>EDIT (OP5): STROBE, the picture flashes on the beats and hits.</li>
-      <li>GLO (OP6): HUE DRIFT, the colours turning as the music moves.</li>
+      <li>FX: MIRROR, the left half mirrored onto the right.</li>
+      <li>SEL: PIXELS, small blocks, bigger when the music is busy.</li>
+      <li>ENV: POSTER, four levels a colour, a print.</li>
+      <li>LFO: DUOTONE, two colours of the chord's.</li>
+      <li>EDIT: STROBE, the picture flashes on the beats and hits.</li>
+      <li>GLO: HUE DRIFT, the colours turning as the music moves.</li>
     </ul>
     <p>The worlds, in order:</p>
     <ul>
-      <li>TUNNEL, TERRAIN, STRUCTURE, MATTER, PLASMA, RECURSION, IFS, KALEIDO: the first set.</li>
+      <li>TUNNEL: a flight down a winding tube, its walls changing as you go, a ring of light for every note. TERRAIN, STRUCTURE, MATTER, PLASMA, RECURSION, IFS, KALEIDO: the first set.</li>
       <li>ATTRACTOR: Aizawa's strange attractor, a turning cloud of glowing threads.</li>
       <li>NEBULA: gas folded by noise folded by noise; notes light stars.</li>
       <li>QUASICRYSTAL: waves from 5, 7 or 9 directions (the chord's), a pattern that never repeats.</li>
       <li>HYPERBOLIC: the hyperbolic plane tiled in a disc, gliding through itself; the chord picks the tiling.</li>
       <li>MANDELBROT, MULTIBROT, BURNING SHIP: endless dives through copy after copy (tension in, calm out);
-        CHORD JULIA: an endless travel; PHOENIX, LYAPUNOV, TRICORN, KALEIDO: dives that never stop (a new one
+        PHOENIX, LYAPUNOV, TRICORN, KALEIDO: dives that never stop (a new one
         fades in at the bottom); CLIFFORD: an attractor.</li>
+      <li>HALOS: rings of light, one a note, repeated down into a Julia set that never stops changing.</li>
+      <li>TITAN, AURORA, CANYON: flights over a land: a ringed planet over still water, northern lights over ice,
+        red mesas.</li>
+      <li>KLEINIAN: an endless double spiral of spheres. BLACK HOLE: a disc of gas, its light bent round. LOG FOLD: the
+        plane folded into itself. CURRENTS: a body whose big shapes, folds and detail stream each their own way.</li>
       <li>PHYSARUM (slime mould), CYCLIC CA (spirals), MOIRE (interference), FEEDBACK (video
         feedback).</li>
       <li>APOLLONIAN: circles packed in the gaps between circles, an endless dive.</li>

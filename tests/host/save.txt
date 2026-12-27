@@ -5,14 +5,14 @@ turn PRESET 2
 wait 100
 expect scene 2
 # layer A: HOME is ACTIVITY .. SPACE (the ensemble, focused by the scene, has its own HOME)
+press SEL
 turn SELECT 1
+release SEL
 wait 50
 turn K1 5
 wait 100
 expect act 69
-press HOME
-turn ALGO 2
-release HOME
+turn SELECT 2
 wait 50
 expect world 11
 tap SAVE

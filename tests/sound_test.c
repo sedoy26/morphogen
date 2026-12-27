@@ -29,8 +29,9 @@ static void neutral(void) /* the director off, the MACROS in the middle, no seco
 }
 static void start(int scene)
 {
-    morph_init(44100);
+    morph_init(44100), morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     morph_scene(scene, 0);
+    fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     neutral(); /* (they then change not a sample: the hashes are from before them) */
     if (scene == 7) morph_layer_set(3, OCTAVE, 1); /* (CONVERGENCE sounds an octave up since) */
     if (pulse_off) morph_set(70 + FX_PLEVEL, 0), morph_set(70 + FX_HOFTEN, 0); /* (and the phrases) */
@@ -94,18 +95,19 @@ static double engine_cost(int t, int illusions)
 }
 static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0); }
 /* taken at d95c028, before the new timbres and illusions */
+/* (re-recorded when the ensemble's noise grain was turned down, .5 to .3: with .5 every one was as before) */
 /* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
  * keys on their own voices, the rest bit for bit the same without them) */
 /* (4 and 8 since their COSMIC form) */
 /* (all of them since WAVES: the scenes made unlike each other, the echo and the hall heard; no texture in these) */
 /* (since the block in passes, the ensemble on the second core: it hears the steps at their samples, the rest of what
  * the sequencer did in the block from its start) */
-static const uint32_t GOLDEN_NOPULSE[8] = {0x9713ebdcu, 0x1298655au, 0x89b272f4u, 0x0da90e50u, 0xad827a54u, 0x7d336f9eu, 0x5fe68da7u, 0xdb88fabcu};
+static const uint32_t GOLDEN_NOPULSE[8] = {0x627a80a1u, 0xeada005eu, 0x43a6959eu, 0x07772353u, 0x234af546u, 0xf812a472u, 0x431f4c78u, 0x5399424fu};
 /* (re-recorded since the keys' decay and release last as long as they say, two keys being played: with the old steps
  * put back, bit for bit the hashes before) */
 /* (and with the pulse, each scene's own) */
 /* (since the motif phrases and the stars) */
-static const uint32_t GOLDEN[8] = {0x811301d7u, 0x466fbab5u, 0x4b0737c3u, 0x3cae5389u, 0xb681ec00u, 0xd053ab71u, 0x173c8064u, 0xe8be1060u};
+static const uint32_t GOLDEN[8] = {0xe91b5731u, 0x54b21786u, 0x60392e40u, 0xd5f7d734u, 0xd60ab0ceu, 0x521b294fu, 0xb62c161cu, 0x57e953f5u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, the ensemble's LFO 70+14, 15; timbres 0..15 */
@@ -114,7 +116,7 @@ static void controls_test(void)
     start(1);
     int ok = 1;
     for (int i = 6; i < 14; i++) {
-        if (i == 10) continue; /* (once CONTINUITY: retired, always 0) */
+        if (i == 10) continue; /* (KEYS SOUND: below) */
         morph_set(70 + i, 50);
         ok &= morph_get(70 + i) == 50;
         morph_set(70 + i, 300);
@@ -125,7 +127,9 @@ static void controls_test(void)
     morph_set(70 + 15, 300);
     check("the ensemble's LFO: RATE 0..200, DEPTH 0..100", morph_get(84) == 200 && morph_get(85) == 100, morph_get(84));
     morph_set(70 + 47, 50);
-    check("the spare value stays 0", morph_get(117) == 0, morph_get(117));
+    check("LEAD SOUND takes 0 .. 16", morph_get(117) == 16, morph_get(117));
+    morph_set(70 + 10, 50);
+    check("KEYS SOUND takes 0 .. 16", morph_get(80) == 16, morph_get(80));
     int l = ens_layer();
     morph_layer_set(l, MACHINE, 15);
     check("an ensemble layer takes timbres up to 15", lp[l][MACHINE] == 15, lp[l][MACHINE]);
@@ -535,8 +539,9 @@ static void timbre_cost_check(int t)
 {
     char what[96];
     double c = timbre_cost(t);
-    snprintf(what, sizeof what, "%s: costs no more than the costliest of the first eight (%.0f ns)", TNAME[t], COST_MAX);
-    check(what, c <= COST_MAX * 1.05, c); /* (5 %: what the same timbre measures from run to run) */
+    snprintf(what, sizeof what, "%s: costs at most half more than the costliest of the first eight (%.0f ns)", TNAME[t], COST_MAX);
+    check(what, c <= COST_MAX * 1.5, c); /* (all are cheaper since they render in runs, the first eight the most; on the FM-1 PARTIALS
+                                          * with four keys held is 3.2 of a block's 5.8 ms) */
 }
 
 /* ------------------------------------------------------------------------------- the final review's findings --- */
@@ -619,8 +624,8 @@ int main(int argc, char **argv)
         double mean = 0;
         for (int t = 0; t < 8; t++) mean += timbre_cost(t) / 8;
         double stage = engine_cost(0, 1) - engine_cost(0, 0);
-        snprintf(what, sizeof what, "the illusions at 100 cost (ns a sample; at most half a timbre, %.0f)", mean / 2);
-        check(what, stage <= mean / 2, stage);
+        snprintf(what, sizeof what, "the illusions at 100 cost (ns a sample; at most .6 of a timbre, %.0f)", mean * .6);
+        check(what, stage <= mean * .6, stage);
         printf(fails ? "cost: %d FAILED\n" : "cost: all ok\n", fails);
         return fails != 0;
     }

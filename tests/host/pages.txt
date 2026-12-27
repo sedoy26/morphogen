@@ -2,7 +2,7 @@
 wait 600
 expect scene 0
 expect focus 3
-# ENV: BREATH, KEYS (the keys' ADSR), BREATH
+# ENV: BREATH, KEYS (the keys' ADSR), SOUNDS (the keys' and the lead's), BREATH
 tap ENV
 wait 60
 expect page 12
@@ -18,6 +18,9 @@ expect fx16 13
 expect fx17 46
 expect fx18 61
 expect fx19 56
+tap ENV
+wait 60
+expect page 31
 tap ENV
 wait 60
 expect page 12
@@ -150,8 +153,10 @@ expect fx63 13
 tap LFO
 wait 60
 expect page 13
-# a grid layer focused: ENV is ENVELOPE then KEYS; SEQ its SEQUENCE (the pulse's pages the ensemble's)
+# a grid layer focused: ENV is ENVELOPE, KEYS, SOUNDS; SEQ its SEQUENCE (the pulse's pages the ensemble's)
+press SEL
 turn SELECT -3
+release SEL
 wait 60
 expect focus 0
 tap ENV
@@ -160,6 +165,9 @@ expect page 6
 tap ENV
 wait 60
 expect page 19
+tap ENV
+wait 60
+expect page 31
 tap ENV
 wait 60
 expect page 6
@@ -193,11 +201,15 @@ turn K4 20
 wait 100
 expect lfotarget 11
 # from the ensemble's PULSE to a grid layer: SEQUENCE shown, the next press LINES (no press lost)
+press SEL
 turn SELECT 3
+release SEL
 tap SEQ
 wait 60
 expect page 20
+press SEL
 turn SELECT -3
+release SEL
 wait 60
 expect page 1
 tap SEQ
@@ -240,9 +252,7 @@ expect fx40 7
 turn K1 -5
 wait 100
 expect fx39 0
-press HOME
-turn ALGO 1
-release HOME
+turn SELECT 1
 wait 60
 expect page 26
 tap HOME

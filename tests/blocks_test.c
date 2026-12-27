@@ -96,29 +96,6 @@ int main(void)
         } else
             check("a world with a quick way has one", w, !quick_size(w), quick_size(w));
         /* the picture as the screen gets it, every pixel computed: exact where the world leaves the room (87 KB) */
-        if (w == 14 || w == 19) { /* (settle.inc's short ways against every step taken, ten pictures along the way) */
-            double sum = 0, off = 0;
-            for (int f = 0; f < 400; f++) {
-                for (int k = 0; k < 9; k++) morph_block(256);
-                morph_begin(w, 2000 + f, 60, 50);
-                for (int y = 0; y < 184; y += 8) /* (the camera steers by these) */
-                    for (int x = 0; x <= 240; x += 8) morph_px(x, 20 + y, w, 1);
-                if (f % 40 != 39) continue;
-                double e = 0;
-                for (int y = 0; y < 180; y++)
-                    for (int x = 0; x < 240; x++) {
-                        const uint16_t p = morph_px(x, 20 + y, w, 0);
-                        morph_plain = 1;
-                        const double d = lum(morph_px(x, 20 + y, w, 0)) - lum(p);
-                        morph_plain = 0;
-                        e += d * d, off += fabs(d) > .1;
-                    }
-                sum += (e > 0 ? 10 * log10(43200. / e) : 99) / 10;
-            }
-            check("settled: as every step taken, mean dB", w, sum >= 22, sum);
-            check("its pixels a tenth off, %", w, off / 4320 < 7, off / 4320);
-        }
-        if (morph_fractal(w)) continue; /* (kept whole, as it is: morph_fine) */
         if (morph_direct(w)) { /* (straight to the screen: morph_row's picture, to a rounding) */
             /* (ten views, their mean and the worst: a set's edge is all speckle, where a rounding turns whole pixels, and
              * one view alone says how much of that edge it happened to hold) */

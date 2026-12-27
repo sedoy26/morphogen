@@ -4,10 +4,7 @@
  * qk, and quick at the end of the shared pool, which the picture's buffer (blocks.inc) then leaves alone. */
 static uint16_t qk[512];
 typedef union {
-    struct {
-        float col[240];
-        struct { float uo, w, iw; uint8_t q, fl, fs, fg, red; } ring[832]; /* by the radius, a quarter pixel each */
-    } tunnel;
+    Tube tunnel; /* (tunnel.inc) */
     struct {
         float ridge[240], a[TD][3], b[TD][3], edge[TD][3];
         uint8_t top[TD][240]; /* the highest row the slices up to this one reach */
@@ -62,22 +59,7 @@ static void quick_prep(int world, float t, float e, float c)
     const int pal = cfg[SCENE] & 1;
     qp.t = t, qp.e = e, qp.c = c, qp.gain = px_gain;
     switch (world) {
-    case 0:
-        for (int x = 0; x < 240; x++) quick.tunnel.col[x] = (7 + 12 * c) * vc((x + .5f) * .018f - t * .27f);
-        for (int i = 0; i < 832; i++) {
-            float r = maxf(3, i * .25f + .125f), ir = 1 / r, z = (132 + 26 * e) * ir;
-            float v = z * 2.15f - t * .48f, fw = 310.f * ir * ir, w = maxf(.001f, (1.95f + .45f * z) * ir);
-            float band = fract(v / 3 + .21f), fog = sat((r - 5) / 48);
-            float seam = (1 - linecov(fract(v) - .5f, .46f, maxf(.015f, fw * .5f))) * .13f;
-            quick.tunnel.ring[i].uo = .30f * z + .22f * vs(z * .65f + t * .42f) + t * .13f;
-            quick.tunnel.ring[i].w = w, quick.tunnel.ring[i].iw = 1 / w;
-            quick.tunnel.ring[i].q = (uint8_t)(255 * stripe(v, fw) + .5f);
-            quick.tunnel.ring[i].fl = (uint8_t)(255 * fog * (.43f + .57f * fog) + .5f);
-            quick.tunnel.ring[i].fs = (uint8_t)(1020 * fog * seam + .5f);
-            quick.tunnel.ring[i].fg = (uint8_t)(255 * fog + .5f);
-            quick.tunnel.ring[i].red = (uint8_t)(255 * sat((.38f - band) * 24) * sat(band * 24) + .5f);
-        }
-        break;
+    case 0: tube_prep(&quick.tunnel, world, e, c); break;
     case 1: {
         const Ink far = ink(22, 52, 61), dark = ink(3, 19, 21), bright = ink(57, 182, 133);
         for (int x = 0; x < 240; x++)
@@ -198,24 +180,9 @@ static int quick_row(int world, int y, int dx, const uint8_t *need)
 {
     const float t = qp.t, e = qp.e, c = qp.c, gain = qp.gain;
     const int j = y - 20;
-    if ((morph_plain && world != 5) || j < 0 || j >= 180) return 0;
+    if ((morph_plain && world != 0 && world != 5) || j < 0 || j >= 180) return 0;
     switch (world) {
-    case 0: {
-        const float fy = y + .5f, ox = 120 + (10 + 16 * c) * vs(fy * .016f + t * .33f), k = 1.f / 255;
-        QROW {
-            float X = x + .5f - ox, Y = fy - 120 - quick.tunnel.col[x];
-            float r = rootf(X * X + Y * Y + 12), a = anglef(Y, X);
-            int i = (int)(r * 4);
-            if (i > 831) i = 831;
-            const float u = a * 1.90986f + quick.tunnel.ring[i].uo, w = quick.tunnel.ring[i].w * .5f;
-            const float p = sat((integral(u + w) - integral(u - w)) * quick.tunnel.ring[i].iw), q = quick.tunnel.ring[i].q * k;
-            const float ch = q + p * (1 - 2 * q), red = quick.tunnel.ring[i].red * k * ch, f0 = 1 - quick.tunnel.ring[i].fg * k;
-            const float l = quick.tunnel.ring[i].fl * k * (.74f + .26f * vc(a - 1.1f)) + quick.tunnel.ring[i].fs * (1.f / 1020);
-            row[o] = pack(ink(gain * (5 * f0 + l * (13 + 228 * ch + 5 * red)), gain * (7 * f0 + l * (17 + 216 * ch - 178 * red)),
-                              gain * (9 * f0 + l * (19 + 187 * ch - 180 * red))));
-        }
-        return 1;
-    }
+    case 0: tube_row(&quick.tunnel, y, dx, need, gain); return 1;
     case 1: {
         const Ink sky0 = mix(ink(4, 9, 20), ink(30, 18, 38), sat(y / 130.f));
         const float sy2 = (y - 65.f) * (y - 65.f);

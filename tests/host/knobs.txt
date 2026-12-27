@@ -1,8 +1,10 @@
 # the knobs: one detent a turned slowly moves a value by 1 (it was 2); spun fast the steps grow (x2 from the 4th detent
 # in quick succession, x4 from the 10th, x8 from the 24th); the grid layers' ATTACK, RELEASE, LFO RATE, GATE go to 250
-# (scene 1's layer A: ATTACK 8, RELEASE 42, LFO RATE 9, GATE 45), the ensemble's own (SWELL ...) stop at 100; kept by SAVE
+# (scene 1's layer A: ATTACK 10, RELEASE 58), the ensemble's own (SWELL ...) stop at 100; kept by SAVE
 wait 600
+press SEL
 turn SELECT 1
+release SEL
 wait 50
 expect focus 0
 tap ENV
@@ -10,10 +12,10 @@ wait 60
 expect page 6
 turn K1 1
 wait 300
-expect attack 9
+expect attack 11
 turn K1 -1
 wait 300
-expect attack 8
+expect attack 10
 # six detents in quick succession: 1 1 1 2 2 2
 turn K1 1
 wait 20
@@ -27,7 +29,7 @@ turn K1 1
 wait 20
 turn K1 1
 wait 300
-expect attack 17
+expect attack 19
 # a fast spin, many detents in a frame: far, and the range's end
 turn K2 80
 wait 300
@@ -45,7 +47,9 @@ turn K1 60
 wait 300
 expect lforate 250
 # the ensemble: SWELL stops at 100
+press SEL
 turn SELECT -1
+release SEL
 wait 50
 expect focus 3
 tap ENV
@@ -69,8 +73,33 @@ expect save_rc 0
 reboot
 wait 800
 expect fx19 200
+press SEL
 turn SELECT 1
+release SEL
 wait 50
 expect release 248
 expect lforate 250
 expect gate 250
+# SELECT: the world, no layer and no page moved; SEL + SELECT: the layer, the world kept, and SEL's release opens no MIX
+expect page 19
+expect world 9
+turn SELECT 1
+wait 50
+expect focus 0
+expect world 10
+expect page 19
+turn SELECT -1
+wait 50
+expect world 9
+press SEL
+wait 50
+turn SELECT 1
+wait 50
+release SEL
+wait 60
+expect focus 1
+expect world 9
+expect page 19
+tap SEL
+wait 60
+expect page 8

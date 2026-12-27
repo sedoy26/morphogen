@@ -38,7 +38,7 @@
       ring: () => [Bt("PLAY")], done: (e) => e.press === "PLAY" || running },
     { title: "Listen", text: "Six voices drift apart, each at its own speed, then meet on the next chord. The picture follows them: drifting apart dives in, meeting rises out.",
       ring: () => [], wait: 12 },
-    { title: "Play along", text: "Hold a white key, or a few (right-click keeps one down). Every key is in the scale, so none is wrong. The voices gather round what you hold.",
+    { title: "Play along", text: "Hold a white key, or a few (right-click keeps one down). The keys are a piano's. The voices gather round what you hold.",
       ring: () => white.map((f) => f()), done: (e) => e.white },
     { title: "Go somewhere else", text: "Turn PRESETS: drag it up, or scroll on it. There are 24 scenes, from DUB TECHNO to GAMELAN. The new one starts at the next bar.",
       ring: () => [K("PRESETS")], done: (e) => e.turn === E.PRESETS },
@@ -47,12 +47,10 @@
     { title: "Add a texture", text: "Press FX four times, to WAVES, then turn KNOB 1: surf, solar wind, a pulsar, whistlers. KNOB 2 is how loud.",
       ring: () => [Bt("FX"), K("KNOB1")], enter: () => { count = 0; },
       done: (e) => { if (e.press === "FX") { count++; note(count < 4 ? `FX: ${count} of 4` : "Now turn KNOB 1."); } return count >= 4 && (e.turn === E.KNOB1 || e.turn === E.KNOB2); } },
-    { title: "Change the picture", text: "Hold HOME and turn ALGORITHM. There are 29 worlds, all computed as you listen.",
-      ring: () => [Bt("HOME"), K("ALGORITHM")], help: ["Hold HOME for me", () => { latched |= 1 << B.HOME; syncButtons(); }],
-      leave: () => { if (latched & (1 << B.HOME)) { latched &= ~(1 << B.HOME); syncButtons(); } },
-      done: (e) => e.turn === E.ALGORITHM && (mask & (1 << B.HOME)) },
-    { title: "Bend it", text: "Hold a black key. Each one bends the music while it is down: double speed, reverse, freeze, everything into the echo.",
-      ring: () => [2, 3, 4, 9].map((i) => keys[PANEL_BLACK_K[i]]), done: (e) => e.black },
+    { title: "Change the picture", text: "Turn SELECT. There are 36 worlds, all computed as you listen.",
+      ring: () => [K("SELECT")], done: (e) => e.turn === E.SELECT },
+    { title: "Bend it", text: "Hold FX (right-click keeps it down) and press the first black key: everything goes under water, and the screen says DIVE. The same again ends it. The next five do others.",
+      ring: () => [Bt("FX"), keys[PANEL_BLACK_K[0]]], done: (e) => e.black },
   ];
 
   // ------------------------------------------------------------ the card
