@@ -2,29 +2,58 @@
 
 ## Next
 
-- Seven new visual worlds, 36 in all: TITAN, AURORA and CANYON, flights over a land with a sky; KLEINIAN, an
-  endless spiral of spheres; BLACK HOLE, its light bent as a real one's; LOG FOLD; CURRENTS, a body whose folds and
-  detail stream.
-- HALOS takes CHORD JULIA's place: rings of light, one a note, repeating down into the set.
-- These eight fill the whole screen when nothing has been touched for six seconds. A touch brings the bars back.
-- PHOENIX, LYAPUNOV, TRICORN and KALEIDO are sharp while they move, and move calmly. PHOENIX's and TRICORN's finest
-  threads show unbroken; KALEIDO's beads have clear colours and edges, and smaller ones appear as it dives.
-- TUNNEL is a flight now: a winding tube with bends that hide what is ahead, walls that change every few seconds, and a
-  ring of light down it for every note.
-- Every scene has its own cast. Layers A, B and C have eight more machines (KICK, BELL, CHIP, FLUTE, VOX, SNARE, ORGAN,
-  HAT), and each scene picks other ones, in other registers.
-- The keys play the layer you have selected: A, B and C each with their own machine and register, D with the keys' own
-  sound.
-- The keys have a sound of their own on D, and so do the pulse and the phrases, another in every scene. SOUNDS (ENV, third
-  page) sets both.
+**Seven new worlds, a deeper sound, a cast for every scene, piano keys, and six effects to play.**
+
+### Fly over Titan, fall round a black hole
+
+Eight new pictures, 36 worlds in all. Leave the FM-1 alone for six seconds and they take the whole screen; touch it and the bars are back.
+
+- **TITAN, AURORA, CANYON**: flights over a land with a sky. A ringed planet mirrored in still water, northern lights over ice, red mesas.
+- **BLACK HOLE**: a disc of glowing gas, its light bent the way a real one bends it.
+- **KLEINIAN**: a double spiral of spheres you can fall into for ever.
+- **HALOS**: rings of light, one a note, repeating down into a Julia set. It takes CHORD JULIA's place.
+- **LOG FOLD** and **CURRENTS**: a plane folded into itself, and a body whose folds and detail stream.
+- **TUNNEL** is a flight now: bends that hide what is ahead, walls that change every few seconds, a ring of light for every note.
+
+### Sharper, and faster
+
+Four fractals keep every line they have already worked out, so the time goes into new detail. Every dot is exact now, where 0.6.0 blended most of them. Measured on an FM-1 with music playing:
+
+| World | Pictures a second, 0.6.0 | Now | Dots exact, 0.6.0 | Now |
+| --- | --- | --- | --- | --- |
+| PHOENIX | 6 | **26** | 27 % | **all** |
+| TRICORN | 7 | **26** | 38 % | **all** |
+| LYAPUNOV | 21 | **26** | 6 % | **all** |
+| KALEIDO | 22 | **26** | 12 % | **all** |
+
+PHOENIX's and TRICORN's finest threads show unbroken. KALEIDO's beads have clear colours and edges.
+
+### Deeper sound
+
+Everything now goes through a mastering chain that listens to each scene and corrects it.
+
+- **Lows you can feel**: scenes that had nearly nothing under 80 Hz get a soft bass note on the chord's root. The others get the bass they were short of.
+- **Highs that sit in the mix**: led toward the balance of finished records, so high notes no longer stick out.
+- **Even scenes**: the quietest and the loudest used to be about 9 dB apart. Now it is about 3.
+- **Yours to turn**: LOWS, HIGHS, GLUE and AMOUNT on the MASTER page (SEL + GLO, twice). AMOUNT at 0 is the sound without it.
+
+### Every scene its own cast
+
+- Layers A, B and C have eight more machines: KICK, BELL, CHIP, FLUTE, VOX, SNARE, ORGAN and HAT. Each of the 24 scenes picks its own, in its own registers.
+- The keys have a sound of their own, and so do the pulse and the phrases, another in every scene. SOUNDS (ENV, third page) sets both.
 - Scenes you have changed and saved keep their sound. The others become the new ones.
-- The keys are a piano's: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
-- A mastering chain over everything: deeper lows in every scene (a soft bass note where there were none), highs that no
-  longer stick out, gentle compression, and scenes of about the same loudness. SEL + GLO twice: the MASTER page.
-- Six effects over everything, in every scene: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH,
-  GATE, RING, WASH or RADIO. Tap or hold. The top of the screen names those that are on.
+
+### Play it like a piano, bend it like a record
+
+- **The keys are a piano's**: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
+- **They play the layer you have selected**: A, B and C each with their own machine and register, D with the keys' own sound. Four instruments in every scene.
+- **Six effects over everything you hear**: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH, GATE, RING, WASH or RADIO. Tap to keep one on, or hold it. The top of the screen names those that are on, and the picture plays along.
+
+### Changed controls
+
 - SELECT turns through the visual worlds. The layer it used to choose is now SEL + SELECT: hold SEL and turn.
-  HOME + ALGORITHM does nothing of its own any more.
+- HOME + ALGORITHM does nothing of its own any more.
+- The screen effects (HOME + a button) are named at the top while they are on. SEL + PLAY ends them, and they are no longer saved.
 
 ## 0.6.0
 

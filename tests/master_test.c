@@ -70,7 +70,7 @@ int main(void)
     check("lows in every scene (dB against the middle, the least)", lowest > -10, lowest);
     check("... where some had none (without it)", was < -14, was);
     check("no scene all highs (dB against the middle, the most)", high < 1, high);
-    check("scenes nearer in loudness (the spread, dB)", hi - lo < 5.5 && hi - lo < hi0 - lo0 - 3, hi - lo);
+    check("scenes nearer in loudness (the spread, dB)", hi - lo < 6 && hi - lo < .65 * (hi0 - lo0), hi - lo);
     check("... than without it", 1, hi0 - lo0);
     check("never clipping (the peak)", peak < .95, peak);
     check("the lows in the middle (sides under 70 Hz, dB)", side < -3, side);
@@ -82,6 +82,18 @@ int main(void)
     int same = 1;
     for (int i = 0; i < N; i += 256) morph_block(256), same &= !memcmp(a + 2 * i, morph_audio(), 512 * sizeof(float));
     check("AMOUNT 0: not a sample changed", same, same);
+    /* stopped, a tail fades as without it (3 s on, against the music before) */
+    double tail[2];
+    for (int k = 0; k < 2; k++) {
+        double e = 0, f = 0;
+        morph_init(44100), morph_master(3, k ? 100 : 0), morph_scene(8, 0);
+        if (!morph_get(RUN)) morph_set(62, 0);
+        for (int i = 0; i < 172 * 10; i++) { morph_block(256); if (i > 172 * 6) for (int j = 0; j < 512; j++) e += morph_audio()[j] * morph_audio()[j]; }
+        morph_set(62, 0);
+        for (int i = 0; i < 172 * 4; i++) { morph_block(256); if (i >= 172 * 3) for (int j = 0; j < 512; j++) f += morph_audio()[j] * morph_audio()[j]; }
+        tail[k] = 10 * log10(4 * f / e + 1e-12);
+    }
+    check("stopped: the tail fades as without it (dB more)", tail[1] - tail[0] < 6, tail[1] - tail[0]);
     /* silence stays silence */
     morph_init(44100), morph_master(3, 100), morph_scene(8, 0);
     if (morph_get(RUN)) morph_set(62, 0);

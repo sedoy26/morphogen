@@ -185,7 +185,7 @@ The first eight are the ensemble alone, with its pulse and its phrases. The rest
 | 12 | DARK AMBIENT | C# phrygian | A drone and a hall that never ends |
 | 13 | IDM GLITCH | F# minor | Rhythms in 7, 11 and 9 steps |
 | 14 | BEATING DRONES | D pentatonic | Close tones beating against each other |
-| 15 | LO-FI KEYS | F dorian | Swung hats, round bass, soft chords |
+| 15 | LO-FI KEYS | F dorian | A swung snare, round bass, soft organ chords |
 | 16 | ARP RUSH | A minor | A fast arpeggio, always rising |
 | 17 | CINE TENSION | C harmonic minor | A low ticking, a far bell |
 | 18 | ALIEN SIGNAL | B lydian | Bleeps in 11 steps, whistlers falling |

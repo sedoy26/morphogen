@@ -8,7 +8,7 @@
  *   glue      a slow compressor in the log domain, 2:1, a soft knee, the lows not driving it, a dry part kept
  *   peaks     held under the last limiter's cut
  *   level     quiet scenes and loud ones brought nearer (6 dB at most), over seconds
- * The measuring rests in silence and while an effect is on (it would undo DIVE), and the sub steps back for it. AMOUNT 0: not a sample is changed. */
+ * The measuring rests in silence, in a tail and while an effect is on (it would undo DIVE), and the sub steps back for it. AMOUNT 0: not a sample is changed. */
 enum { MA_LOWS, MA_HIGHS, MA_GLUE, MA_AMOUNT, MA_N };
 static int ma_set[MA_N] = {50, 50, 50, 100};
 #define MA_SUB 32
@@ -55,7 +55,8 @@ static void ma_step(float vol) /* every 32 samples: where the gains go next */
     const float el = ma.el * k * u, em = ma.em * k * u, eh = ma.eh * k * u, all = el + em + eh;
     ma.el = ma.em = ma.eh = 0;
     if (ma.scene != cfg[SCENE]) ma.scene = cfg[SCENE], ma.fresh = (int)(3.f / dt);
-    if (all > 2e-6f && !pfx.live) { /* (quick for 3 s after a change of scene, then slow) */
+    /* (15 dB under the music's own level is a tail, not music: turned up, it would not fade) */
+    if (all > 2e-6f && !pfx.live && (ma.fresh > 0 || all > .03f * ma.all)) { /* (quick for 3 s after a change of scene, then slow) */
         const float a = dt / (ma.fresh > 0 ? .8f : 6.f);
         if (ma.fresh > 0) ma.fresh--;
         /* (one loud note among many soft is not the scene: FELT PIANO's low one, every 16 s, passed for a bass) */

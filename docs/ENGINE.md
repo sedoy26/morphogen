@@ -114,7 +114,7 @@ there, in MIXER, for anyone who wants them); instead:
   SLOW ASCENT, CONVERGENCE, BEATING DRONES and ARP RUSH take COSMIC. `tests/harmony_test.c`, `melody_test.c` and
   `stars_test.c` check them.
 - **Keys** (ENV: KEYS): the keys and MIDI notes on the scene's channel play in the ensemble's tuning and in KEYS SOUND
-  (SOUNDS), with their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
+  (SOUNDS) when D is selected, with their own ATTACK, DECAY, SUSTAIN, RELEASE, and sound with the transport stopped. With no ensemble playing they
   keep the focused layer's own voice.
 - On the FM-1 a block of sound has time for six voices of the ensemble, the keys' among them (five of PARTIALS): each key
   past that has one of the ensemble's step aside, never the melody's, and it comes back when the keys fall silent.
