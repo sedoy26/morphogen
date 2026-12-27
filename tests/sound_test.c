@@ -102,12 +102,12 @@ static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0)
 /* (all of them since WAVES: the scenes made unlike each other, the echo and the hall heard; no texture in these) */
 /* (since the block in passes, the ensemble on the second core: it hears the steps at their samples, the rest of what
  * the sequencer did in the block from its start) */
-static const uint32_t GOLDEN_NOPULSE[8] = {0x5fdd28bbu, 0x6aedc4b7u, 0x2da55121u, 0x3f5aedadu, 0x6c871c01u, 0xa46e75a3u, 0xad3432bdu, 0x71ad3541u};
+static const uint32_t GOLDEN_NOPULSE[8] = {0x627a80a1u, 0xeada005eu, 0x43a6959eu, 0x07772353u, 0x234af546u, 0xf812a472u, 0x431f4c78u, 0x5399424fu};
 /* (re-recorded since the keys' decay and release last as long as they say, two keys being played: with the old steps
  * put back, bit for bit the hashes before) */
 /* (and with the pulse, each scene's own) */
 /* (since the motif phrases and the stars) */
-static const uint32_t GOLDEN[8] = {0xee8e696eu, 0xb584860bu, 0xb4f10e43u, 0x9deb4f58u, 0xa8efae7bu, 0x78572a15u, 0xaa598411u, 0x2baf1b62u};
+static const uint32_t GOLDEN[8] = {0xe91b5731u, 0x54b21786u, 0x60392e40u, 0xd5f7d734u, 0xd60ab0ceu, 0x521b294fu, 0xb62c161cu, 0x57e953f5u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, the ensemble's LFO 70+14, 15; timbres 0..15 */

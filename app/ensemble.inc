@@ -190,7 +190,7 @@ static uint32_t cv_out;                   /* ... the ensemble's voices stepped a
 static int cv_back;                       /* ... control ticks until the next may come back */
 static uint32_t cv_prun;                  /* PARTIALS: the voices with samples worked out ahead ... */
 static float cv_pout[EN_N + KEY_N][16];   /* ... those */
-static float cv_fraction, cv_phase, cv_cohere, cv_gain, cv_noise;
+static float cv_fraction, cv_phase, cv_cohere, cv_gain;
 static float cv_frequency(float n);
 static void illusion_reset(void);
 static void cv_timbre_reset(void);
@@ -220,7 +220,7 @@ static void convergence_reset(void)
     cv_step = -2;
     cv_key = -1;
     cv_assigned = 0;
-    cv_fraction = cv_phase = cv_cohere = cv_gain = cv_noise = 0;
+    cv_fraction = cv_phase = cv_cohere = cv_gain = 0;
     cv_play = -1;
     cv_tfade = 1;
     for (int k = 0; k < KEY_N; k++) {
@@ -288,7 +288,7 @@ ENS_RAM static float cv_just(int d)
 }
 /* voice leading: each voice takes the chord tone near where it is and near its own register, the chord's tones
  * shared out so that each sounds before any doubles */
-ENS_RAM static void cv_assign(int voices, int span, int low)
+static __attribute__((noinline)) void cv_assign(int voices, int span, int low) /* (in flash: once a chord) */
 {
     static const int tones[6] = {0, 2, 4, 6, 8, 10}; /* triad, 7th, 9th, 11th */
     int ntones = 4 + (cfg[COLOR] > 40) + (cfg[COLOR] > 75);
@@ -302,7 +302,7 @@ ENS_RAM static void cv_assign(int voices, int span, int low)
         for (int t = 0; t < ntones; t++)
             for (int o = -1; o < 8; o++) {
                 int d = cfg[CHORD] + tones[t] + count * o;
-                float n = cv_degpitch(d);
+                float n = ENS_FAR(cv_degpitch)(d);
                 if (n < low - 1 || n > low + span + 1 || n < 24 || n > 108) continue;
                 int pc = ((int)n % 12 + 12) % 12;
                 float move = cv_assigned ? absf(n - w->target) : 0;
@@ -315,7 +315,7 @@ ENS_RAM static void cv_assign(int voices, int span, int low)
                 }
             }
         if (!found) best = cfg[CHORD] + count * (2 + j / 3);
-        float n = cv_degpitch(best);
+        float n = ENS_FAR(cv_degpitch)(best);
         used[((int)n % 12 + 12) % 12]++;
         taken[bound((int)n, 0, 127)] = 1;
         w->deg = best;
@@ -513,13 +513,14 @@ ENS_RAM static void illusion_bus(float *L, float *R)
 
 /* a new timbre's state, cleared (its old contents would be another timbre's) */
 static void cv_voice_clear(CVoice *w, int j);
-ENS_INL static void cv_timbre_reset(void)
+/* (these three in flash: once a change of timbre, a voice let in; the render, in RAM, calls them by ENS_FAR) */
+static __attribute__((noinline)) void cv_timbre_reset(void)
 {
     for (int j = 0; j < EN_N + KEY_N; j++)
         if (j < EN_N || !cv[j].ktim) cv_voice_clear(&cv[j], j); /* (a key voice with a timbre of its own plays on) */
     cv_tables();
 }
-ENS_INL static void cv_voice_clear(CVoice *w, int j)
+static __attribute__((noinline)) void cv_voice_clear(CVoice *w, int j)
 {
     {
         for (int k = 0; k < 5; k++) w->gr[k].wp = 1;
@@ -551,7 +552,7 @@ ENS_INL static void cv_voice_clear(CVoice *w, int j)
         w->dop = 1;
     }
 }
-ENS_INL static void cv_tables(void)
+static __attribute__((noinline)) void cv_tables(void)
 {
     if (!cv_tab_built) { /* TABLE: harmonic recipes, each shape scaled to a peak of 1 */
         static const float H[8][16] = {
@@ -777,7 +778,7 @@ ENS_INL static void kv_timbre(CVoice *w, int j, int t)
     if (w->kenv >= .00001f && t == w->ktim) return;
     if (w->kenv >= .00001f) w->kstep = w->klast; /* (what is left of the last one is in it) */
     w->kenv = w->kenv >= .00001f ? .00001f : w->kenv;
-    cv_voice_clear(w, j);
+    ENS_FAR(cv_voice_clear)(w, j);
     if (t != w->ktim) w->t1 = w->t2 = 0;
     w->ktim = t;
 }
@@ -1428,8 +1429,19 @@ static void phrase_step(int voices, const int *p)
 volatile uint32_t morph_eprof[5];
 volatile uint32_t morph_emax[4]; /* the longest: a step's work, a control tick, a voice reassignment, a timbre reset */
 #define EMAX(k, t) do { if (eclk) { uint32_t d_ = eclk() - (t); if (d_ > morph_emax[k]) morph_emax[k] = d_; } } while (0) /* the load readout's look inside: before the voices, the voices, after; voice-samples */
-ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *srout, float *rev)
+/* A run of up to ENS_RUN samples, from this one to the next control tick, the block's end or n: what moves slowly is worked
+ * out once, each voice plays the run through with its state at hand (memory is the slowest thing the FM-1 has), and the voices
+ * are summed before what they share (the sends, the dry level). The outputs come cleared; returns how many it made. */
+#define ENS_RUN 16
+static struct { /* (not on the stack: an interrupt's is small, and the render is never in two places at once) */
+    float gv[ENS_RUN], own[ENS_RUN];                /* the ensemble's gain, its dry level */
+    float sL[ENS_RUN], sR[ENS_RUN], sZ[ENS_RUN];    /* its voices summed, before what they share */
+    float ib[4][ENS_RUN];                           /* the illusions' bus: leading ears, lagging ones */
+    float z[ENS_RUN], env[ENS_RUN], pa[ENS_RUN], br[ENS_RUN]; /* a voice: its sound, envelope, strike, brightness */
+} erun;
+ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, float *srout, float *rev)
 {
+    int m = n < ENS_RUN ? n : ENS_RUN;
     uint32_t (*const eclk)(void) = morph_eclock;
     uint32_t et0 = eclk ? eclk() : 0;
 #ifdef PUL_LOG
@@ -1447,7 +1459,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
             cv_assigned = 0;
             cv_key = -1;
         } else
-            active = -1;
+            active = -1, m = cv_gain < .001f ? 1 : m; /* (the sample the old layer's has gone at) */
     }
     int on = active >= 0 && active == cv_layer && cfg[RUN] && !(fxmask & (1 << 10));
     if (!on && phr.voice >= 0) { /* (stopped or muted: the phrase breaks off, its voice back to the drift) */
@@ -1455,24 +1467,33 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
         phr.voice = -1;
     }
     if (!on) star.voice = sec.voice = -1;
-    cv_gain += ((on ? 1.f : 0.f) - cv_gain) / (1 + sr * (on ? .25f : .6f));
+    const float gto = on ? 1.f : 0.f, gdiv = 1 + sr * (on ? .25f : .6f);
+    if (!on && cv_gain > 0 && cv_gain < .0001f) m = 1; /* (the sample it ends at) */
+    const int silent = cv_gain == 0;
+    cv_gain += (gto - cv_gain) / gdiv;
     if (cv_gain < .00001f && !on) {
         cv_gain = 0;
-        if (!keys_live() && !(cv_arp && arp_n)) return; /* (the keys sound with the ensemble silent: stopped) */
+        if (!keys_live() && !(cv_arp && arp_n)) { /* (the keys sound with the ensemble silent: stopped) */
+#ifdef PUL_LOG
+            pul_t += silent ? n - 1 : 0;
+#endif
+            return silent ? n : 1;
+        }
     }
-    if (cv_layer < 0) return;
+    if (cv_layer < 0) return m;
     int j0 = cv_gain > 0 ? 0 : EN_N; /* the ensemble's voices, or (silent) the keys' alone */
     int *p = lp[cv_layer];
     int voices = bound(p[HITS], 2, cv_cap);
     int timbre = bound(p[MACHINE], 0, 15);
     if (cv_play < 0) cv_play = timbre;
+    if (timbre != cv_play || cv_tfade < 1) m = 1;
     if (timbre != cv_play) { /* the old timbre out over 6 ms, its successor's state cleared, then in */
         cv_tfade -= 1.f / (.006f * sr);
         if (cv_tfade <= 0) {
             cv_tfade = 0;
             cv_play = timbre;
             uint32_t er = eclk ? eclk() : 0;
-            cv_timbre_reset();
+            ENS_FAR(cv_timbre_reset)();
             EMAX(3, er);
             cv_tick = cv_prun = 0; /* this sample a control tick: the new timbre on its own values from its first sample */
         }
@@ -1504,7 +1525,8 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
             arp_six = (arp_six + 1) & 0xfffff;
             arp_count += sr * 15.f / cfg[BPM];
         }
-        arp_count -= 1;
+        const int left = (int)arp_count; /* (whole samples to the next strike) */
+        m = bound(left, 1, m); /* (counted down below, once the run's length is settled) */
     } else if (!cfg[RUN]) {
         arp_six = 0;
         arp_count = 0;
@@ -1535,7 +1557,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
         if (key != cv_key) {
             cv_key = key;
             uint32_t ea = eclk ? eclk() : 0;
-            cv_assign(voices, span, low);
+            ENS_FAR(cv_assign)(voices, span, low);
             EMAX(2, ea);
         }
         int bars = cap_end ? cap_bars : bound(p[LENGTH], 1, 32);
@@ -1586,7 +1608,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
             if (key ? !w->kgate && w->kenv <= 0 : j >= voices && w->env < .00001f) continue;
             if (!key && w->quiet && j < voices) { /* let in again: its timbre's state and its flight start clean */
                 float pt = w->pitch;
-                cv_voice_clear(w, j);
+                ENS_FAR(cv_voice_clear)(w, j);
                 w->pitch = pt;
                 w->quiet = 0;
             }
@@ -1757,351 +1779,472 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
             if (!key && cv_random(w) * .5f + .5f < chance) w->burst = .4f + .6f * absf(cv_random(w));
         }
         EMAX(1, ec);
+        bright = clampf((p[INDEX] + cfg[COLOR]) * .005f + .3f * cv_cohere + .22f * md_v[MD_BRI], 0, 1.2f);
     }
+    const int at = (cv_tick - 1) & 15; /* (a control tick lasts two runs) */
+    m = m < 16 - at ? m : 16 - at;
+    cv_tick += (uint32_t)(m - 1);
+    if (cv_arp && arp_n && !cfg[RUN]) arp_count -= (float)m;
+#ifdef PUL_LOG
+    pul_t += m - 1;
+#endif
+    if (cfg[RUN])
+        for (int i = 1; i < m; i++) cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
     float grit = p[MUTATION] * .01f;
     const float uni = el.on ? clampf(p[FEEDBACK] + 80 * el.m[5], 0, 100) : p[FEEDBACK];
     const float reso = el.on ? clampf(p[RESO] + 80 * el.m[10], 0, 100) : p[RESO];
     const float echo = el.on ? clampf(p[DELAY] + 100 * el.m[6], 0, 100) : p[DELAY]; /* (0 .. 100) */
     const float room = el.on ? clampf(p[REVERB] + 100 * el.m[7], 0, 100) : p[REVERB];
-    const float own_part = ens_dry += (send_dry(echo * .01f, room * .01f) - ens_dry) * .003f;
     float width = uni * .00055f * (.35f + .65f * scatter);
-    float level = p[LEVEL] * .01f * cv_gain * (.30f + .10f * cfg[ACT] * .01f);
-    float gainv = level / (1.2f + .35f * voices);
     static const float tg[16] = {1.15f, .85f, .62f, .95f, 1.05f, .75f, .62f, .5f,
                                  .75f, 3.4f, .85f, .95f, .85f, .75f, .8f, 1.55f}; /* GRAIN, STRING, TUBE, TABLE, PARTIALS,
                                                                           * XENAKIS, FOLD, FM6 */
-    gainv *= tg[timbre] * cv_tfade;
     float drive = p[DRIVE] * .01f, spread = p[WIDTH] * .0167f;
     int filter = p[CUTOFF] < 100 || p[BLOOM] > 0 || p[RESO] > 0 || el.on;
     if (el.on) {
         drive = minf(drive + el.up[8], 1.2f);
         spread = clampf(spread + 1.5f * el.m[11], 0, 2);
-        el.ga += el.gd;
-        el.pa += el.pd;
-        gainv *= el.ga;
     }
-    float noise_sum = 0;
+    /* what glides from sample to sample: the ensemble's gain, its dry level, an LFO's level and side */
+    float *const gv = erun.gv, *const own = erun.own;
+    const float ga0 = el.ga, gad = el.on ? el.gd : 0, pa0 = el.pa, pad = el.on ? el.pd : 0;
+    {
+        const float lev = p[LEVEL] * .01f * (.30f + .10f * cfg[ACT] * .01f) / (1.2f + .35f * voices) * tg[timbre] * cv_tfade;
+        const float dry = send_dry(echo * .01f, room * .01f);
+        for (int i = 0; i < m; i++) {
+            if (i) cv_gain += (gto - cv_gain) / gdiv;
+            own[i] = ens_dry += (dry - ens_dry) * .003f;
+            el.ga += gad, el.pa += pad;
+            gv[i] = lev * cv_gain * el.ga;
+        }
+        il.vg = gv[m - 1];
+    }
     int ill = illusion_active();
-    il.vg = gainv;
     /* the keys: as loud as a voice of the ensemble at its fullest, whether the ensemble sounds or not; their
      * envelope's steps (attack linear, decay and release exponential: to -40 dB in their times) */
-    const float kall = cv_kbase * tg[timbre] * cv_tfade * el.ga; /* (a key in the ensemble's timbre; one in its own: below) */
+    const float kall = cv_kbase * tg[timbre] * cv_tfade; /* (a key in the ensemble's timbre; one in its own: below) */
     float ka = cv_ka, kd = cv_kd, kr = cv_kr, ks = cv_ks;
     /* the pulse: the struck voice stands out, the rest of the fabric recedes (LEVEL); 0: not a sample changed */
     int pon = fxp[FX_PLEVEL] > 0 && j0 == 0 && !fxp[FX_LSND]; /* (on an instrument of its own: nothing recedes) */
     float pduck = .5f * fxp[FX_PLEVEL] * .01f, pse = maxf(fxp[FX_SPE], echo) * .01f, psh = maxf(fxp[FX_SPH], room) * .01f; /* (the layer's DELAY and REVERB: the least of each) */
     float pmk = 1 / (1 - .95f * pduck); /* (made up: the fabric as loud as without the pulse, the strikes above it) */
-    float pg0 = (1 - pduck) * pmk, psl = 0, psr = 0, psv = 0; /* (the unstruck gain; the strikes' sends, summed) */
-    const float bright_all = bright;
+    float pg0 = (1 - pduck) * pmk; /* (the unstruck gain; the strikes' sends, summed) */
+    float *const sL = erun.sL, *const sR = erun.sR, *const sZ = erun.sZ;
+    float(*const ib)[ENS_RUN] = erun.ib;
+    for (int i = 0; i < m; i++) sL[i] = sR[i] = sZ[i] = 0;
+    if (ill)
+        for (int i = 0; i < m; i++) ib[0][i] = ib[1][i] = ib[2][i] = ib[3][i] = 0;
     uint32_t et1 = eclk ? eclk() : 0;
     if (eclk) morph_eprof[0] += et1 - et0;
     for (int j = j0, jend = cv_keys_on ? EN_N + KEY_N : EN_N; j < jend; j++) {
         CVoice *w = &cv[j];
-        int key = j >= EN_N;
+        const int key = j >= EN_N;
         const int timbre = key && w->ktim ? w->ktim - 1 : ens_timbre;
         if (key && !w->kgate && w->kenv == 0 && w->kstage != 1) continue; /* (an idle key voice: nothing to do) */
-        float bright = bright_all, pa = 0; /* pa: how much a strike lifts the voice now */
-        if (!key && phr.lift[j] > 0) bright += .2f * phr.lift[j];
-        if (pon && !key && (pul.atk[j] || pul.art[j] > 0)) {
-            if (pul.atk[j]) {
-                pul.art[j] += pul.ainc[j];
-                if (pul.art[j] >= 1) pul.art[j] = 1, pul.atk[j] = 0;
-            } else {
-                pul.art[j] *= pul.adec[j];
-                if (pul.art[j] < .0001f) pul.art[j] = 0; /* (spent: no more work for it) */
+        float *const z = erun.z, *const env = erun.env, *const pa = erun.pa, *const br = erun.br;
+        const float bright0 = !key && phr.lift[j] > 0 ? bright + .2f * phr.lift[j] : bright;
+        const int struck = pon && !key && (pul.atk[j] || pul.art[j] > 0);
+        for (int i = 0; i < m; i++) br[i] = bright0;
+        if (struck) {
+            float art = pul.art[j];
+            for (int i = 0; i < m; i++) {
+                if (pul.atk[j]) {
+                    art += pul.ainc[j];
+                    if (art >= 1) art = 1, pul.atk[j] = 0;
+                } else {
+                    art *= pul.adec[j];
+                    if (art < .0001f) art = 0; /* (spent: no more work for it) */
+                }
+                pa[i] = pul.pk[j] * art;
+                br[i] += .4f * pa[i]; /* a strike brighter */
             }
-            pa = pul.pk[j] * pul.art[j];
-            bright += .4f * pa; /* a strike brighter */
+            pul.art[j] = art;
         }
+        int c = 0; /* how many samples of the run it sounds */
         if (key) {
-            if (w->kpulse) { /* struck by the pulse: up in 3 ms, then the pulse's decay */
-                if (w->kstage == 1) {
-                    w->kenv += w->kainc;
-                    if (w->kenv >= 1) w->kenv = 1, w->kstage = 2;
+            float e = w->kenv;
+            for (; c < m; c++) {
+                if (w->kpulse) { /* struck by the pulse: up in 3 ms, then the pulse's decay */
+                    if (w->kstage == 1) {
+                        e += w->kainc;
+                        if (e >= 1) e = 1, w->kstage = 2;
+                    } else
+                        e *= w->kdec;
+                } else if (!w->kgate) {
+                    e *= kr;
+                    w->kstage = 0;
+                } else if (w->kstage == 1) {
+                    e += ka;
+                    if (e >= 1) e = 1, w->kstage = 2;
                 } else
-                    w->kenv *= w->kdec;
-            } else if (!w->kgate) {
-                w->kenv *= kr;
-                w->kstage = 0;
-            } else if (w->kstage == 1) {
-                w->kenv += ka;
-                if (w->kenv >= 1) w->kenv = 1, w->kstage = 2;
-            } else
-                w->kenv = ks + (w->kenv - ks) * kd;
-            if (w->kenv < (cv_share ? .0004f : .00001f) && !w->kgate && w->kstage != 1) { /* (the FM-1: -68 dB, its time given back) */
-                w->kenv = 0;
-                continue;
+                    e = ks + (e - ks) * kd;
+                if (e < (cv_share ? .0004f : .00001f) && !w->kgate && w->kstage != 1) { /* (the FM-1: -68 dB, its time given back) */
+                    e = 0;
+                    break;
+                }
+                env[c] = e;
             }
-            w->env = w->kenv;
+            w->kenv = e;
+            if (!c) continue;
+            w->env = env[c - 1];
             cv_key_timbre = timbre;
         } else {
             const int aside = cv_out >> j & 1;
-            float target = j < voices && !aside ? 1.f : 0.f;
+            const float target = j < voices && !aside ? 1.f : 0.f, least = aside ? .0004f : .00001f;
             /* (a voice the governor shed goes in 10 ms: its time is what was short; one making room for a key, 8) */
-            w->env += (target - w->env) / (1 + sr * (aside ? .008f : j >= cv_cap ? .01f : .12f));
-            if (w->env < (aside ? .0004f : .00001f)) {
-                w->env = 0;
-                w->quiet = j >= voices; /* (shed: the next time it is let in, it starts clean) */
-                continue;
+            const float ek = 1 / (1 + sr * (aside ? .008f : j >= cv_cap ? .01f : .12f));
+            float e = w->env;
+            for (; c < m; c++) {
+                e += (target - e) * ek;
+                if (e < least) {
+                    e = 0;
+                    w->quiet = j >= voices; /* (shed: the next time it is let in, it starts clean) */
+                    break;
+                }
+                env[c] = e;
             }
+            w->env = e;
+            if (!c) continue;
         }
-        if (eclk) morph_eprof[3]++;
-        float inc = w->inc, i1 = inc * (1 + width), i2 = inc * (1 - width * .93f);
-        if (timbre != 12) { /* (PARTIALS has phasors of its own) */
-            w->p = wrap(w->p + inc);
-            w->q = wrap(w->q + i1);
-            w->r = wrap(w->r + i2);
-        }
-        float z;
+        if (eclk) morph_eprof[3] += (uint32_t)c;
+        const float inc = w->inc, i1 = inc * (1 + width), i2 = inc * (1 - width * .93f);
+        float P = w->p, Q = w->q, U = w->r;
+#define EACH for (int i = 0; i < c; i++)
+#define TURN P = wrap(P + inc), Q = wrap(Q + i1), U = wrap(U + i2)
         switch (timbre) {
         case 0: { /* CHOIR: three saws, two formants */
-            float x = (saw(w->p, inc) + saw(w->q, i1) + saw(w->r, i2)) * .33f;
-            w->lo1 += w->f1 * w->bp1;
-            w->bp1 += w->f1 * (x - w->lo1 - .16f * w->bp1);
-            w->lo2 += w->f2 * w->bp2;
-            w->bp2 += w->f2 * (x - w->lo2 - .20f * w->bp2);
-            w->lp += .08f * (x - w->lp);
-            z = .32f * w->bp1 + .22f * w->bp2 + .45f * w->lp;
+            const float f1 = w->f1, f2 = w->f2;
+            float lo1 = w->lo1, bp1 = w->bp1, lo2 = w->lo2, bp2 = w->bp2, lp = w->lp;
+            EACH {
+                TURN;
+                const float x = (saw(P, inc) + saw(Q, i1) + saw(U, i2)) * .33f;
+                lo1 += f1 * bp1;
+                bp1 += f1 * (x - lo1 - .16f * bp1);
+                lo2 += f2 * bp2;
+                bp2 += f2 * (x - lo2 - .20f * bp2);
+                lp += .08f * (x - lp);
+                z[i] = .32f * bp1 + .22f * bp2 + .45f * lp;
+            }
+            w->lo1 = lo1, w->bp1 = bp1, w->lo2 = lo2, w->bp2 = bp2, w->lp = lp;
             break;
         }
         case 1: { /* GLASS: FM pairs at 7:2, a sub partner; the index opens as they scatter */
-            w->s = wrap(w->s + inc * 3.5f);
-            float m = sn(w->s), idx = .10f + .45f * bright * (.4f + .6f * scatter);
-            z = sn(w->p + idx * m) + .7f * sn(w->q + idx * .6f * m) + .5f * sn(w->r);
-            w->lp += .35f * (z - w->lp);
-            z = w->lp * .6f;
+            const float open = .45f * (.4f + .6f * scatter), i3 = inc * 3.5f;
+            float s = w->s, lp = w->lp;
+            EACH {
+                TURN;
+                s = wrap(s + i3);
+                const float x = sn(s), idx = .10f + br[i] * open;
+                lp += .35f * (sn(P + idx * x) + .7f * sn(Q + idx * .6f * x) + .5f * sn(U) - lp);
+                z[i] = lp * .6f;
+            }
+            w->s = s, w->lp = lp;
             break;
         }
-        case 2: /* ORGAN: drifting partials on the centre, pure unison partners */
-            z = sn(w->p) + w->part[0] * sn(2 * w->p) + w->part[1] * sn(3 * w->p) + w->part[2] * sn(5 * w->p) +
-                .55f * (sn(w->q) + sn(w->r));
-            z *= .45f;
+        case 2: { /* ORGAN: drifting partials on the centre, pure unison partners */
+            const float p0 = w->part[0], p1 = w->part[1], p2 = w->part[2];
+            EACH {
+                TURN;
+                z[i] = .45f * (sn(P) + p0 * sn(2 * P) + p1 * sn(3 * P) + p2 * sn(5 * P) + .55f * (sn(Q) + sn(U)));
+            }
             break;
+        }
         case 3: { /* BOWED: saws and bow noise through a resonant low-pass that follows the pitch */
-            uint32_t h = cv_bits(w);
-            float x = (saw(w->p, inc) + saw(w->q, i1) + saw(w->r, i2)) * .33f +
-                      .10f * ((float)(h & 65535) / 32768.f - 1);
-            w->lo1 += w->fmix * w->bp1;
-            w->bp1 += w->fmix * (x - w->lo1 - .5f * w->bp1);
-            z = w->lo1 * .8f;
+            const float f = w->fmix;
+            float lo1 = w->lo1, bp1 = w->bp1;
+            EACH {
+                TURN;
+                const float x = (saw(P, inc) + saw(Q, i1) + saw(U, i2)) * .33f + .10f * cv_noise1(w);
+                lo1 += f * bp1;
+                bp1 += f * (x - lo1 - .5f * bp1);
+                z[i] = lo1 * .8f;
+            }
+            w->lo1 = lo1, w->bp1 = bp1;
             break;
         }
         case 4: { /* VAPOR: noise rung at the pitch (an octave up), a breath of sine under it */
-            uint32_t h = cv_bits(w);
-            float x = (float)(h & 65535) / 32768.f - 1;
-            float f = clampf(w->inc * 6.2831853f, .002f, .9f);
-            w->lo1 += f * w->bp1;
-            w->bp1 += f * (x - w->lo1 - .025f * w->bp1);
-            z = .16f * w->bp1 + .30f * sn(w->r);
+            const float f = clampf(inc * 6.2831853f, .002f, .9f);
+            float lo1 = w->lo1, bp1 = w->bp1;
+            EACH {
+                TURN;
+                const float x = cv_noise1(w);
+                lo1 += f * bp1;
+                bp1 += f * (x - lo1 - .025f * bp1);
+                z[i] = .16f * bp1 + .30f * sn(U);
+            }
+            w->lo1 = lo1, w->bp1 = bp1;
             break;
         }
-        case 5: /* SHIMMER: octaves and the twelfth, glittering apart */
-            z = sn(w->p) + .5f * sn(2 * w->q) + .3f * sn(3 * w->r) * (.5f + .5f * scatter) +
-                .22f * sn(4 * w->p) * w->part[0] * 2;
-            z *= .55f;
+        case 5: { /* SHIMMER: octaves and the twelfth, glittering apart */
+            const float a3 = .3f * (.5f + .5f * scatter), a4 = .22f * w->part[0] * 2;
+            EACH {
+                TURN;
+                z[i] = .55f * (sn(P) + .5f * sn(2 * Q) + a3 * sn(3 * U) + a4 * sn(4 * P));
+            }
             break;
+        }
         case 6: { /* REED: two pulse waves, the width breathing */
-            float pw = .5f + .35f * w->part[1];
-            float x = saw(w->p, inc) - saw(wrap(w->p + pw), inc) + saw(w->q, i1) - saw(wrap(w->q + pw), i1);
-            w->lp += w->fmix * .5f * (x - w->lp);
-            z = w->lp * .45f;
+            const float pw = .5f + .35f * w->part[1], f = w->fmix * .5f;
+            float lp = w->lp;
+            EACH {
+                TURN;
+                lp += f * (saw(P, inc) - saw(wrap(P + pw), inc) + saw(Q, i1) - saw(wrap(Q + pw), i1) - lp);
+                z[i] = lp * .45f;
+            }
+            w->lp = lp;
             break;
         }
         case 7: { /* ABYSS: an octave under, the fifth above, saturated */
-            w->s = wrap(w->s + i2 * .5f);
-            z = soft(1.4f * (sn(w->p) + .9f * sn(w->s) + .3f * sn(3 * w->q) + .2f * sn(2 * w->p + .3f * sn(w->s))));
+            float s = w->s;
+            EACH {
+                TURN;
+                s = wrap(s + i2 * .5f);
+                const float u = sn(s);
+                z[i] = soft(1.4f * (sn(P) + .9f * u + .3f * sn(3 * Q) + .2f * sn(2 * P + .3f * u)));
+            }
+            w->s = s;
             break;
         }
         case 8: /* GRAIN */
-            z = cv_grain(w, inc, i1, scatter, bright, key ? 3 : 5);
+            EACH {
+                TURN;
+                w->p = P;
+                z[i] = cv_grain(w, inc, i1, scatter, br[i], key ? 3 : 5);
+            }
             break;
         case 9: { /* STRING: two strings (the centre and a unison partner), plucked at each wander, bowed under */
-            float e = .30f * (.3f + .7f * cv_cohere) * cv_noise1(w); /* the bow, stronger as they meet */
-            if (w->plucks > 0) {
-                w->plucks--;
-                e += w->pluck * cv_noise1(w);
+            const float bow = .30f * (.3f + .7f * cv_cohere); /* the bow, stronger as they meet */
+            EACH {
+                TURN;
+                float e = bow * cv_noise1(w);
+                if (w->plucks > 0) {
+                    w->plucks--;
+                    e += w->pluck * cv_noise1(w);
+                }
+                w->lp += w->se * (e - w->lp); /* the excitation, as bright as the string */
+                z[i] = .5f * (cv_string(w, 0, w->lp) + .7f * cv_string(w, 1, w->lp * .8f));
+                w->sw = w->sw + 1 < cv_lnn(j) ? w->sw + 1 : 0;
             }
-            w->lp += w->se * (e - w->lp); /* the excitation, as bright as the string */
-            z = .5f * (cv_string(w, 0, w->lp) + .7f * cv_string(w, 1, w->lp * .8f));
-            w->sw = w->sw + 1 < cv_lnn(j) ? w->sw + 1 : 0;
             break;
         }
         case 10: { /* TUBE: two bores (the centre, a unison partner), each blown through a reed */
-            float z2[2];
-            float breath = w->se * (1 + (.04f + .16f * scatter) * (.5f + .5f * minf(bright, 1)) * cv_noise1(w));
-            for (int k = 0; k < 2; k++) {
-                float d = w->sd[k];
-                int di = (int)d;
-                float fr = d - di;
-                int16_t *ln = cv_ln(j, k);
-                int nl = cv_lnn(j), a = w->sw - di, c;
-                if (a < 0) a += nl;
-                c = a - 1 < 0 ? a - 1 + nl : a - 1;
-                float y = (ln[a] + (ln[c] - ln[a]) * fr) * (1.f / 8192);
-                float refl = -.95f * ((1 - w->sb) * y + w->sb * w->sy[k]);
-                w->sy[k] = y;
-                float pd = refl - breath, reed = clampf(.7f - .3f * pd, -1, 1);
-                ln[w->sw] = (int16_t)(clampf(breath + pd * reed, -3.99f, 3.99f) * 8192);
-                z2[k] = y;
+            const float sb = w->sb, bell = w->sg[0], bk = 1 / (1 + .25f * bell * inc * 6.2831853f);
+            const int nl = cv_lnn(j);
+            int sw = w->sw;
+            float lp = w->lp;
+            EACH {
+                TURN;
+                float z2[2];
+                const float breath = w->se * (1 + (.04f + .16f * scatter) * (.5f + .5f * minf(br[i], 1)) * cv_noise1(w));
+                for (int k = 0; k < 2; k++) {
+                    const float d = w->sd[k];
+                    const int di = (int)d;
+                    const float fr = d - di;
+                    int16_t *ln = cv_ln(j, k);
+                    int a = sw - di;
+                    if (a < 0) a += nl;
+                    const int b = a - 1 < 0 ? a - 1 + nl : a - 1;
+                    const float y = (ln[a] + (ln[b] - ln[a]) * fr) * (1.f / 8192);
+                    const float refl = -.95f * ((1 - sb) * y + sb * w->sy[k]);
+                    w->sy[k] = y;
+                    const float pd = refl - breath, reed = clampf(.7f - .3f * pd, -1, 1);
+                    ln[sw] = (int16_t)(clampf(breath + pd * reed, -3.99f, 3.99f) * 8192);
+                    z2[k] = y;
+                }
+                sw = sw + 1 < nl ? sw + 1 : 0;
+                const float x = .6f * (z2[0] + .6f * z2[1]);
+                z[i] = (x + bell * (x - lp)) * bk; /* BRIGHT: what the bell radiates, the pressure's change (scaled to the pitch) */
+                lp = x;
             }
-            w->sw = w->sw + 1 < cv_lnn(j) ? w->sw + 1 : 0;
-            z = .6f * (z2[0] + .6f * z2[1]);
-            float edge = z - w->lp; /* BRIGHT: what the bell radiates, the pressure's change (scaled to the pitch) */
-            w->lp = z;
-            z = (z + w->sg[0] * edge) / (1 + .25f * w->sg[0] * w->inc * 6.2831853f);
+            w->sw = sw, w->lp = lp;
             break;
         }
         case 11: { /* TABLE: the centre scanning between two shapes, the partners on the nearer one */
-            int a = (int)w->tpos;
-            float f = w->tpos - a;
-            float x = cv_table(a, w->p) + (cv_table(a + 1, w->p) - cv_table(a, w->p)) * f;
-            int b = a + (f > .5f);
-            z = .55f * (x + .5f * (cv_table(b, w->q) + cv_table(b, w->r)));
+            const int a = (int)w->tpos;
+            const float f = w->tpos - a;
+            const int b = a + (f > .5f);
+            EACH {
+                TURN;
+                const float x = cv_table(a, P);
+                z[i] = .55f * (x + (cv_table(a + 1, P) - x) * f + .5f * (cv_table(b, Q) + cv_table(b, U)));
+            }
             break;
         }
-        case 12: { /* PARTIALS: up to 16 sines, each a phasor turned a step a sample */
-            const int at = (cv_tick - 1) & 15;
-            if (at == 0 || !(cv_prun >> j & 1)) { /* ... 16 samples ahead (a control tick lasts 32), sine by sine */
+        case 12: { /* PARTIALS: up to 16 sines, each a phasor turned a step a sample (phasors of its own: no TURN) */
+            if (at == 0 || !(cv_prun >> j & 1)) { /* ... to the end of these 16, sine by sine */
                 float *const o = cv_pout[j];
+                const float pn = w->pn;
                 for (int i = at; i < 16; i++) o[i] = 0;
-                for (int k = 0; k < w->np; k += 2) { /* (two at once; past the last: level 0) */
-                    float c = w->pc[k], s1 = w->ps[k], d = w->pc[k + 1], s2 = w->ps[k + 1];
-                    const int two = k + 1 < w->np;
-                    const float t1 = w->pi[k], a1 = w->pa[k] * w->pn, t2 = two ? w->pi[k + 1] : 0;
-                    const float a2 = two ? w->pa[k + 1] * w->pn : 0;
+                for (int k = 0; k < w->np; k += 3) { /* three at once, each at its level while it runs; past the last: silent */
+                    const int k2 = k + 1 < w->np, k3 = k + 2 < w->np;
+                    const float t1 = w->pi[k], a1 = w->pa[k] * pn, t2 = k2 ? w->pi[k + 1] : 0, a2 = k2 ? w->pa[k + 1] * pn : 0;
+                    const float t3 = k3 ? w->pi[k + 2] : 0, a3 = k3 ? w->pa[k + 2] * pn : 0;
+                    float c1 = w->pc[k] * a1, s1 = w->ps[k] * a1, c2 = k2 ? w->pc[k + 1] * a2 : 0, s2 = k2 ? w->ps[k + 1] * a2 : 0;
+                    float c3 = k3 ? w->pc[k + 2] * a3 : 0, s3 = k3 ? w->ps[k + 2] * a3 : 0;
                     for (int i = at; i < 16; i++) {
-                        o[i] += a1 * s1 + a2 * s2;
-                        c -= t1 * s1, d -= t2 * s2;
-                        s1 += t1 * c, s2 += t2 * d;
+                        o[i] += s1 + s2 + s3;
+                        c1 -= t1 * s1, c2 -= t2 * s2, c3 -= t3 * s3;
+                        s1 += t1 * c1, s2 += t2 * c2, s3 += t3 * c3;
                     }
-                    w->pc[k] = c, w->ps[k] = s1, w->pc[k + 1] = d, w->ps[k + 1] = s2;
+                    const float b1 = 1 / a1;
+                    w->pc[k] = c1 * b1, w->ps[k] = s1 * b1;
+                    if (k2) {
+                        const float b2 = 1 / a2;
+                        w->pc[k + 1] = c2 * b2, w->ps[k + 1] = s2 * b2;
+                    }
+                    if (k3) {
+                        const float b3 = 1 / a3;
+                        w->pc[k + 2] = c3 * b3, w->ps[k + 2] = s3 * b3;
+                    }
                 }
                 cv_prun |= 1u << j;
             }
-            if (at == 15) cv_prun &= ~(1u << j); /* (all played) */
-            z = cv_pout[j][at];
+            if (at + c == 16) cv_prun &= ~(1u << j); /* (all played) */
+            EACH z[i] = cv_pout[j][at + i];
             break;
         }
-        case 13: { /* XENAKIS: the cycle drawn through breakpoints that wander a step each cycle */
-            if (w->p < w->xl) { /* a new cycle */
-                float walk = (.01f + .30f * fxp[FX_T3] * .01f) * (.05f + .95f * scatter);
-                cv_gendy(w, walk, 6 + (int)(6.99f * minf(bright, 1)));
+        case 13: /* XENAKIS: the cycle drawn through breakpoints that wander a step each cycle */
+            EACH {
+                TURN;
+                if (P < w->xl) { /* a new cycle */
+                    float walk = (.01f + .30f * fxp[FX_T3] * .01f) * (.05f + .95f * scatter);
+                    cv_gendy(w, walk, 6 + (int)(6.99f * minf(br[i], 1)));
+                }
+                w->xl = P;
+                while (w->xk < w->xn - 1 && P >= w->xe[w->xk]) w->xk++;
+                const int k = w->xk;
+                const float start = k ? w->xe[k - 1] : 0;
+                w->lp += clampf(.08f + .6f * br[i] + .3f * scatter, .05f, .95f) * (w->xa[k] + w->xs[k] * (P - start) - w->lp); /* (rawer apart) */
+                z[i] = .8f * w->lp;
             }
-            w->xl = w->p;
-            while (w->xk < w->xn - 1 && w->p >= w->xe[w->xk]) w->xk++;
-            int k = w->xk;
-            float start = k ? w->xe[k - 1] : 0;
-            float x = w->xa[k] + w->xs[k] * (w->p - start);
-            w->lp += clampf(.08f + .6f * bright + .3f * scatter, .05f, .95f) * (x - w->lp); /* (rawer apart) */
-            z = .8f * w->lp;
             break;
-        }
         case 14: { /* FOLD: a sine and a saw folded over and over (DENSITY, BRIGHT, wilder apart), then smoothed */
-            float x = .7f * sn(w->p) + .3f * saw(w->q, i1);
-            float g = 1.2f + (3.f * minf(bright, 1.2f) + 2.5f * fxp[FX_T1] * .01f) * (.5f + .5f * scatter);
-            float u = x * g * .25f + .25f; /* a triangle fold: period 4 in x */
-            u -= (float)(int)u - (u < 0);
-            z = 1 - 4 * absf(u - .5f);
-            w->lp += clampf(.25f + .7f * bright, .1f, .95f) * (z - w->lp);
-            z = .7f * w->lp;
+            const float t1 = 2.5f * fxp[FX_T1] * .01f, open = .5f + .5f * scatter;
+            float lp = w->lp;
+            EACH {
+                TURN;
+                const float x = .7f * sn(P) + .3f * saw(Q, i1);
+                const float g = 1.2f + (3.f * minf(br[i], 1.2f) + t1) * open;
+                float u = x * g * .25f + .25f; /* a triangle fold: period 4 in x */
+                u -= (float)(int)u - (u < 0);
+                lp += clampf(.25f + .7f * br[i], .1f, .95f) * (1 - 4 * absf(u - .5f) - lp);
+                z[i] = .7f * lp;
+            }
+            w->lp = lp;
             break;
         }
         default: { /* FM6: three operators, the top one fed back on itself; its ratios the scene's (SEED) */
             static const float RAT[4][2] = {{2, 3}, {3.5f, 7}, {1.414f, 2.828f}, {.5f, 4}};
             const float *r = RAT[(unsigned)cfg[SEED] & 3u];
-            float i2x = (.1f + 3.f * minf(bright, 1.2f)) * (.45f + .55f * scatter), i3x = .3f + 1.6f * minf(bright, 1);
-            float fbk = .02f + .16f * fxp[FX_T2] * .01f; /* (cycles: past ~.2 the feedback turns to noise) */
-            w->s = wrap(w->s + inc * r[0]);
-            w->o3 = wrap(w->o3 + inc * r[1]);
-            /* the modulators a parabola each (a short chain: the feedback runs sample to sample), the carrier exact */
-            w->fb = cv_psin(w->o3 + fbk * w->fb + 1);
-            float m = cv_psin(w->s + i3x * w->fb + 2);
-            z = .8f * sn(w->p + i2x * m + 4);
+            const float ia = inc * r[0], ib_ = inc * r[1], open = .45f + .55f * scatter;
+            const float fbk = .02f + .16f * fxp[FX_T2] * .01f; /* (cycles: past ~.2 the feedback turns to noise) */
+            float s = w->s, o3 = w->o3, fb = w->fb;
+            EACH {
+                TURN;
+                const float i2x = (.1f + 3.f * minf(br[i], 1.2f)) * open, i3x = .3f + 1.6f * minf(br[i], 1);
+                s = wrap(s + ia);
+                o3 = wrap(o3 + ib_);
+                /* the modulators a parabola each (a short chain: the feedback runs sample to sample), the carrier exact */
+                fb = cv_psin(o3 + fbk * fb + 1);
+                z[i] = .8f * sn(P + i2x * cv_psin(s + i3x * fb + 2) + 4);
+            }
+            w->s = s, w->o3 = o3, w->fb = fb;
             break;
         }
         }
-        float texture = 0;
-        if (w->burst > .0001f) {
-            uint32_t h = cv_bits(w);
-            texture = w->burst * scatter * ((float)(h & 65535) / 32768.f - 1) * (.15f + .85f * grit);
-            w->burst *= 1.f - 1.f / (sr * (.03f + .10f * grit));
+        w->p = P, w->q = Q, w->r = U;
+        if (w->burst > .0001f) { /* a burst of grain */
+            const float fall = 1.f - 1.f / (sr * (.03f + .10f * grit)), much = scatter * (.15f + .85f * grit);
+            float u = w->burst;
+            EACH {
+                if (u <= .0001f) break; /* (spent: no more numbers drawn, the voice's next notes come of the same ones) */
+                const float t = u * much * cv_noise1(w);
+                u *= fall;
+                z[i] = z[i] * (1 - .5f * u * scatter) + t * .3f;
+            }
+            w->burst = u > .0001f ? u : 0;
         }
-        z = z * (1 - .5f * w->burst * scatter) + texture * .3f;
-        if (drive > .001f) z = soft(z * (1 + 6.f * drive)) / (1 + 1.6f * drive);
+        if (drive > .001f) {
+            const float up = 1 + 6.f * drive, down = 1 / (1 + 1.6f * drive);
+            EACH z[i] = soft(z[i] * up) * down;
+        }
         if (filter) {
-            float hp = (z - w->tr * w->t1 - w->tg * w->t1 - w->t2) * w->th;
-            float bp = w->tg * hp + w->t1;
-            w->t1 = w->tg * hp + bp;
-            float lo = w->tg * bp + w->t2;
-            w->t2 = w->tg * bp + lo;
-            z = lo + .35f * reso * .01f * bp;
+            const float tg_ = w->tg, th = w->th, damp = w->tr + tg_, ring = .35f * reso * .01f;
+            float t1 = w->t1, t2 = w->t2;
+            EACH {
+                const float hp = (z[i] - damp * t1 - t2) * th, bh = tg_ * hp, bp = bh + t1, bl = tg_ * bp, lo = bl + t2;
+                t1 = bh + bp;
+                t2 = bl + lo;
+                z[i] = lo + ring * bp;
+            }
+            w->t1 = t1, w->t2 = t2;
         }
+        const float pan0 = w->panv * spread + (p[PAN] - 50) * .009f;
         if (key) { /* the keys: straight out (not through the illusions), their own sends */
-            z *= w->env * w->kvel * (w->ktim ? cv_kbase * el.ga * tg[timbre] * (timbre == 9 ? .4f : 1.f) : kall); /* (STRING held as a key rings far over a wander's pluck) */
-            w->klast = z;
-            if (w->kstep != 0) { /* (its place taken by another timbre: no jump) */
-                w->klast = z += w->kstep;
-                w->kstep *= .992f;
-                if (absf(w->kstep) < 1e-6f) w->kstep = 0;
+            const float g = w->kvel * (w->ktim ? cv_kbase * tg[timbre] * (timbre == 9 ? .4f : 1.f) : kall); /* (STRING held as a key rings far over a wander's pluck) */
+            const float ke = .01f * clampf(maxf(fxp[w->kfab ? FX_SPE : FX_SKE], echo) + 100 * el.m[6], 0, 100);
+            const float kh = .01f * clampf(maxf(fxp[w->kfab ? FX_SPH : FX_SKH], room) + 100 * el.m[7], 0, 100);
+            EACH {
+                float x = z[i] * env[i] * g * (ga0 + (float)(i + 1) * gad);
+                w->klast = x;
+                if (w->kstep != 0) { /* (its place taken by another timbre: no jump) */
+                    w->klast = x += w->kstep;
+                    w->kstep *= .992f;
+                    if (absf(w->kstep) < 1e-6f) w->kstep = 0;
+                }
+                const float pan = clampf(pan0 + (pa0 + (float)(i + 1) * pad), -.95f, .95f), l = x * (1 - pan), r = x * (1 + pan);
+                L[i] += l, R[i] += r;
+                sl[i] += l * ke, srout[i] += r * ke;
+                rev[i] += x * kh;
             }
-            float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f + el.pa, -.95f, .95f);
-            float l = z * (1 - pan), r = z * (1 + pan);
-            *L += l;
-            *R += r;
-            const float ke = clampf(maxf(fxp[w->kfab ? FX_SPE : FX_SKE], echo) + 100 * el.m[6], 0, 100), kh = clampf(maxf(fxp[w->kfab ? FX_SPH : FX_SKH], room) + 100 * el.m[7], 0, 100);
-            *sl += l * ke * .01f;
-            *srout += r * ke * .01f;
-            *rev += z * kh * .01f;
             continue;
         }
-        z *= w->env * w->amp * gainv;
+        const float amp = w->amp;
+        EACH z[i] *= env[i] * amp * gv[i];
         if (pon) {
-            if (pa > 0) { /* the strike's own part also to the echo and the hall (SENDS) */
-                float za = z * pa;
-                psl += za * (1 - w->panv);
-                psr += za * (1 + w->panv);
-                psv += za;
-                z *= pg0 + pa * pmk;
+            if (struck) { /* the strike's own part also to the echo and the hall (SENDS) */
+                const float lside = (1 - w->panv) * pse, rside = (1 + w->panv) * pse;
+                EACH {
+                    const float za = z[i] * pa[i];
+                    sl[i] += za * lside, srout[i] += za * rside, rev[i] += za * psh;
+                    z[i] *= pg0 + pa[i] * pmk;
+                }
             } else
-                z *= pg0;
+                EACH z[i] *= pg0;
         }
-        float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f + el.pa, -.95f, .95f);
-        noise_sum += absf(texture);
         if (ill) { /* through the illusions: DOPPLER's distance, DEUTSCH's ear, HAAS's sides, then the bus */
-            if (il.dop > 0) z = w->dz += (z - w->dz) * w->dk;
-            const float side = z * el.pa, l = z * w->il - side, r = z * w->ir + side; /* (an LFO on PAN on top) */
-            if (j & 1) {
-                il.xL += l;
-                il.dR += r;
-            } else {
-                il.dL += l;
-                il.xR += r;
+            const float gl = w->il, gr = w->ir, dk = w->dk;
+            float *const a = ib[j & 1 ? 2 : 0], *const b = ib[j & 1 ? 1 : 3]; /* (the odd voices lead on the right) */
+            float dz = w->dz;
+            EACH {
+                const float x = il.dop > 0 ? dz += (z[i] - dz) * dk : z[i], side = x * (pa0 + (float)(i + 1) * pad); /* (an LFO on PAN on top) */
+                a[i] += x * gl - side;
+                b[i] += x * gr + side;
             }
-            continue;
-        }
-        float l = z * (1 - pan), r = z * (1 + pan);
-        *L += l * own_part;
-        *R += r * own_part;
-        *sl += l * echo * .01f;
-        *srout += r * echo * .01f;
-        *rev += z * room * .01f;
+            w->dz = dz;
+        } else
+            EACH {
+                const float x = z[i], pan = clampf(pan0 + (pa0 + (float)(i + 1) * pad), -.95f, .95f);
+                sL[i] += x * (1 - pan), sR[i] += x * (1 + pan);
+                sZ[i] += x;
+            }
+#undef EACH
+#undef TURN
     }
     uint32_t et2 = eclk ? eclk() : 0;
     if (eclk) morph_eprof[1] += et2 - et1;
-    if (psv != 0) {
-        *sl += psl * pse;
-        *srout += psr * pse;
-        *rev += psv * psh;
+    if (ill)
+        for (int i = 0; i < m; i++) {
+            il.dL = ib[0][i], il.dR = ib[1][i], il.xL = ib[2][i], il.xR = ib[3][i];
+            illusion_bus(&sL[i], &sR[i]);
+            sZ[i] = .5f * (sL[i] + sR[i]);
+        }
+    const float toe = echo * .01f, toh = room * .01f;
+    for (int i = 0; i < m; i++) {
+        L[i] += sL[i] * own[i], R[i] += sR[i] * own[i];
+        sl[i] += sL[i] * toe, srout[i] += sR[i] * toe;
+        rev[i] += sZ[i] * toh;
     }
-    if (ill) {
-        float l, r;
-        illusion_bus(&l, &r);
-        *L += l * own_part;
-        *R += r * own_part;
-        *sl += l * echo * .01f;
-        *srout += r * echo * .01f;
-        *rev += .5f * (l + r) * room * .01f;
-    }
-    cv_noise += (clampf(noise_sum, 0, 1) - cv_noise) * .001f;
     if (eclk) morph_eprof[2] += eclk() - et2;
+    return m;
 }

@@ -367,8 +367,8 @@ static struct {
     uint32_t saves;
     int screen;                             /* the screen effects on (HOME + the first row: bits 0 .. 5) */
     int vis[3];                             /* the VISUALS page: SPEED, REACT (50 the middle), COLOUR (0 none) */
-    uint8_t master[5];                      /* the MASTER pages: LOWS, HIGHS, GLUE (50 the middle), AMOUNT (0 off), WIDTH */
-} st = {2, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}, {50, 50, 50, 100, 50}};
+    uint8_t master[8];                      /* the MASTER pages: LOWS, HIGHS, GLUE (50 the middle), AMOUNT (0 off); WIDTH, REVERB, ECHO (50: the scene's own), WARMTH */
+} st = {2, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}, {50, 50, 50, 100, 50, 50, 50, 0}};
 /* the six effects over the mix (perf.inc), on FX + the black keys printed OP1 .. OP6 */
 static const char *const PERF_FX[6] = {"DIVE", "CRUSH", "GATE", "RING", "WASH", "RADIO"};
 #define PERF_BITS 0x40F800 /* (their bits in a picture's effects: morph_post) */
@@ -555,8 +555,15 @@ static int session_load(void)
     st.screen = 0;
     st.octave = clamp((int8_t)ses.octave, -2, 2);
     if (ses.rsv[1] & 64)
-        for (int i = 0; i < 4; i++) st.master[i] = (uint8_t)clamp(ses.world[(ses.slot + 1 + i) & 7], 0, 100), morph_master(i, st.master[i]);
-    if (ses.rsv[1] & 128) st.master[4] = (uint8_t)clamp(ses.world[(ses.slot + 5) & 7], 0, 100), morph_master(4, st.master[4]);
+        for (int i = 0; i < 4; i++) st.master[i] = (uint8_t)clamp(ses.world[(ses.slot + 1 + i) & 7] & 127, 0, 100), morph_master(i, st.master[i]);
+    if (ses.rsv[1] & 128) st.master[4] = (uint8_t)clamp(ses.world[(ses.slot + 5) & 7] & 127, 0, 100), morph_master(4, st.master[4]);
+    if (ses.rsv[0] & 4) {
+        int warm = 0;
+        for (int i = 0; i < 7; i++) warm |= (ses.world[(ses.slot + 1 + i) & 7] >> 7) << i;
+        st.master[7] = (uint8_t)clamp(warm, 0, 100);
+        for (int i = 5; i < 7; i++) st.master[i] = (uint8_t)clamp(ses.world[(ses.slot + 1 + i) & 7] & 127, 0, 100);
+        for (int i = 5; i < 8; i++) morph_master(i, st.master[i]);
+    }
     bank_load(OBJ_BANK2, 8);
     bank_load(OBJ_BANK3, 16);
     morph_scene(ses.slot % NSCENES, 0);
@@ -600,12 +607,13 @@ static void session_build(void)            /* the engine's scenes into ses (the 
     ses.cmd = (uint8_t)snap_g[G_CMD];
     ses.sync = (uint8_t)snap_g[G_SYNC];
     ses.kbd = (uint8_t)st.kbd;
-    ses.rsv[0] = (uint8_t)((snap_g[G_ARP] & 1) | 2); /* (2: the layout was chosen with PIANO the first) */
+    ses.rsv[0] = (uint8_t)((snap_g[G_ARP] & 1) | 2 | 4); /* (2: the layout was chosen with PIANO the first) */
     ses.rsv[1] = 64 | 128; /* (64: the MASTER page's values kept, below; 128: WIDTH's too) */
     ses.octave = (uint8_t)(int8_t)st.octave;
     for (int s = 0; s < 8; s++) ses.world[s] = st.world[s];
-    /* (only the shown scene's world is read back, alike in all eight: five of the others hold the MASTER pages) */
-    for (int i = 0; i < 5; i++) ses.world[(ses.slot + 1 + i) & 7] = st.master[i];
+    /* (only the shown scene's world is read back, alike in all eight: the others hold the MASTER pages: seven values, and WARMTH's
+     * seven bits their top ones; rsv[0]'s 4 says so) */
+    for (int i = 0; i < 7; i++) ses.world[(ses.slot + 1 + i) & 7] = (uint8_t)(st.master[i] | (st.master[7] >> i & 1) << 7);
     ses.sum = ses_sum(&ses);
 }
 
@@ -833,7 +841,7 @@ static const page_t PAGES[P_N] = {
                 {"PULSE LEVEL", 0, G_FXP + FX_PLEVEL, 2, F_NUM}, {"PHRASES", 0, G_FXP + FX_HOFTEN, 2, F_NUM}}},
     /* the mastering chain (master.inc), one for every scene (SEL + GLO again) */
     {"MASTER", {{"LOWS", 2, 4, 2, F_NUM}, {"HIGHS", 2, 5, 2, F_NUM}, {"GLUE", 2, 6, 2, F_NUM}, {"AMOUNT", 2, 7, 2, F_NUM}}},
-    {"MASTER 2", {{"WIDTH", 2, 8, 2, F_NUM}}}, /* (the other three knobs: nothing) */
+    {"MASTER 2", {{"WIDTH", 2, 8, 2, F_NUM}, {"REVERB", 2, 9, 2, F_NUM}, {"ECHO", 2, 10, 2, F_NUM}, {"WARMTH", 2, 11, 2, F_NUM}}},
 };
 
 static struct {
@@ -1050,7 +1058,6 @@ void app_say(const char *a, const char *b)
 
 static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .. 3), or -1 */
 {
-    if (!c->label) return;
     /* (step 2 marks the 0 .. 100 kind: now by 1, faster with speed; step 1 the counted kind, a detent a value) */
     int v = control_value(c) + (c->step == 2 && knob >= 0 ? (int)e * knob_speed(knob, e) : (int)e * c->step);
     int further = c->fmt == F_ATT || c->fmt == F_REL || c->fmt == F_HZ || c->fmt == F_GATE;
@@ -1518,7 +1525,6 @@ static void draw_footer(void)
     cv_text(236 - text_w(&FONT_XS, t), 2, &FONT_XS, t, C_AMB);
     for (int i = 0; i < 4; i++) {
         const control_t *c = &pg->c[i];
-        if (!c->label) continue; /* (MASTER 2 has one) */
         value_text(c, control_value(c), t);
         if (i < 3)                          /* never into the next value */
             while (text_w(&FONT_XS, t) > 57) {
@@ -1774,8 +1780,6 @@ extern volatile uint32_t morph_prof[8];
 extern volatile uint32_t morph_eprof[5];
 extern volatile uint32_t morph_emax[4];
 extern volatile uint32_t morph_ewst[5];
-extern uint32_t morph_bench_r[9];
-void morph_bench(void);
 static void load_readout(uint32_t now)
 {
 #ifndef PLAT_HOST
@@ -1823,23 +1827,6 @@ static void load_readout(uint32_t now)
         return;
     }
     if (now - last < 2000u) return;
-    {
-        static int benched;
-        if (!(benched++ % 3)) { /* (every third readout: beside the second core's load or not) */
-            void (*bf)(void) = PLAT_FAR(morph_bench);
-            bf();
-            char b[160] = "BENCH", m[12];
-            static const char *const BW[9] = {" LOOP ", " ADD ", " MUL ", " DIV ", " CVT ", " MUL4 ", " LDST ", " BR ", " TAB "};
-            for (int i = 0; i < 9; i++) {
-                text_cat(b, BW[i]);
-                int_text((int32_t)(morph_bench_r[i] * 100u / 1024u), m); /* ticks x100 an iteration (24 ticks a us) */
-                text_cat(b, m);
-            }
-            if (ann_on()) ann_say(b, 0, ANN_NOW);
-            last = now;
-            return;
-        }
-    }
     uint32_t d[4];
     uint32_t ed[4];
     for (int i = 0; i < 4; i++) d[i] = morph_prof[i] - base[i], base[i] = morph_prof[i];
@@ -1981,7 +1968,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "vspeed")) *got = st.vis[0];
     else if (!strcmp(what, "vreact")) *got = st.vis[1];
     else if (!strcmp(what, "vcolour")) *got = st.vis[2];
-    else if (!strncmp(what, "master", 6) && what[6] >= '0' && what[6] <= '4') *got = morph_master_get(what[6] - '0');
+    else if (!strncmp(what, "master", 6) && what[6] >= '0' && what[6] <= '7') *got = morph_master_get(what[6] - '0');
     else if (!strcmp(what, "machine")) *got = snap_l[focus()][L_MACHINE];
     else if (!strcmp(what, "gen")) *got = snap_l[focus()][L_GEN];
     else if (!strcmp(what, "hits")) *got = snap_l[focus()][L_HITS];

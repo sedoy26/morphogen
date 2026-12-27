@@ -1539,29 +1539,6 @@ static float (*eb)[256] = ebuf[0]; /* the ensemble's block writes here */
  * later, the first core free while the ensemble renders. What the ensemble reads of the rest is taken as its block
  * begins (ens_held, ens_tension, ens_activity), what it writes is its own (ebuf, ens_sick) */
 /* (ens_pending, ens_pframes, pipe_prev: at the top) */
-/* the chip's arithmetic, measured (the load readout's bench, once): ticks of 1024 iterations each */
-uint32_t morph_bench_r[9];
-static volatile float bench_y = .9999f;
-ENS_RAM void morph_bench(void)
-{
-    uint32_t (*const clk)(void) = morph_clock;
-    if (!clk) return;
-    float x = 1.0001f, a = 1.f, b = 2.f, c = 3.f, d = 4.f, y;
-    int n = 1024;
-    uint32_t t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = y; } morph_bench_r[0] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = x + y; } morph_bench_r[1] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = x * y; } morph_bench_r[2] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = y / x; } morph_bench_r[3] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = (float)(int)x + y; } morph_bench_r[4] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; a = a * y; b = b * y; c = c * y; d = d * y; } morph_bench_r[5] = clk() - t;
-    static float st[64];
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; st[i & 63] = st[(i + 7) & 63] * y + x; } morph_bench_r[6] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = x < y ? x + y : x - y; } morph_bench_r[7] = clk() - t;
-    t = clk(); for (int i = 0; i < n; i++) { y = bench_y; x = msin[i & 255] * y + x; } morph_bench_r[8] = clk() - t;
-    bench_y = a + b + c + d + x + st[3];
-    bench_y = .9999f;
-}
 volatile uint32_t morph_ewst[5]; /* the longest ensemble block: before, voices, after, voice-samples; its timbre */
 ENS_RAM static void ens_block(uint32_t frames)
 {
@@ -1570,11 +1547,12 @@ ENS_RAM static void ens_block(uint32_t frames)
     for (int k = 0; k < 4; k++) e0[k] = morph_eprof[k];
     int q = 0;
     ens_step = ens_step0;
-    for (int i = 0; i < (int)frames; i++) {
+    for (int k = 0; k < 5; k++)
+        for (int i = 0; i < (int)frames; i++) eb[k][i] = 0;
+    for (int i = 0; i < (int)frames;) {
         for (; q < stqn && stq_at[q] <= i; q++) ens_step = stq_step[q];
-        float L = 0, R = 0, sl = 0, sr_ = 0, rev = 0;
-        convergence_render(&L, &R, &sl, &sr_, &rev);
-        eb[0][i] = L, eb[1][i] = R, eb[2][i] = sl, eb[3][i] = sr_, eb[4][i] = rev;
+        const int to = q < stqn && stq_at[q] < (int)frames ? stq_at[q] : (int)frames; /* (a step begins a run) */
+        i += convergence_render(to - i, eb[0] + i, eb[1] + i, eb[2] + i, eb[3] + i, eb[4] + i);
     }
     ens_step = step;
     /* (its voices' states sane, decaying ones flushed: see morph_render's own check) */
@@ -2101,6 +2079,9 @@ void morph_render(float *out, int frames)
         }
         const float wash = pfx.g[PF_WASH];
         if (wash > 0) sendL += .4f * wash * L, sendR += .4f * wash * R, rev += .4f * wash * (L + R), space += (1 - space) * wash, feedback += (.8f - feedback) * wash;
+        const float hmore = maxf(ma.hk, 0), emore = maxf(ma.ek, 0); /* (MASTER 2's REVERB and ECHO past 50: all of the music into them) */
+        if (emore > 0) sendL += .35f * emore * L, sendR += .35f * emore * R, feedback += maxf(.62f - feedback, 0) * emore;
+        if (hmore > 0) rev += .22f * hmore * (L + R), space += (1 - space) * .6f * hmore;
         fxaccL += sendL;
         fxaccR += sendR;
         fxrev += rev;
@@ -2124,11 +2105,13 @@ void morph_render(float *out, int frames)
             dp = (dp + 1) & 8191;
             prevWetL = wetL;
             prevWetR = wetR;
-            wetL = dampL * (.4f + .9f * space);
-            wetR = dampR * (.4f + .9f * space);
+            if (master) ma_glide();
+            const float eg = (.4f + .9f * space) * (1 + minf(ma.ek, 0));
+            wetL = dampL * eg;
+            wetR = dampR * eg;
             fxaccL = fxaccR = fxrev = 0;
         }
-        hallacc += rev + (dampL + dampR) * .10f;
+        hallacc += rev + (dampL + dampR) * (.10f * (1 + minf(ma.ek, 0)));
         if (++hallphase == 2) {
             hallphase = 0;
             hall_tick(hallacc * .5f, space, (fxs[2] & (1 << 9)) != 0);
@@ -2139,6 +2122,8 @@ void morph_render(float *out, int frames)
         volume += (fxs[5] * .01f - volume) * .003f;
         float hb = hallphase * .5f, hallmix = fxs[6] * (.003f + .00016f * fxs[6]) * (.45f + .55f * space);
         if (wash > 0) hallmix += (maxf(hallmix, 1.f) - hallmix) * wash;
+        if (hmore > 0) hallmix += maxf(.9f - hallmix, 0) * hmore;
+        hallmix *= 1 + minf(ma.hk, 0);
         const float hm = fxs[6] * .01f, near = fx_near += (1 - .55f * hm * hm * hm - fx_near) * .002f; /* (over 10 ms: a scene, a knob: no step) */
         fx_hallmix += (hallmix - fx_hallmix) * .002f;
         if (waves) {

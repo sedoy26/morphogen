@@ -12,10 +12,12 @@
  *   peaks     held under the last limiter's cut
  *   width     over 300 Hz only, and measured too: the music's own sides raised, then, where a scene is nearly all middle, a
  *             scattered copy of the middle added to one side and taken from the other: in mono all of it cancels
+ *   warmth    under 800 Hz bent softly: overtones, nearer and fuller (WARMTH; 0, as it comes: none)
+ *   REVERB, ECHO  the scenes' own hall and echo (core.c), 50 as each scene has them: less under, more over, where a scene has none too
  *   level     quiet scenes and loud ones brought nearer (8 dB at most), over seconds
  * The measuring rests in silence, in a tail and while an effect is on (it would undo DIVE), and the sub steps back for it. AMOUNT 0: not a sample is changed. */
-enum { MA_LOWS, MA_HIGHS, MA_GLUE, MA_AMOUNT, MA_WIDTH, MA_N };
-static int ma_set[MA_N] = {50, 50, 50, 100, 50};
+enum { MA_LOWS, MA_HIGHS, MA_GLUE, MA_AMOUNT, MA_WIDTH, MA_REVERB, MA_ECHO, MA_WARMTH, MA_N };
+static int ma_set[MA_N] = {50, 50, 50, 100, 50, 50, 50, 0};
 #define MA_SUB 32
 #define MA_AP0 113
 #define MA_AP1 251
@@ -41,8 +43,9 @@ static struct {
     float pk;                       /* the peaks' follower */
     float gw, gx, dw, dx;           /* WIDTH: the sides' gain, the scattered middle's; their steps */
     float sl[2], ml[2], es, ew, as, aw; /* the sides and the middle over 300 Hz (two poles); energies, as above */
-    float scat[MA_AP0 + MA_AP1];      /* the scatter: two all-passes, 2.6 and 5.7 ms */
+    int16_t scat[MA_AP0 + MA_AP1];    /* the scatter: two all-passes, 2.6 and 5.7 ms */
     int a0, a1;
+    float hk, ek, wk;               /* REVERB and ECHO, -1 .. 1, WARMTH 0 .. 1, gliding */
     int n, scene, fresh;
 } ma;
 void morph_master(int i, int v) { if (i >= 0 && i < MA_N) ma_set[i] = bound(v, 0, 100); }
@@ -118,13 +121,20 @@ static void ma_step(float vol) /* every 32 samples: where the gains go next */
 static int ma_begin(void) /* a block: is there anything to do */
 {
     if (!ma_set[MA_AMOUNT] && ma.on < .001f) {
-        if (ma.on != 0) ma.on = ma.gl = ma.gp = ma.gh = ma.gs = ma.gc = ma.gw = ma.gx = 0;
+        if (ma.on != 0) ma.hk = ma.ek = ma.wk = ma.on = ma.gl = ma.gp = ma.gh = ma.gs = ma.gc = ma.gw = ma.gx = 0;
         return 0;
     }
-    if (!(absf(ma.lo[0]) + absf(ma.lo[1]) + absf(ma.md[0]) + absf(ma.md[1]) + absf(ma.hi[0]) + absf(ma.hi[1]) + absf(ma.o2) + absf(ma.sl[1]) + absf(ma.ml[1]) + absf(ma.scat[ma.a0]) + absf(ma.scat[MA_AP0 + ma.a1]) + ma.all + ma.env < 1e4f))
+    if (!(absf(ma.lo[0]) + absf(ma.lo[1]) + absf(ma.md[0]) + absf(ma.md[1]) + absf(ma.hi[0]) + absf(ma.hi[1]) + absf(ma.o2) + absf(ma.sl[1]) + absf(ma.ml[1]) + ma.all + ma.env < 1e4f))
         ma_reset();
     ma.on += (ma_set[MA_AMOUNT] * .01f - ma.on) * .1f;
     return 1;
+}
+static void ma_glide(void) /* every 4 samples (the echo's step) */
+{
+    const float am = ma_set[MA_AMOUNT] * .01f;
+    ma.hk += ((ma_set[MA_REVERB] - 50) * .02f * am - ma.hk) * .002f;
+    ma.ek += ((ma_set[MA_ECHO] - 50) * .02f * am - ma.ek) * .002f;
+    ma.wk += (ma_set[MA_WARMTH] * .01f * am - ma.wk) * .002f;
 }
 static void ma_tick(float *l, float *r, float vol) /* a sample */
 {
@@ -145,6 +155,10 @@ static void ma_tick(float *l, float *r, float vol) /* a sample */
     ma.ph = wrap(ma.ph + ma.inc);
     const float g = 1 + ma.gc;
     float x = a - s + w + ma.gp * pa + ma.gh * ha, y = b + s + w + ma.gp * pb + ma.gh * hb;
+    if (ma.wk > .001f) { /* the warmth: the more the louder, its level given back by the levelling */
+        const float d = (1 + 27 * ma.wk) * (1 + ma.gc), u = d * ma.md[0], v = d * ma.md[1], k = (1 + .7f * ma.wk) / d, e = .5f * ma.wk;
+        x += k * (soft(u) + e * u * u / (1 + u * u)) - ma.md[0], y += k * (soft(v) + e * v * v / (1 + v * v)) - ma.md[1];
+    }
     /* the width */
     const float sd = .5f * (x - y), mi = .5f * (x + y);
     ma.sl[0] += .0418f * (sd - ma.sl[0]), ma.sl[1] += .0418f * (sd - ma.sl[0] - ma.sl[1]);
@@ -152,9 +166,10 @@ static void ma_tick(float *l, float *r, float vol) /* a sample */
     const float su = sd - ma.sl[0] - ma.sl[1], mu = mi - ma.ml[0] - ma.ml[1];
     ma.es += su * su, ma.ew += mu * mu;
     ma.gw += ma.dw, ma.gx += ma.dx;
-    float *p0 = ma.scat + ma.a0, *p1 = ma.scat + MA_AP0 + ma.a1;
-    const float q0 = mu + .5f * *p0, t0 = *p0 - .5f * q0, q1 = t0 + .5f * *p1, t1 = *p1 - .5f * q1;
-    *p0 = q0, *p1 = q1;
+    int16_t *const p0 = ma.scat + ma.a0, *const p1 = ma.scat + MA_AP0 + ma.a1;
+    const float d0 = (float)*p0 * (1 / 16384.f), d1 = (float)*p1 * (1 / 16384.f);
+    const float q0 = mu + .5f * d0, t0 = d0 - .5f * q0, q1 = t0 + .5f * d1, t1 = d1 - .5f * q1;
+    *p0 = (int16_t)(clampf(q0, -1.99f, 1.99f) * 16384), *p1 = (int16_t)(clampf(q1, -1.99f, 1.99f) * 16384);
     if (++ma.a0 >= MA_AP0) ma.a0 = 0;
     if (++ma.a1 >= MA_AP1) ma.a1 = 0;
     const float wide = ma.gw * su + ma.gx * t1;

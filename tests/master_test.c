@@ -12,13 +12,13 @@ char *getenv(const char *); /* (stdlib.h: its signal() is a name of graphics.inc
 static float a[2 * N], b[2 * N];
 static int fails;
 static void check(const char *w, int ok, double v) { printf("  %s %s (%.2f)\n", ok ? "ok" : "FAIL", w, v), fails += !ok; }
-static int width = 50;
+static int width = 50, hall_ = 50, echo_ = 50, warm = 0;
 static void play(int s, int amount, float *o)
 {
     memset(&ma, 0, sizeof ma);
     morph_init(44100);
     for (int i = 0; i < 4; i++) morph_master(i, i == 3 ? amount : 50);
-    morph_master(4, width);
+    morph_master(4, width), morph_master(5, hall_), morph_master(6, echo_), morph_master(7, warm);
     morph_scene(s, 0);
     if (!morph_get(RUN)) morph_set(62, 0);
     for (int i = 0; i < N; i += 256) morph_block(256), memcpy(o + 2 * i, morph_audio(), 512 * sizeof(float));
@@ -92,6 +92,38 @@ int main(void)
     check("WIDTH 100: never more sides than middle (dB, the most)", widest < 3, widest);
     check("WIDTH 50: a narrow scene wider than without (dB, the least)", grew > 1, grew);
     check("in mono nothing goes missing (WIDTH 50 against 0, dB)", mono < 1.5, mono);
+    /* REVERB, ECHO: more is more left ringing once stopped, less is less; WARMTH: overtones, never over the top */
+    {
+        double left[5], top = 0, e0 = 0, d0 = 0;
+        static const int H[5] = {50, 0, 100, 50, 50}, E[5] = {50, 50, 50, 0, 100};
+        for (int s = 1; s < 24; s += 11)
+            for (int k = 0; k < 5; k++) {
+                morph_init(44100), morph_scene(s, 0);
+                for (int i = 0; i < 4; i++) morph_master(i, i == 3 ? 100 : 50);
+                morph_master(4, 50), morph_master(5, H[k]), morph_master(6, E[k]), morph_master(7, 0);
+                if (!morph_get(RUN)) morph_set(62, 0);
+                double e = 0, f = 0;
+                for (int i = 0; i < 172 * 6; i++) { morph_block(256); if (i > 172 * 4) for (int j = 0; j < 512; j++) e += morph_audio()[j] * morph_audio()[j]; }
+                morph_set(62, 0);
+                for (int i = 0; i < 172 * 3; i++) { morph_block(256); if (i > 172) for (int j = 0; j < 512; j++) f += morph_audio()[j] * morph_audio()[j]; }
+                left[k] = 10 * log10(f / e + 1e-12);
+                if (k == 4) {
+                    if (getenv("SHOW")) printf("%2d left ringing: as it is %.1f, REVERB 0 %.1f 100 %.1f, ECHO 0 %.1f 100 %.1f dB\n", s + 1, left[0], left[1], left[2], left[3], left[4]);
+                    check("REVERB 0 / 100: less, more left ringing (dB)", left[1] <= left[0] + .1 && left[2] > left[0] + 1, left[2] - left[1]);
+                    check("ECHO 0 / 100: the same (dB)", left[3] <= left[0] + .5 && left[4] > left[0] + .5, left[4] - left[3]);
+                }
+            }
+        for (int s = 0; s < 24; s += 5) {
+            warm = 0, play(s, 100, a), warm = 100, hall_ = 100, echo_ = 100, play(s, 100, b);
+            hall_ = echo_ = 50, warm = 100;
+            for (int i = 0; i < 2 * N; i++) top = fmax(top, fabs(b[i]));
+            play(s, 100, b), warm = 0;
+            for (int i = 2 * (N - 44100 * TAIL); i < 2 * N; i++) d0 += (a[i] - b[i]) * (a[i] - b[i]), e0 += a[i] * a[i];
+            if (getenv("SHOW")) printf("%2d WARMTH 100: loudness %.1f -> %.1f\n", s + 1, loudness(a), loudness(b));
+        }
+        check("everything at 100: never clipping (the peak)", top < .95, top);
+        check("WARMTH 100: heard (what it changes, dB)", 10 * log10(d0 / e0) > -17, 10 * log10(d0 / e0));
+    }
     /* off: not a sample changed by it, whatever its other knobs say */
     play(3, 0, a);
     memset(&ma, 0, sizeof ma), morph_init(44100), morph_master(0, 100), morph_master(1, 0), morph_master(2, 100), morph_master(3, 0), morph_scene(3, 0);

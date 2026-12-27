@@ -37,7 +37,8 @@ Everything now goes through a mastering chain that listens to each scene and cor
 - **Cleaner**: the last limiter no longer bends every sound, only the peaks.
 - **Even scenes**: the quietest and the loudest used to be about 9 dB apart. Now it is about 4.
 - **Wider**: narrow scenes open up on headphones and speakers, the bass stays in the middle, and in mono nothing goes missing.
-- **Yours to turn**: LOWS, HIGHS, GLUE and AMOUNT on the MASTER page (SEL + GLO, twice), WIDTH on MASTER 2 (once more). AMOUNT at 0 is the sound without it.
+- **Room to breathe**: the drifting voices are worked out sixteen samples at a time instead of one by one, with the same sound. The heaviest scenes had been coming close to the processor's limit.
+- **Yours to turn**: LOWS, HIGHS, GLUE and AMOUNT on the MASTER page (SEL + GLO, twice), WIDTH, REVERB, ECHO and WARMTH on MASTER 2 (once more). AMOUNT at 0 is the sound without it.
 
 ### Every scene its own cast
 

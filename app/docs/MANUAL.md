@@ -127,6 +127,9 @@ A tap turns one on, another tap turns it off. Hold the key longer and it lasts a
 | GLUE | How much it holds the loud and the quiet together. |
 | AMOUNT | The whole chain. 0 is off: turn it to hear the difference. |
 | WIDTH (MASTER 2) | How wide the stereo is. 50 opens narrow scenes, 100 is very wide, 0 leaves it alone. The bass stays in the middle. You hear it on headphones or two speakers. |
+| REVERB (MASTER 2) | The hall, for everything at once. 50 is each scene's own, 0 none, 100 a cathedral. |
+| ECHO (MASTER 2) | The same for the echo, in time with the tempo. |
+| WARMTH (MASTER 2) | A soft, tape-like colour on the lows and mids. 0 is none. |
 
 **The black keys, in NOTES and CHORDS,** act while you hold them. Many of them need layers A to C playing. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 
