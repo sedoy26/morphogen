@@ -368,7 +368,7 @@ static struct {
 } st = {0, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}};
 static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
 /* the visual world is one for the whole instrument (kept in every scene's slot of the session, alike): the scenes
- * change the sound, HOME + ALGORITHM the picture */
+ * change the sound, SELECT the picture */
 /* a world's number, a gone one's nearest left (13 was NEWTON: LIVING JULIA; 23 GYROID: CYCLIC CA): the numbers are in
  * the sessions, so the others keep theirs */
 static int world_of(int w)
@@ -1039,7 +1039,7 @@ static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .
     if (c->layer == 2) { /* the VISUALS page: the app's own */
         char t[16];
         if (c->id == 0) {
-            v = world_step(the_world(), v - the_world()); /* (round the worlds, as HOME + ALGORITHM) */
+            v = world_step(the_world(), v - the_world()); /* (round the worlds, as SELECT) */
             set_world(v);
         } else {
             v = clamp(v, 0, 100);
@@ -1283,22 +1283,21 @@ static void input(void)
     }
     if ((e = plat_enc(EN_SELECT)) != 0) {
         turned = 1;
-        int f = ((focus() + e) % 4 + 4) % 4;
-        post(C_SET, G_FOCUS, f);
-        app_say("LAYER", LAYER_NAME[f]);
-        if (btn >> B_SEL & 1u) ui.sel_used = 1;
+        if (btn >> B_SEL & 1u) {            /* SEL + SELECT: the layer the pages act on (SEL alone: its MIX) */
+            int f = ((focus() + e) % 4 + 4) % 4;
+            ui.sel_used = 1;
+            post(C_SET, G_FOCUS, f);
+            app_say("LAYER", LAYER_NAME[f]);
+        } else {                            /* the visual world */
+            int w = world_step(the_world(), e);
+            set_world(w);
+            app_say("WORLD", WORLDS[w]);
+        }
     }
     if ((e = plat_enc(EN_ALGO)) != 0) {
         turned = 1;
-        if (btn >> B_HOME & 1u) {           /* HOME + ALGORITHM: the visual world */
-            int w = world_step(the_world(), e);
-            ui.home_from = -1;
-            set_world(w);
-            app_say("WORLD", WORLDS[w]);
-        } else {
-            control_t c = {"GENERATOR", 1, L_GEN, 1, F_GEN};
-            turn(&c, e, -1);
-        }
+        control_t c = {"GENERATOR", 1, L_GEN, 1, F_GEN};
+        turn(&c, e, -1);
     }
     if ((e = plat_enc(EN_PRESET)) != 0) turned = 1, scene_select(e);
     for (k = 0; k < 4; k++)

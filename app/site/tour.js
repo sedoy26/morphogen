@@ -47,10 +47,8 @@
     { title: "Add a texture", text: "Press FX four times, to WAVES, then turn KNOB 1: surf, solar wind, a pulsar, whistlers. KNOB 2 is how loud.",
       ring: () => [Bt("FX"), K("KNOB1")], enter: () => { count = 0; },
       done: (e) => { if (e.press === "FX") { count++; note(count < 4 ? `FX: ${count} of 4` : "Now turn KNOB 1."); } return count >= 4 && (e.turn === E.KNOB1 || e.turn === E.KNOB2); } },
-    { title: "Change the picture", text: "Hold HOME and turn ALGORITHM. There are 36 worlds, all computed as you listen.",
-      ring: () => [Bt("HOME"), K("ALGORITHM")], help: ["Hold HOME for me", () => { latched |= 1 << B.HOME; syncButtons(); }],
-      leave: () => { if (latched & (1 << B.HOME)) { latched &= ~(1 << B.HOME); syncButtons(); } },
-      done: (e) => e.turn === E.ALGORITHM && (mask & (1 << B.HOME)) },
+    { title: "Change the picture", text: "Turn SELECT. There are 36 worlds, all computed as you listen.",
+      ring: () => [K("SELECT")], done: (e) => e.turn === E.SELECT },
     { title: "Bend it", text: "Hold a black key. Each one bends the music while it is down: double speed, reverse, freeze, everything into the echo.",
       ring: () => [2, 3, 4, 9].map((i) => keys[PANEL_BLACK_K[i]]), done: (e) => e.black },
   ];

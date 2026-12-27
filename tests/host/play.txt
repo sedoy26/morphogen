@@ -93,7 +93,9 @@ wait 60
 expect page 10
 tap HOME
 # focus A: the plain HOME page
+press SEL
 turn SELECT 1
+release SEL
 wait 60
 expect focus 0
 expect page 0
@@ -101,37 +103,35 @@ expect page 0
 turn K1 3
 wait 60
 expect dirty 1
-# every world draws (HOME + ALGORITHM)
-press HOME
-turn ALGO 1
+# every world draws (SELECT)
+turn SELECT 1
 wait 400
 shot world-a.png
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
 shot world-b.png
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 500
 shot world-mandelbrot.png
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
-turn ALGO 1
+turn SELECT 1
 wait 400
 shot world-c.png
-release HOME
 # the keys: scale notes on the focused layer, a black key's transformation, chord mode
 key w3 down
 wait 100

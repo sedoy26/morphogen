@@ -6,7 +6,7 @@
 import { startEmu, check, done } from "../base/tests/emu_harness.mjs";
 
 const B = { HOME: 6, PLAY: 10 };
-const ALGO = 1;
+const SELECT = 0;
 const dir = process.argv[2] || "app/build/emu";
 const emu = await startEmu(dir);
 const tap = (b) => { emu.send({ type: "buttons", mask: 1 << b }); emu.run(40); emu.send({ type: "buttons", mask: 0 }); emu.run(40); };
@@ -38,15 +38,11 @@ const softness = (fb) => {
 };
 const first = +(process.argv[3] || 0), last = process.argv[4] !== undefined ? +process.argv[4] : 99;
 for (let w = 0; w <= last; w++) {
-  {                                                // HOME + ALGORITHM: the next world
+  {                                                // SELECT: the next world
     hello();
     emu.run(100);
     said();
-    emu.send({ type: "buttons", mask: 1 << B.HOME });
-    emu.run(40);
-    emu.send({ type: "enc", role: ALGO, n: 1 });
-    emu.run(100);
-    emu.send({ type: "buttons", mask: 0 });
+    emu.send({ type: "enc", role: SELECT, n: 1 });
     emu.run(100);
     const s = said();
     const m = s.match(/WORLD\s+([A-Z ]+?)(?:\s{2,}|$|\s[^A-Z])/);

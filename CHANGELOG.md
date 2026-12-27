@@ -9,6 +9,8 @@
 - These eight fill the whole screen when nothing has been touched for six seconds. A touch brings the bars back.
 - PHOENIX, LYAPUNOV, TRICORN and KALEIDO are sharp while they move, and move calmly. PHOENIX's and TRICORN's finest
   threads show unbroken; KALEIDO's beads have clear colours and edges, and smaller ones appear as it dives.
+- SELECT turns through the visual worlds. The layer it used to choose is now SEL + SELECT: hold SEL and turn.
+  HOME + ALGORITHM does nothing of its own any more.
 
 ## 0.6.0
 

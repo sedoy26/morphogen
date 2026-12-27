@@ -9,7 +9,9 @@ wait 1500
 expect run 1
 expect step >5
 tap PLAY
+press SEL
 turn SELECT 1
+release SEL
 wait 50
 turn K1 2
 tap SAVE

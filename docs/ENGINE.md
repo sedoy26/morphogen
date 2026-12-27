@@ -195,14 +195,14 @@ is none.
 ILLUSION 2 holds WAVES' level and the three controls the new timbres share: DENSITY, TENSION, SPREAD (each used as the table says;
 50 by default).
 
-**The VISUALS page** (EDIT, then EDIT again): K1 WORLD (a detent a world, the same as HOME + ALGORITHM), K2 SPEED
+**The VISUALS page** (EDIT, then EDIT again): K1 WORLD (a detent a world, the same as SELECT), K2 SPEED
 (the pictures' clocks, a quarter at 0, as before at 50, 4x at 100), K3 REACT (the beats' flashes: none at 0, as before
 at 50, twice at 100), K4 COLOUR (the colours turned round the grey axis, brightness kept: 0 the world's own, 100 a full
 turn). For the whole instrument, like the world; SAVE keeps them (in the second store object).
 `tests/vistune_test.c` and `tests/host/visuals.txt` check them.
 
-Twenty-nine visual worlds, one shown for every scene: a scene change keeps the picture; hold HOME and turn ALGORITHM
-to choose another (MANDELBROT out of the box). A session keeps the world its scene showed when it was saved.
+Thirty-six visual worlds, one shown for every scene: a scene change keeps the picture; turn SELECT to choose
+another (MANDELBROT out of the box). A session keeps the world its scene showed when it was saved.
 
 Every picture is computed, none stored: a formula or a small simulation, its state in the screen's shared memory.
 

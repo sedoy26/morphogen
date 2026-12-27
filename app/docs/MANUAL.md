@@ -54,7 +54,7 @@ The [browser version](../emu/) walks you through these steps on the instrument i
 3. **Turn PRESETS.** That's another scene. While music plays, it comes in at the next bar.
 4. **Turn KNOB 1** on the first screen. On most scenes it is COHERENCE: high, the voices lock into one chord; low, they wander.
 5. **Press FX four times** to reach WAVES and turn KNOB 1 for a texture: surf, solar wind, a pulsar. KNOB 2 is how loud.
-6. **Hold HOME and turn ALGORITHM** for another picture.
+6. **Turn SELECT** for another picture.
 7. **Hold a black key** to bend the music while it is down.
 8. **Press SAVE** if you like where you ended up. SAVE is lit whenever there is something to keep.
 
@@ -70,8 +70,9 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 | --- | --- |
 | PLAY | Start and stop. SEL + PLAY silences every note. |
 | PRESETS | The scene, 1 to 24. |
-| SELECT | The layer the pages act on: A, B, C or D. D is usually the ensemble. |
-| ALGORITHM | How that layer makes its notes. HOME + ALGORITHM picks the picture. |
+| SELECT | The picture: 36 visual worlds. |
+| SEL + SELECT | Hold SEL and turn: the layer the pages act on, A, B, C or D. D is usually the ensemble. |
+| ALGORITHM | How that layer makes its notes. |
 | HOME | The first page. Again: MACROS, then DIRECTOR. |
 | SEQ | PULSE, FIGURE, PHRASES, LINES, CYCLE. On layers A to C: SEQUENCE, LINES. |
 | FX | EFFECTS, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS. |
@@ -253,7 +254,7 @@ Press FX to step through these pages.
 
 ![The VISUALS page over the world APOLLONIAN](img/visuals.png "VISUALS: EDIT, twice")
 
-Hold HOME and turn ALGORITHM to choose one of 36 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures, flights over alien land, a black hole. Each is computed while you listen and moved by the music.
+Turn SELECT to choose one of 36 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures, flights over alien land, a black hole. Each is computed while you listen and moved by the music.
 
 Eight of them (LIVING JULIA, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
 
@@ -276,7 +277,7 @@ Six effects go over any world. Hold HOME and press:
 
 ## 10. Sequencing the other layers
 
-Layers A, B and C are pattern layers: bass, chords, lines, rhythm. Turn SELECT to reach one. SEL + a white key (1 to 4) turns a layer on or off.
+Layers A, B and C are pattern layers: bass, chords, lines, rhythm. Hold SEL and turn SELECT to reach one. SEL + a white key (1 to 4) turns a layer on or off.
 
 ![The mixer page](img/mixer.png "SEL alone: levels")
 

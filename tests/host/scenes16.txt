@@ -14,7 +14,9 @@ expect scene 23
 turn PRESET -11
 wait 100
 expect scene 12
+press SEL
 turn SELECT 1
+release SEL
 wait 50
 turn K1 5
 wait 100

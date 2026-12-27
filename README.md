@@ -30,7 +30,7 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 3. Turn **PRESETS**. The next scene comes in at the bar.
 4. Turn **KNOB 1**: how together the voices are.
 5. Press **FX** four times and turn KNOB 1 for a texture.
-6. Hold **HOME** and turn **ALGORITHM** for another world.
+6. Turn **SELECT** for another world.
 7. Hold a **black key** to bend it all.
 
 | ![DEEP CURRENT](app/docs/img/home.png) | ![Timbres](app/docs/img/timbre.png) | ![Waves](app/docs/img/waves.png) | ![The director](app/docs/img/director.png) |

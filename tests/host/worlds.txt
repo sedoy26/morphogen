@@ -1,116 +1,114 @@
-# every visual world drawn, a screenshot each (HOME + ALGORITHM), while the ensemble plays
+# every visual world drawn, a screenshot each (SELECT), while the ensemble plays
 wait 600
 tap PLAY
 wait 3000
-press HOME
 wait 1500
 shot world-0.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-1.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-2.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-3.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-4.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-5.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-6.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-7.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-8.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-9.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-10.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-11.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-12.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-13.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-14.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-15.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-16.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-17.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-18.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-19.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-20.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-21.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-22.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-23.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-24.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-25.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-26.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-27.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-28.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-29.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-30.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-31.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-32.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-33.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-34.png
-turn ALGO 1
+turn SELECT 1
 wait 1500
 shot world-35.png
-turn ALGO 1
-release HOME
+turn SELECT 1
 expect dropped 0
 expect sick 0
