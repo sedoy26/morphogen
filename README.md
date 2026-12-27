@@ -18,7 +18,7 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 | **16 timbres** | choirs, glass and bowed strings, granular clouds, plucked strings, a blown tube, wavetables, 16-partial additive, Xenakis's stochastic synthesis |
 | **Four instruments under the keys** | a piano keyboard that plays the layer you select: three machines out of sixteen, and a sound of the keys' own, others in every scene |
 | **Six effects to play** | DIVE, CRUSH, GATE, RING, WASH and RADIO, over everything, on SEL + OP1 to OP6 |
-| **A mastering chain** | that listens to each scene: bass where it was missing, highs that sit in the mix, scenes of even loudness |
+| **A mastering chain** | that listens to each scene: bass that even a small speaker plays, calm highs, scenes of even loudness |
 | **8 textures** | surf, solar wind, a pulsar, whistlers, aurora, a deep drone, glass rain, a magnetar |
 | **36 visual worlds** | flights over alien land, a black hole, endless fractal dives, slime mould, sand on a plate, hyperbolic tilings, impossible figures, all computed live and moved by the music |
 | **A director** | that plays the long arc, from stillness to fracture and back |

@@ -62,7 +62,7 @@ The [browser version](../emu/) walks you through these steps on the instrument i
 
 ## 3. The screen and the controls
 
-The top line shows the scene, where the tempo comes from (INT is the FM-1's own), the tempo, and RUN while it plays. The picture is in the middle. At the bottom is the current page: its name, the layer it acts on, the chord playing now, and four values. KNOB 1 to KNOB 4 change those four.
+The top line shows the scene, where the tempo comes from (INT is the FM-1's own clock, EXT an outside one, WAIT an outside one that has gone quiet), the tempo, and RUN while it plays. The picture is in the middle. At the bottom is the current page: its name, the layer it acts on, the chord playing now, and four values. KNOB 1 to KNOB 4 change those four.
 
 Turn a knob slowly for single steps. Spin it and the steps grow, so one quick spin crosses the whole range.
 
@@ -118,12 +118,12 @@ The KEYS page sets how your notes start and end with layer D selected, from 1 ms
 
 A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it, its key glows, and the picture plays along: DIVE sways it, RING splits its colours. SEL + PLAY ends them all. They are not saved.
 
-**The master.** Everything goes through one mastering chain at the end. It listens to the scene and corrects it: lows and highs balanced like a finished record, a soft bass note under scenes that have none, a gentle compressor, quiet scenes brought nearer to loud ones. Its page is MASTER (SEL + GLO, twice), one for all scenes:
+**The master.** Everything goes through one mastering chain at the end. It listens to the scene and corrects it: fuller lows that a small speaker plays too, calmer upper mids and highs, a soft bass note under scenes that have none, a gentle compressor, quiet scenes brought nearer to loud ones. Its page is MASTER (SEL + GLO, twice), one for all scenes:
 
 | Knob | What it does |
 | --- | --- |
 | LOWS | More or less bass than the chain would choose. 50 is its own choice. |
-| HIGHS | The same for the highs. |
+| HIGHS | The same for the upper mids and the highs. Turn it down if a scene is too sharp for you. |
 | GLUE | How much it holds the loud and the quiet together. |
 | AMOUNT | The whole chain. 0 is off: turn it to hear the difference. |
 
