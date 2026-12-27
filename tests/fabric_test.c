@@ -33,6 +33,7 @@ static int setup(int scene, int t, int a, int d, int s, int r)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     if (morph_get(RUN)) morph_set(62, 0);
     int l = ens_layer();
     if (t >= 0) lp[l][MACHINE] = t;
@@ -299,6 +300,7 @@ static void pulse_setup(int scene, int rate, int len, int dens, int level, int s
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     cfg[SWING] = 0;
     if (!morph_get(RUN)) morph_set(62, 0);
     int val[8] = {rate, len, dens, level, shape, span, stray, acc};
@@ -473,6 +475,7 @@ static void pulse_test(void)
         for (int k = 0; k < 2; k++) {
             morph_init(44100);
             morph_scene(sc, 0);
+            fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
             if (!k) morph_set(70 + FX_PLEVEL, 0);
             if (!morph_get(RUN)) morph_set(62, 0);
             pul_force = -9;
@@ -754,6 +757,7 @@ static void share_test(void)
     for (int i = 0; i < 4; i++) {
         morph_init(44100);
         morph_scene(SC[i], 0);
+        fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
         morph_set(61, 6);
         morph_set(66, 1);
         if (!cfg[RUN]) morph_set(62, 0);

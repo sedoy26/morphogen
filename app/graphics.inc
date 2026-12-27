@@ -229,30 +229,6 @@ static void drawseg(int y, Seg *s)
         blendpx(x, s->c, sat(s->w + .5f - d));
     }
 }
-/* Perspective checker tunnel: inverse polar texture mapping, smoothly curved
- * centreline, analytic footprint filtering and distance fog. */
-static Ink tunnel(float x, float y, float t, float e, float c)
-{
-    float X = x - 120 - (10 + 16 * c) * vs(y * .016f + t * .33f),
-          Y = y - 120 - (7 + 12 * c) * vc(x * .018f - t * .27f);
-    float r = rootf(X * X + Y * Y + 12);
-    float a = anglef(Y, X);
-    float z = (132 + 26 * e) / r;
-    float u = a * 1.90986f + .30f * z + .22f * vs(z * .65f + t * .42f) + t * .13f;
-    float v = z * 2.15f - t * .48f;
-    float fwU = (1.95f + .45f * z) / r, fwV = 310.f / (r * r);
-    float p = stripe(u, fwU), q = stripe(v, fwV);
-    float ch = p + q - 2 * p * q;
-    float band = fract(v / 3 + .21f);
-    float red = sat((.38f - band) * 24) * sat(band * 24);
-    Ink pale = mix(ink(241, 233, 206), ink(246, 55, 26), red);
-    Ink col = mix(ink(13, 17, 19), pale, ch);
-    float fog = sat((r - 5) / 48);
-    float lit = (.43f + .57f * fog) * (.74f + .26f * vc(a - 1.1f));
-    float seam = (1 - linecov(fract(v) - .5f, .46f, maxf(.015f, fwV * .5f))) * .13f;
-    col = light(col, lit + seam);
-    return mix(ink(5, 7, 9), col, fog);
-}
 /* Terrain: a true projected height field. 40 depth slices, 120 sampled columns.
  * Near surfaces occlude far surfaces; per-slice slope lighting and atmospheric fog. */
 
@@ -1382,6 +1358,7 @@ static Ink fract_palette(float u, int julia)
 #include "deep.inc"
 static float px_gain; /* the hits' light over the picture (each row's: morph_begin) */
 #include "worlds.inc"
+#include "tunnel.inc"
 #include "quick.inc"
 /* Two-bit native-pixel density map fits the existing scratch union. */
 #define ifsmap scratch.fractal /* (CLIFFORD: scratch.clifford.shown, the same bytes) */
@@ -1627,7 +1604,7 @@ static Ink cliffordpixel(int x, int y, float c)
     Ink col = aurora(.40f + .30f * d + .2f * c + .25f * music_chord());
     return mix(ink(3, 5, 12), col, sat(d * 1.3f));
 }
-/* spaces.inc (LIVING JULIA, the lands, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) */
+/* spaces.inc (HALOS, the lands, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) */
 static int sp_world(int w);
 static void sp_prep(int world, float e, float c);
 static void sp_row(int y, uint16_t *out);
@@ -1786,7 +1763,6 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             if (morph_need && !morph_need[x]) continue;
             Ink a;
             switch (world) {
-            case 0: a = tunnel(x + .5f, y + .5f, t, e, c); break;
             case 1: a = terrain(x, y, t, e); break;
             case 4: a = matter(x, y, t, e, c); break;
             case 3: a = attractor_px(x, y, c); break;

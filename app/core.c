@@ -112,11 +112,13 @@ enum { HALL_SIZE, HALL_DAMP, HALL_MIX, DLY_TIME, DLY_FDBK, HALL_MOD, FX_HAAS, FX
        FX_OLD10, FX_T1, FX_T2, FX_T3, FX_ELR, FX_ELD, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
        FX_FSHAPE, FX_FSPAN, FX_FSTRAY, FX_FACCENT, FX_HOFTEN, FX_HLEN, FX_HRANGE, FX_HANSWER, FX_SPE, FX_SPH, FX_SKE,
        FX_SKH,
-       /* the MACROS, the director, the lines (director.inc, ensemble.inc); one spare; each layer's second LFO: its
+       /* the MACROS, the director, the lines (director.inc, ensemble.inc); the lead's sound; each layer's second LFO: its
         * rate, depth, shape, target */
        FX_DENS, FX_MEM, FX_TENS, FX_DIR, FX_DSTATE, FX_DPACE, FX_DDEPTH, FX_SECOND, FX_SIL, FX_LANES, FX_VARY, FX_L2 = 48,
        /* WAVES (waves.inc): the texture's kind, level, motion, tone */
-       FX_WAVE = FX_L2 + 16, FX_WLEVEL, FX_WMOTION, FX_WTONE, FXP_N };
+       FX_WAVE = FX_L2 + 16, FX_WLEVEL, FX_WMOTION, FX_WTONE, FXP_N,
+       /* the keys' own timbre, and the lead's (the pulse and the phrases): 0 the ensemble's, 1 .. 16 one of the sixteen */
+       FX_KSND = FX_OLD10, FX_LSND = FX_VARY + 1 };
 static int fxp[FXP_N];
 static void layer_defaults(int *p)
 {
@@ -152,7 +154,7 @@ static void fx_defaults(void)
 static int fx_hi(int i)
 {
     if (i >= FX_WAVE) return i == FX_WAVE ? 8 : 100;
-    if (i == FX_OLD10) return 0; /* (was CONTINUITY) */
+    if (i == FX_KSND || i == FX_LSND) return 16; /* (KSND was CONTINUITY's) */
     if (i >= FX_L2) return i % 4 == 0 ? 200 : i % 4 == 1 ? 100 : i % 4 == 2 ? 3 : LFO_TARGETS - 1;
     if (i == FX_KA || i == FX_KD || i == FX_KR || i == FX_ELR) return 200;
     if (i == FX_ELD) return 100;
@@ -703,7 +705,7 @@ void morph_layer_set(int l, int p, int val)
     if (l < 0 || l > 3 || p < 0 || p >= LPARAMS) return;
     int hi = 100, lo = 0;
     switch (p) {
-    case MACHINE: hi = 15; break; /* the ensemble's 16 timbres; a synth layer plays machine min(m, 7) */
+    case MACHINE: hi = 15; break; /* the ensemble's 16 timbres; a synth layer's 16 machines */
     case GEN: hi = 10; break; /* (10: MOTIF) */
     case MODE: hi = 3; break;
     case LENGTH:
@@ -1132,7 +1134,8 @@ static void advance(void)
         }
         cursor[l] = d;
         if (fxmask & (1 << 6)) d = 6 - d;
-        int machine = p[MACHINE] > 7 ? 7 : p[MACHINE], dur = (int)(beat * morph_gate_beats(p[GATE])), bar = (pos / 16) % 8;
+        const int machine = p[MACHINE] & 15, low = machine == 0 || machine == 8, up = 12 * (bound(p[OCTAVE], 0, 4) - 2); /* (OCTAVE: the part's register) */
+        int dur = (int)(beat * morph_gate_beats(p[GATE])), bar = (pos / 16) % 8;
         int vel = 68 + (int)(rv % 17) + (k % 4 == 0 ? 11 : 0);
         if (lanes) {
             int a = pos % lane_v[l] * 3 % lane_v[l], b = pos % lane_g[l] * 2 % lane_g[l];
@@ -1161,32 +1164,33 @@ static void advance(void)
                 int n = 48 + cfg[ROOT] + degree(cfg[CHORD] + degrees[j]);
                 n = voiced(n, chordnotes[j] ? chordnotes[j] : centers[j], 48 + j * 4, 68 + j * 4);
                 chordnotes[j] = n;
-                note(n, l, vel - 8 - j * 4, machine == 6 ? dur * 4 : dur * 2, 0);
+                note(n + up, l, vel - 8 - j * 4, machine == 6 ? dur * 4 : dur * 2, 0);
             }
         } else if (machine == 3 && g == 5) { /* held chord bed: three slow-moving, complementary notes. */
             int degs[3] = {0, 4, 6};
             for (int j = 0; j < 3; j++) {
                 int n = 48 + cfg[ROOT] + degree(cfg[CHORD] + degs[j]);
                 n = voiced(n, 55 + j * 6, 48 + j * 4, 68 + j * 4);
-                note(n, l, 58 - j * 4, beat * 7, 0);
+                note(n + up, l, 58 - j * 4, beat * 7, 0);
             }
         } else {
             int n;
-            if (machine == 0) {
+            if (low) {
                 if (k % 4 == 0 || k == 0)
                     d = 0;
                 else if (d != 0 && d != 4 && d != 2)
                     d = 4;
                 n = voiced(36 + cfg[ROOT] + degree(cfg[CHORD] + d), 43, 33, 55);
+                if (machine == 8) n = voiced(n, 34, 28, 40);
             } else {
                 if (k % 4 == 0) d = (d / 2) * 2;
                 n = 60 + cfg[ROOT] + degree(cfg[CHORD] + d);
                 n = voiced(n, 68 + (p[RANGE] - 1) * 3, 57, 79 + (p[RANGE] - 1) * 4);
                 if (machine == 2 && bar >= 4 && k == 11 && p[RANGE] > 1) n = bound(n + 12, 0, 90);
             }
-            note(n, l, vel,
+            note(bound(n + up, 21, 108), l, vel,
                  machine == 3   ? beat * 3
-                 : machine == 0 ? dur + (k % 4 == 0 ? beat / 8 : 0)
+                 : low ? dur + (k % 4 == 0 ? beat / 8 : 0)
                                 : dur + (k % 4 == 3 ? beat / 5 : 0),
                  0);
         }
@@ -1614,11 +1618,12 @@ ENS_INL static float saw1(float p, float dt, float idt) /* saw, its division don
     }
     return s;
 }
+static const float MACHINE_G[8] = {.46f, .27f, .26f, .20f, .34f, .42f, .21f, .42f}; /* (KICK .. HAT: as loud as the others) */
 static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)[256], int at)
 {
     Voice *const w = &v[k];
     const int *const p = lp[w->layer];
-    const int m = p[MACHINE] > 7 ? 7 : p[MACHINE], age0 = w->age + 1;
+    const int m = p[MACHINE] & 15, age0 = w->age + 1;
     const float inv_sr = 1.f / sr;
     float e[VRUN], z[VRUN];
     {   /* the envelope: held for the gate's samples, then let go (shed by the load governor: a 3 ms fade) */
@@ -1636,7 +1641,7 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
     if (c->off && !w->manual) return;
     const int *const l2 = &fxp[FX_L2 + 4 * w->layer], ta = p[LFO_TARGET], tb = l2[3];
 #define LFO_ON(t) ((ta == (t) ? lfo : 0) + (tb == (t) ? lfo2 : 0)) /* what the two LFOs move target t by, -1 .. 1 (each) */
-    const float lfo2 = .5f * (c->b0 + c->b1), slow = c->slow, lfo = .5f * (c->lfo0 + c->lfo1), fall = (m == 5 ? 5.f : m == 1 ? 7.f : 12.f) * inv_sr;
+    const float lfo2 = .5f * (c->b0 + c->b1), slow = c->slow, lfo = .5f * (c->lfo0 + c->lfo1), fall = (m == 5 || m == 9 ? 5.f : m == 1 ? 7.f : m == 13 ? 26.f : m == 15 ? 45.f : 12.f) * inv_sr;
     const float tr0 = 1 / (1 + age0 * fall), tr1 = 1 / (1 + (age0 + n) * fall), in = n == VRUN ? 1.f / VRUN : 1.f / n;
     const float dtr = (tr1 - tr0) * in;
     float idx = .12f + (cfg[COLOR] + p[INDEX]) * .006f + .2f * md_v[MD_BRI];
@@ -1651,7 +1656,7 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
     if (inc * ratio > most) ratio = most / inc;
     idx = clampf(idx, .04f, 1.3f);
     const float iq = inc * ratio, ir = inc * (1 + det * .00033f), iu = inc * .5f * (1 - det * .00013f);
-    const float dt = clampf(inc, .000001f, .48f), idt = m == 0 || m == 3 || m == 6 ? 1 / dt : 0;
+    const float dt = clampf(inc, .000001f, .48f), idt = m == 0 || m == 3 || m == 6 || m == 10 || m == 12 ? 1 / dt : 0;
     float P = w->p, Q = w->q, R = w->r, U = w->u, F = w->filter, tr = tr0;
     switch (m) {
     case 0: { /* warm bass: alias-reduced saw, sub, envelope-driven resonant two-pole filter. */
@@ -1726,6 +1731,110 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
             z[s] = F * 1.3f;
         }
         break;
+    case 8: { /* KICK: a sine falling onto its note, driven; FEEDBACK how far it falls, INDEX the drive */
+        const float far = 1.5f + back_p * .05f, d0 = 1 / (1 + age0 * 55 * inv_sr), d1 = 1 / (1 + (age0 + n) * 55 * inv_sr);
+        float drop = inc * (1 + far * d0 * d0);
+        const float dd = (inc * (1 + far * d1 * d1) - drop) * in, push = 1.1f + 1.6f * idx;
+        for (int s = 0; s < n; s++, tr += dtr, drop += dd) {
+            P = step1(P + minf(drop, .4f));
+            z[s] = soft(sn1(P) * push) * tr * tr;
+        }
+        break;
+    }
+    case 9: { /* BELL: struck metal, partials in no simple ratio (RATIO: which metal), the high ones gone first */
+        static const float M[4][3] = {{2.756f, 5.404f, 8.933f}, {2.f, 3.01f, 4.23f}, {1.52f, 3.46f, 6.31f}, {2.09f, 2.56f, 4.86f}};
+        const float *q = M[(p[RATIO] - 1) & 3];
+        const float a1 = inc * q[0] < .45f ? .55f * idx + .28f : 0, a2 = inc * q[1] < .45f ? .55f * idx + .12f : 0, a3 = inc * q[2] < .45f ? .5f * idx : 0;
+        const float i1 = minf(inc * q[0], .49f), i2 = minf(inc * q[1], .49f), i3 = minf(inc * q[2], .49f);
+        for (int s = 0; s < n; s++, tr += dtr) {
+            const float t2 = tr * tr;
+            P = step1(P + inc), Q = step1(Q + i1), R = step1(R + i2), U = step1(U + i3);
+            z[s] = .46f * sn1(P) + a1 * sn1(Q) * tr + a2 * sn1(R) * t2 + a3 * sn1(U) * t2 * t2;
+        }
+        break;
+    }
+    case 10: { /* CHIP: a pulse wave, thin to square (FEEDBACK), its width breathing, a filter that opens with INDEX */
+        const float wide = clampf(.5f - back_p * .0042f + .06f * slow, .06f, .94f), cut = clampf(.03f + .40f * idx * idx + .10f * idx * tr0, .02f, .9f);
+        for (int s = 0; s < n; s++) {
+            P = step1(P + inc);
+            const float x = .5f * (saw1(P, dt, idt) - saw1(step1(P + wide), dt, idt));
+            F += cut * (x - F);
+            z[s] = F;
+        }
+        break;
+    }
+    case 11: { /* FLUTE: a soft tone in a breath of noise rung at its pitch (FEEDBACK: more breath), a vibrato that comes late */
+        const float late = minf(1, age0 * inv_sr * 1.6f), vib = 1 + .0045f * late * sn(age0 * inv_sr * 5.1f);
+        const float i1 = inc * vib, f = clampf(6.2831853f * i1, .002f, .9f), air = .22f + back_p * .012f, over = .10f + .50f * idx;
+        float B = w->filter2;
+        for (int s = 0; s < n; s++) {
+            P = step1(P + i1);
+            uint32_t h = (uint32_t)(ph + s) * 1664525u + (uint32_t)k * 1013904223u;
+            h ^= h >> 13;
+            const float x = (float)(h & 65535) / 32768.f - 1;
+            F += f * B;
+            B += f * (x - F - .09f * B);
+            const float a = sn1(P);
+            z[s] = (.55f * a + over * (2 * a * a - 1) * .5f + .3f * over * a * (4 * a * a - 3) + air * B) * (1 - .5f * tr0);
+        }
+        w->filter2 = B;
+        break;
+    }
+    case 12: { /* VOX: a buzz through a mouth: two formants, RATIO the vowel it leans to, moving from one to the next */
+        static const float A1[6] = {730, 570, 300, 440, 530, 270}, A2[6] = {1090, 840, 870, 1020, 1840, 2290};
+        const float at = clampf((p[RATIO] - 1) * .7f + 1.3f * slow + 1.6f * (tr0 - .5f) * idx, 0, 4.999f);
+        const int a = (int)at;
+        const float b = at - a, w1 = 6.2831853f * inv_sr;
+        const float f1 = clampf((A1[a] + (A1[a + 1] - A1[a]) * b) * w1, .005f, .9f), f2 = clampf((A2[a] + (A2[a + 1] - A2[a]) * b) * w1, .005f, .9f);
+        float l1 = F, b1 = w->filter2, l2 = w->noise, b2 = w->fb;
+        for (int s = 0; s < n; s++) {
+            P = step1(P + inc), R = step1(R + ir);
+            const float x = .5f * (saw1(P, dt, idt) + saw1(R, dt, idt));
+            l1 += f1 * b1, b1 += f1 * (x - l1 - .14f * b1);
+            l2 += f2 * b2, b2 += f2 * (x - l2 - .12f * b2);
+            z[s] = .30f * b1 + (.12f + .16f * idx) * b2 + .10f * l1;
+        }
+        F = l1, w->filter2 = b1, w->noise = l2, w->fb = b2;
+        break;
+    }
+    case 13: { /* SNARE: a short skin tone under a burst of soft noise (FEEDBACK: more of it), INDEX its brightness */
+        const float air = .25f + back_p * .009f, cut = clampf(.10f + .30f * idx, .05f, .6f);
+        float N = w->noise;
+        for (int s = 0; s < n; s++, tr += dtr) {
+            P = step1(P + minf(inc * .5f * (1 + .6f * tr), .4f));
+            uint32_t h = (uint32_t)(ph + s) * 1664525u + (uint32_t)k * 1013904223u;
+            h ^= h >> 13;
+            N += cut * ((float)(h & 65535) / 32768.f - 1 - N);
+            F += .03f * (N - F);
+            z[s] = (.8f * sn1(P) * tr + air * (N - F) * 1.6f) * tr;
+        }
+        w->noise = N;
+        break;
+    }
+    case 14: { /* ORGAN: drawbars (INDEX pulls the upper ones), a turning speaker, a knock at the start (FEEDBACK) */
+        const float spin = 1 + .0025f * sn(age0 * inv_sr * 5.7f), io = inc * spin, up = .55f * idx, knock = back_p * .006f;
+        const float hi = 6 * inc < .45f ? 1 : 0;
+        for (int s = 0; s < n; s++, tr += dtr) {
+            P = step1(P + io), U = step1(U + io * .5f);
+            z[s] = .42f * sn1(U) + .55f * sn1(P) + .38f * sn(3 * P) + up * sn(2 * P) + hi * (.6f * up * sn(4 * P) + .35f * up * sn(6 * P)) + knock * tr * tr * sn(3 * P);
+        }
+        break;
+    }
+    case 15: { /* HAT: three tones out of tune with everything, ringed together, and soft noise; the low end taken off */
+        const float base = clampf(.045f + inc * 1.7f, .05f, .16f), i1 = base, i2 = base * 1.47f, i3 = base * 1.83f, cut = clampf(.25f + .45f * idx, .1f, .8f);
+        float N = w->noise;
+        for (int s = 0; s < n; s++, tr += dtr) {
+            P = step1(P + i1), Q = step1(Q + i2), R = step1(R + i3);
+            uint32_t h = (uint32_t)(ph + s) * 1664525u + (uint32_t)k * 1013904223u;
+            h ^= h >> 13;
+            const float x = .55f * sn1(P) * sn1(Q) + .35f * sn1(R) + .35f * ((float)(h & 65535) / 32768.f - 1);
+            N += cut * (x - N);
+            F += .12f * (N - F);
+            z[s] = (N - F) * tr;
+        }
+        w->noise = N;
+        break;
+    }
     default: {
         const float soften = .015f + idx * .065f;
         float N = w->noise;
@@ -1756,7 +1865,7 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
     }
     /* the level and the sides at the run's ends */
     float g0 = w->manual ? c->m0 : c->g0, g1 = w->manual ? c->m1 : c->g1;
-    const float own = m == 0 ? .33f : m == 1 || m == 6 ? .13f : m == 3 ? .115f : .20f;
+    const float own = m == 0 ? .33f : m == 1 || m == 6 ? .13f : m == 3 ? .115f : m < 8 ? .20f : MACHINE_G[m - 8];
     g0 *= own, g1 *= own;
     if (!w->manual && (m == 1 || m == 2 || m == 4 || m == 5)) g0 *= .38f + .62f * tr0, g1 *= .38f + .62f * tr1;
     if (ta == 2) g0 *= 1 - .4f * c->lfo0, g1 *= 1 - .4f * c->lfo1;

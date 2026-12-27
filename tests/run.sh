@@ -94,6 +94,10 @@ echo "== the fractal cameras: smooth, and on the detail (-O2)"
 cc -O2 -ffp-contract=off tests/camera_test.c -o "$OUT/camera_test" -lm
 "$OUT/camera_test" | tee "$OUT/camera.log" | tail -1
 grep -q "camera: all ok" "$OUT/camera.log" || { cat "$OUT/camera.log"; fail camera; }
+echo "== who plays what: the keys, the lead, the machines, the casts (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sounds_test.c -o "$OUT/sounds_test" -lm
+"$OUT/sounds_test" | tee "$OUT/sounds.log" | tail -1
+grep -q "sounds: all ok" "$OUT/sounds.log" || { cat "$OUT/sounds.log"; fail sounds; }
 echo "== the ensemble's sound (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sound_test.c \
    -o "$OUT/sound_test" -lm
@@ -167,6 +171,9 @@ PYEOF
     gunzip -c tests/host/v6.img.gz > "$HO/v6.img"
     "$1" tests/host/v6load.txt "$HO" > "$HO/v6load.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/v6load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v6load.log" | head; fail "version-6 session"; }
+    gunzip -c tests/host/v7.img.gz > "$HO/v7.img"
+    "$1" tests/host/v7load.txt "$HO" > "$HO/v7load.log" 2>&1 || true
+    grep -q "FAIL\|ERROR\|runtime error" "$HO/v7load.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/v7load.log" | head; fail "version-7 session"; }
     echo "  ok   a version-5 session loads"
     "$1" tests/host/corrupt-b.txt "$HO" > "$HO/corrupt-b.log" 2>&1 || true
     grep -q "FAIL\|ERROR\|runtime error" "$HO/corrupt-b.log" && fail "damaged flash"

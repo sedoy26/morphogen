@@ -77,7 +77,7 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 | SEQ | PULSE, FIGURE, PHRASES, LINES, CYCLE. On layers A to C: SEQUENCE, LINES. |
 | FX | EFFECTS, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS. |
 | EDIT | TIMBRE (SOUND on layers A to C), then VISUALS. |
-| ENV | BREATH (ENVELOPE on layers A to C), then KEYS. |
+| ENV | BREATH (ENVELOPE on layers A to C), then KEYS, then SOUNDS. |
 | LFO | TONE, LFO 1, LFO 2. On layers A to C: LFO, LFO 2. |
 | GLO | HARMONY. SEL + GLO: SETUP. |
 | SEL | VOICES (MIXER on layers A to C). Hold it for the second functions. |
@@ -92,7 +92,7 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 
 ## 4. Playing the keys
 
-The white keys play the scene's scale over three octaves, in the ensemble's own timbre and tuning. They sound with the music stopped too.
+The white keys play the scene's scale over three octaves, in the ensemble's tuning and in a sound of their own, another in every scene. They sound with the music stopped too.
 
 While you hold keys, the voices pull together onto your chord. With **ARP** lit, your keys feed the pulse instead: hold a chord and it plays figures from it.
 
@@ -101,6 +101,8 @@ While you hold keys, the voices pull together onto your chord. With **ARP** lit,
 ![The KEYS page: attack, decay, sustain and release](img/keys.png "KEYS: ENV, pressed twice")
 
 The KEYS page sets how your notes start and end, from 1 ms to about a minute.
+
+**SOUNDS** (ENV, third page) picks who plays what. KEYS SOUND is the sound of your keys, LEAD SOUND that of the pulse and the phrases: any of the sixteen timbres, or AS VOICES, the same as the ensemble. PULSE LEVEL and PHRASES set how much of the lead you hear.
 
 **The black keys** act while you hold them. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 
@@ -142,7 +144,7 @@ The KEYS page sets how your notes start and end, from 1 ms to about a minute.
 
 ## 6. The scenes
 
-The first eight are the ensemble alone, with its pulse and its phrases. The rest bring their own bass, lines and rhythms.
+The first eight are the ensemble alone, with its pulse and its phrases. The rest bring their own bass, lines and rhythms. Every scene has its own cast: other machines on layers A to C (in the first eight they wait, switched off), another sound for your keys, another for the pulse and the phrases.
 
 | | Scene | Key | What you hear |
 | --- | --- | --- | --- |
@@ -155,7 +157,7 @@ The first eight are the ensemble alone, with its pulse and its phrases. The rest
 | 7 | NIGHT ENGINE | C minor | Bowed strings, restless |
 | 8 | CONVERGENCE | D dorian | Deep voices parting and meeting |
 | 9 | DUB TECHNO | C minor | A low thump, dub chords, a long echo |
-| 10 | ACID LINE | A minor | A squelching bass that mutates |
+| 10 | ACID LINE | A minor | A squelching bass that mutates, over a kick and hats |
 | 11 | MINIMAL PULSE | E dorian | Two patterns, 12 steps against 13 |
 | 12 | DARK AMBIENT | C# phrygian | A drone and a hall that never ends |
 | 13 | IDM GLITCH | F# minor | Rhythms in 7, 11 and 9 steps |
@@ -256,7 +258,7 @@ Press FX to step through these pages.
 
 Turn SELECT to choose one of 36 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures, flights over alien land, a black hole. Each is computed while you listen and moved by the music.
 
-Eight of them (LIVING JULIA, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
+Eight of them (HALOS, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
 
 When the voices drift apart the fractals dive in; when they settle, they rise out. Your last key picks the branch.
 
@@ -284,7 +286,7 @@ Layers A, B and C are pattern layers: bass, chords, lines, rhythm. Hold SEL and 
 | Page | Values |
 | --- | --- |
 | SEQUENCE (SEQ) | LENGTH, HITS, ROTATE, PROB |
-| SOUND (EDIT) | MACHINE, INDEX, RATIO, FEEDBACK. The machines are ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE. |
+| SOUND (EDIT) | MACHINE, INDEX, RATIO, FEEDBACK. The machines are ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE, KICK, BELL, CHIP, FLUTE, VOX, SNARE, ORGAN, HAT. |
 | ENVELOPE (ENV) | ATTACK, RELEASE, GATE, DETUNE |
 | MIXER (SEL) | LEVEL, PAN, MODE, RANGE |
 

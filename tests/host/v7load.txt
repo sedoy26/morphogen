@@ -1,0 +1,54 @@
+# a session saved before the scenes had casts of their own (version 7, its other scenes' objects version 5: v7.img.gz,
+# made by v7make.txt) loads: the scenes the player never changed are the new factory's, the keys (fx10) and the lead (fx47)
+# in sounds of their own; the changed ones as saved, all in the ensemble's sound; saved again and back
+flash_load out:v7.img
+reboot
+wait 800
+expect scene 3
+expect fx10 4
+expect fx47 2
+expect fx65 65
+turn PRESET -2
+wait 100
+expect scene 1
+expect fx19 47
+expect fx10 0
+expect fx47 0
+turn PRESET 11
+wait 100
+expect scene 12
+expect act 87
+expect fx10 0
+expect fx47 0
+turn PRESET -1
+wait 100
+expect scene 11
+expect fx10 4
+expect fx47 5
+# the SOUNDS page (ENV x3): the keys' sound, the lead's; kept
+tap ENV
+tap ENV
+tap ENV
+wait 60
+expect page 31
+turn K1 2
+turn K2 -5
+wait 100
+expect fx10 6
+expect fx47 0
+turn K1 40
+wait 100
+expect fx10 16
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect scene 11
+expect fx10 16
+expect fx47 0
+expect sick 0
+tap PLAY
+wait 1500
+expect run 1
+expect sick 0

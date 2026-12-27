@@ -31,6 +31,7 @@ static void start(int scene)
 {
     morph_init(44100);
     morph_scene(scene, 0);
+    fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     neutral(); /* (they then change not a sample: the hashes are from before them) */
     if (scene == 7) morph_layer_set(3, OCTAVE, 1); /* (CONVERGENCE sounds an octave up since) */
     if (pulse_off) morph_set(70 + FX_PLEVEL, 0), morph_set(70 + FX_HOFTEN, 0); /* (and the phrases) */
@@ -114,7 +115,7 @@ static void controls_test(void)
     start(1);
     int ok = 1;
     for (int i = 6; i < 14; i++) {
-        if (i == 10) continue; /* (once CONTINUITY: retired, always 0) */
+        if (i == 10) continue; /* (KEYS SOUND: below) */
         morph_set(70 + i, 50);
         ok &= morph_get(70 + i) == 50;
         morph_set(70 + i, 300);
@@ -125,7 +126,9 @@ static void controls_test(void)
     morph_set(70 + 15, 300);
     check("the ensemble's LFO: RATE 0..200, DEPTH 0..100", morph_get(84) == 200 && morph_get(85) == 100, morph_get(84));
     morph_set(70 + 47, 50);
-    check("the spare value stays 0", morph_get(117) == 0, morph_get(117));
+    check("LEAD SOUND takes 0 .. 16", morph_get(117) == 16, morph_get(117));
+    morph_set(70 + 10, 50);
+    check("KEYS SOUND takes 0 .. 16", morph_get(80) == 16, morph_get(80));
     int l = ens_layer();
     morph_layer_set(l, MACHINE, 15);
     check("an ensemble layer takes timbres up to 15", lp[l][MACHINE] == 15, lp[l][MACHINE]);

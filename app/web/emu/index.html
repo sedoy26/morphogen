@@ -136,7 +136,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <h2>Playing the keys</h2>
     <ul>
       <li><b>White keys</b> (NOTES layout): the scene's scale from its root, three octaves. They play in the ensemble's
-        own timbre and tuning with their own envelope (ENV: KEYS), and sound even when stopped. Holding keys pulls the
+        tuning, in a sound and with an envelope of their own (ENV: SOUNDS, KEYS), and sound even when stopped. Holding keys pulls the
         voices together onto your chord; let go and they drift again.</li>
       <li><b>OCT −</b> and <b>OCT +</b>: the keys an octave down or up (up to two).</li>
       <li><b>Black keys</b>, held: momentary tricks on the music: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE,
@@ -162,7 +162,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li><b>EDIT</b>: SOUND (TIMBRE on the ensemble); press again for VISUALS: WORLD (a click a world), SPEED,
         REACT (how much the beats flash), COLOUR (the colours turned; 0 the world's own). SPEED and REACT are 50 in the
         middle. SAVE keeps them. <b>ENV</b>: ENVELOPE (BREATH on the ensemble), press again for
-        KEYS. <b>LFO</b>: LFO, press again for LFO 2 (on the ensemble TONE → LFO 1 → LFO 2). <b>SEL</b> alone: MIXER (VOICES on the ensemble).</li>
+        KEYS, again for SOUNDS. <b>LFO</b>: LFO, press again for LFO 2 (on the ensemble TONE → LFO 1 → LFO 2). <b>SEL</b> alone: MIXER (VOICES on the ensemble).</li>
       <li><b>REC</b>: from the next bar, what plays holds still for 4 bars (it stops changing: room to play over it).
         <b>SEL + REC</b>: the same, with only the focused layer playing.</li>
       <li><b>SAVE</b>: keep everything (lit when there are changes; while playing it waits for the stop).
@@ -210,7 +210,8 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li><b>TIMBRE</b> (EDIT): TIMBRE (CHOIR, GLASS, ORGAN, BOWED, VAPOR, SHIMMER, REED, ABYSS, GRAIN, STRING, TUBE,
         TABLE, PARTIALS, XENAKIS, FOLD, FM6), BRIGHT, SPAN (the voices' spread in pitch), UNISON.</li>
       <li><b>BREATH</b> (ENV): SWELL, FADE, GLIDE, GRAIN. <b>KEYS</b> (ENV again): ATTACK, DECAY, SUSTAIN, RELEASE of
-        the keys, from 1 ms to a minute.</li>
+        the keys, from 1 ms to a minute. <b>SOUNDS</b> (ENV again): KEYS SOUND, the keys' timbre; LEAD SOUND, the pulse's and
+        the phrases' (AS VOICES: the ensemble's); PULSE LEVEL; PHRASES, how often one sings.</li>
       <li><b>TONE</b> (LFO): CUTOFF, RESONANCE, BLOOM (the filter opening as the voices meet), DRIVE.
         <b>LFO 1</b>, <b>LFO 2</b> (LFO again): RATE (200 s a turn to 50 HZ), DEPTH, SHAPE, TARGET: BRIGHT, PITCH, LEVEL,
         PAN, CUTOFF, UNISON, ECHO, HALL, DRIVE, LFO RATE (the other one's), RESON, WIDTH, COHERE, DRIFT.</li>
@@ -222,10 +223,10 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     <ul>
       <li><b>HOME</b>: ACTIVITY, EVOLVE, COLOR, SPACE (for the whole scene).</li>
       <li><b>SEQUENCE</b> (SEQ): LENGTH, HITS, ROTATE, PROB.</li>
-      <li><b>SOUND</b> (EDIT): MACHINE (ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE), INDEX, RATIO,
-        FEEDBACK.</li>
+      <li><b>SOUND</b> (EDIT): MACHINE (ACID, DUB, FRACTAL, DRIFT, GLITCH, RESON, POLY, TEXTURE, KICK,
+        BELL, CHIP, FLUTE, VOX, SNARE, ORGAN, HAT), INDEX, RATIO, FEEDBACK.</li>
       <li><b>ENVELOPE</b> (ENV): ATTACK (1 ms to 45 s), RELEASE (6 ms to 95 s), GATE (half a step to 15 steps),
-        DETUNE; press ENV again for KEYS. The screen shows the time itself. LFO RATE goes from 0.04 to 56 HZ.</li>
+        DETUNE; press ENV again for KEYS, again for SOUNDS. The screen shows the time itself. LFO RATE goes from 0.04 to 56 HZ.</li>
       <li><b>LFO</b>, <b>LFO 2</b> (LFO again): RATE, DEPTH, SHAPE, TARGET: INDEX, PITCH, AMP, PAN, CUTOFF, DETUNE, ECHO,
         HALL, DRIVE, LFO RATE (the other one's), RATIO, FEEDBACK.</li>
       <li><b>MIXER</b> (SEL): LEVEL, PAN, MODE (FOLLOW, GEN, RESPOND, OFF), RANGE.</li>
@@ -272,7 +273,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
     </ul>
     <p>The worlds, in order:</p>
     <ul>
-      <li>TUNNEL, TERRAIN, STRUCTURE, MATTER, PLASMA, RECURSION, IFS, KALEIDO: the first set.</li>
+      <li>TUNNEL: a flight down a winding tube, its walls changing as you go, a ring of light for every note. TERRAIN, STRUCTURE, MATTER, PLASMA, RECURSION, IFS, KALEIDO: the first set.</li>
       <li>ATTRACTOR: Aizawa's strange attractor, a turning cloud of glowing threads.</li>
       <li>NEBULA: gas folded by noise folded by noise; notes light stars.</li>
       <li>QUASICRYSTAL: waves from 5, 7 or 9 directions (the chord's), a pattern that never repeats.</li>
@@ -280,7 +281,7 @@ kbd { font: 600 .85em ui-monospace, Menlo, monospace; background: var(--card); b
       <li>MANDELBROT, MULTIBROT, BURNING SHIP: endless dives through copy after copy (tension in, calm out);
         PHOENIX, LYAPUNOV, TRICORN, KALEIDO: dives that never stop (a new one
         fades in at the bottom); CLIFFORD: an attractor.</li>
-      <li>LIVING JULIA: rings of light, one a note, repeated down into a Julia set that never stops changing.</li>
+      <li>HALOS: rings of light, one a note, repeated down into a Julia set that never stops changing.</li>
       <li>RINGWORLD, AURORA, CANYON: flights over a land: a ringed planet over still water, northern lights over ice,
         red mesas.</li>
       <li>KLEINIAN: an endless double spiral of spheres. BLACK HOLE: a disc of gas, its light bent round. LOG FOLD: the

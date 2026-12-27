@@ -120,7 +120,7 @@ int main(void)
     for (int k = 0; k < 2; k++) {
         plain(8);
         composition = 0, cfg[MASK] = 4, cfg[FREEZE] = 1, cfg[EVO] = 0;
-        lp[2][GEN] = 1, lp[2][LENGTH] = 16, lp[2][HITS] = 16, lp[2][PROB] = 100, lp[2][MACHINE] = 2;
+        lp[2][GEN] = 1, lp[2][LENGTH] = 16, lp[2][HITS] = 16, lp[2][PROB] = 100, lp[2][MACHINE] = 2, lp[2][RANGE] = 2;
         fxp[FX_LANES] = k * 100;
         static int seqn[2048];
         for (int s = 0; s < 2048; s++) lastnote[2] = 0, advance(), seqn[s] = lastnote[2];

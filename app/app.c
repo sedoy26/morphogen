@@ -22,10 +22,10 @@ enum {
     L_INDEX, L_RATIO, L_FEEDBACK, L_DETUNE, L_DELAY, L_REVERB, L_LFO_RATE, L_LFO_DEPTH, L_LFO_SHAPE, L_LFO_TARGET,
     L_GATE, L_MUTATION, L_LOCK, L_CUTOFF, L_RESO, L_BLOOM, L_DRIVE, L_OCTAVE, L_WIDTH, L_N
 };
-enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER, FX_OLD10,
+enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_HAAS, FX_TARTINI, FX_DEUTSCH, FX_DOPPLER, FX_KSND,
        FX_DENSITY, FX_TENSION, FX_SPREAD, FX_ELR, FX_ELD, FX_KA = 16, FX_KD, FX_KS, FX_KR, FX_PRATE, FX_PLEN, FX_PDENS, FX_PLEVEL,
        FX_FSHAPE, FX_FSPAN, FX_FSTRAY, FX_FACCENT, FX_HOFTEN, FX_HLEN, FX_HRANGE, FX_HANSWER, FX_SPE, FX_SPH, FX_SKE,
-       FX_SKH, FX_DENS, FX_MEM, FX_TENS, FX_DIR, FX_DSTATE, FX_DPACE, FX_DDEPTH, FX_SECOND, FX_SIL, FX_LANES, FX_VARY,
+       FX_SKH, FX_DENS, FX_MEM, FX_TENS, FX_DIR, FX_DSTATE, FX_DPACE, FX_DDEPTH, FX_SECOND, FX_SIL, FX_LANES, FX_VARY, FX_LSND,
        FX_L2 = 48, FX_WAVE = 64, FX_WLEVEL, FX_WMOTION, FX_WTONE, FX_N };   /* morph_get/set 70 + i (core.c) */
 #define G_FXP 70
 #define GEN_CONVERGE 9
@@ -213,7 +213,7 @@ void app_panic(void)                       /* silence now (before an update rewr
  * loaded after a start that failed (fm1-base's boot guard), so saved data can never keep the FM-1 from starting. */
 #define NWORLDS 38                          /* the visual worlds' numbers (graphics.inc); 13 and 23 gone: world_of */
 #define SES_MAGIC 0x3146524Du               /* "MRF1" */
-#define SES_VERSION 7u                      /* 7: 68 effect values a scene, WAVES' the new ones; 6: 64 effect values a scene (5: 48, before the second LFO; 4: 36, before the director; 3: 16,
+#define SES_VERSION 8u                      /* 8: as 7, the keys' and the lead's sounds in two of its spare values; 7: 68 effect values a scene, WAVES' the new ones; 6: 64 effect values a scene (5: 48, before the second LFO; 4: 36, before the director; 3: 16,
                                              * before the sound fabric) */
 typedef struct {
     uint32_t magic;
@@ -291,7 +291,7 @@ static union {
  * from the factory. One buffer serves both, one after the other */
 #define NSCENES 24
 #define BANK_MAGIC 0x3246524Du              /* "MRF2" */
-#define BANK_VERSION 5u                     /* (5: 68 effect values a scene; 4: 64 effect values a scene; 3: 48; 2: 36, and the VISUALS page's settings) */
+#define BANK_VERSION 6u                     /* (6: as 5, the two sounds; 5: 68 effect values a scene; 4: 64 effect values a scene; 3: 48; 2: 36, and the VISUALS page's settings) */
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -369,7 +369,7 @@ static struct {
 static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
 /* the visual world is one for the whole instrument (kept in every scene's slot of the session, alike): the scenes
  * change the sound, SELECT the picture */
-/* a world's number, a gone one's nearest left (13 was NEWTON: LIVING JULIA; 23 GYROID: CYCLIC CA): the numbers are in
+/* a world's number, a gone one's nearest left (13 was NEWTON: HALOS; 23 GYROID: CYCLIC CA): the numbers are in
  * the sessions, so the others keep theirs */
 static int world_of(int w)
 {
@@ -412,14 +412,21 @@ static const uint32_t factory_v6[NSCENES] = {
     0xfccf4ce2u, 0xe1df805cu, 0x82b468dbu, 0x19a59542u, 0xc6251814u, 0xd9ec8390u,
     0xff374ac8u, 0xa78e3c87u, 0x890e39e0u, 0x4615b970u, 0x3d5913c0u, 0xbc124991u,
 };
-static int scene_untouched(int s, const uint16_t *g, const uint8_t *layer, const uint8_t *fx)
+/* ... and before each had a cast of its own (68 values) */
+static const uint32_t factory_v7[NSCENES] = {
+    0x2d8cccc6u, 0xdd8b7fafu, 0xaf0c5239u, 0x3a15742fu, 0x688b5c72u, 0x8b3a6ef0u,
+    0xbfacb75eu, 0x54f4a0deu, 0x9d79babdu, 0x5e10e38eu, 0xddbc7922u, 0x3ed19f9eu,
+    0xe7820723u, 0xa5dabce4u, 0xb7a1c63cu, 0xfe0f7d6au, 0xc223fc2fu, 0xe8ab74cbu,
+    0x168e0cbdu, 0xdd39a791u, 0xe85afaddu, 0x1851951fu, 0x81b48931u, 0x9488b645u,
+};
+static int scene_untouched(int s, const uint16_t *g, const uint8_t *layer, const uint8_t *fx, int n) /* n: its effect values */
 {
     static const uint8_t G[10] = {G_ACT, G_EVO, G_COLOR, G_SPACE, G_ROOT, G_MASK, G_SEED, G_SCALE, G_SWING, G_STEP};
     uint32_t h = 2166136261u;
     for (int i = 0; i < 10; i++) h = (h ^ g[G[i]]) * 16777619u;
     for (int i = 0; i < 4 * L_N; i++) h = (h ^ layer[i]) * 16777619u;
-    for (int i = 0; i < 64; i++) h = (h ^ fx[i]) * 16777619u;
-    return h == factory_v6[s];
+    for (int i = 0; i < n; i++) h = (h ^ fx[i]) * 16777619u;
+    return h == (n == 64 ? factory_v6 : factory_v7)[s];
 }
 static void bank_load(int obj, int first) /* scenes 9 .. 16 (17 .. 24) as saved, if they are */
 {
@@ -427,7 +434,7 @@ static void bank_load(int obj, int first) /* scenes 9 .. 16 (17 .. 24) as saved,
     const bank_v2_t *o = &bank_buf.v2;
     const bank_v3_t *o3 = &bank_buf.v3;
     const bank_v4_t *o4 = &bank_buf.v4;
-    int old = 0; /* (4: from before WAVES; 1: older still) */
+    int old = 0; /* (5: from before the scenes' casts; 4: before WAVES; 1: older still) */
     if (n == (int)sizeof *o && o->magic == BANK_MAGIC && o->version == 2 && o->size == sizeof *o
         && o->sum == sum_of(o, (uint32_t)offsetof(bank_v2_t, sum))) {
         uint8_t vis[4];
@@ -451,7 +458,10 @@ static void bank_load(int obj, int first) /* scenes 9 .. 16 (17 .. 24) as saved,
         fx_widen(&bank.fx[0][0], 64, first);
         for (int i = 0; i < 4; i++) bank.vis[i] = vis[i];
         old = 4;
-    } else if (n != (int)sizeof bank || bank.magic != BANK_MAGIC || bank.version != BANK_VERSION
+    } else if (n == (int)sizeof bank && bank.magic == BANK_MAGIC && bank.version == 5 && bank.size == sizeof bank
+               && bank.sum == sum_of(&bank, (uint32_t)offsetof(bank_t, sum)))
+        old = 5;
+    else if (n != (int)sizeof bank || bank.magic != BANK_MAGIC || bank.version != BANK_VERSION
                || bank.size != sizeof bank || bank.sum != sum_of(&bank, (uint32_t)offsetof(bank_t, sum)))
         return;
     if (obj == OBJ_BANK3) { /* GAMELAN (21) with its old six voices: five, as BEATING DRONES' below */
@@ -468,8 +478,9 @@ static void bank_load(int obj, int first) /* scenes 9 .. 16 (17 .. 24) as saved,
     }
     for (int s = 0; s < 8; s++) {
         int t = s + first;
-        if (old == 4 && scene_untouched(t, bank.global[s], bank.layer[s], bank.fx[s])) continue;
-        if (old) bank.fx[s][FX_WLEVEL] = 0;
+        if (old >= 4 && scene_untouched(t, bank.global[s], bank.layer[s], bank.fx[s], old == 4 ? 64 : FX_N)) continue;
+        if (old && old < 5) bank.fx[s][FX_WLEVEL] = 0;
+        if (old) bank.fx[s][FX_KSND] = bank.fx[s][FX_LSND] = 0; /* (all in the ensemble's sound, as it was) */
         for (int f = 0; f < 32; f++) morph_scene_set(t, f, bank.global[s][f]);
         for (int f = 0; f < 4 * L_N; f++) morph_scene_set(t, 32 + f, bank.layer[s][f]);
         for (int f = 0; f < 128; f++) morph_scene_set(t, 32 + 4 * L_N + f, bank.pattern[s][f]);
@@ -494,10 +505,11 @@ static int session_load(void)
     const session_v6_t *o6 = &ses_buf.v6;
     int v6 = n == (int)sizeof *o6 && o6->magic == SES_MAGIC && o6->version == 6 && o6->size == sizeof *o6
              && o6->sum == sum_of(o6, (uint32_t)offsetof(session_v6_t, sum));
+    const int v7 = n == (int)sizeof ses && ses.magic == SES_MAGIC && ses.version == 7 && ses.size == sizeof ses && ses.sum == ses_sum(&ses);
     if (v6) fx_widen(&ses.fx[0][0], 64, 0);
     if (v4) fx_widen(&ses.fx[0][0], 36, 0);
     if (v5) fx_widen(&ses.fx[0][0], 48, 0);
-    if (!v2 && !v3 && !v4 && !v5 && !v6 && (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION
+    if (!v2 && !v3 && !v4 && !v5 && !v6 && !v7 && (n != (int)sizeof ses || ses.magic != SES_MAGIC || ses.version != SES_VERSION
                        || ses.size != sizeof ses || ses.sum != ses_sum(&ses)))
         return 0;
     if (v2 || v3) { /* the old effect values moved into the new layout (copied out first: the arrays overlap); the
@@ -518,8 +530,9 @@ static int session_load(void)
     }
     if (v2 || v3 || v4 || v5) lfo_new(&ses.fx[0][0]);
     for (int s = 0; s < 8; s++) {
-        if (v6 && scene_untouched(s, ses.global[s], ses.layer[s], ses.fx[s])) continue;
+        if ((v6 || v7) && scene_untouched(s, ses.global[s], ses.layer[s], ses.fx[s], v6 ? 64 : FX_N)) continue;
         if (v2 || v3 || v4 || v5 || v6) ses.fx[s][FX_WLEVEL] = 0;
+        if (v2 || v3 || v4 || v5 || v6 || v7) ses.fx[s][FX_KSND] = ses.fx[s][FX_LSND] = 0;
         for (int f = 0; f < 32; f++) morph_scene_set(s, f, ses.global[s][f]);
         for (int f = 0; f < 4 * L_N; f++) morph_scene_set(s, 32 + f, ses.layer[s][f]);
         for (int f = 0; f < 128; f++) morph_scene_set(s, 32 + 4 * L_N + f, ses.pattern[s][f]);
@@ -673,7 +686,8 @@ void app_init(void)
 }
 
 /* -------------------------------------------------------------------------------- the UI --- */
-static const char *const MACHINES[8] = {"ACID", "DUB", "FRACTAL", "DRIFT", "GLITCH", "RESON", "POLY", "TEXTURE"};
+static const char *const MACHINES[16] = {"ACID", "DUB", "FRACTAL", "DRIFT", "GLITCH", "RESON", "POLY", "TEXTURE",
+                                         "KICK", "BELL", "CHIP", "FLUTE", "VOX", "SNARE", "ORGAN", "HAT"};
 static const char *const TIMBRES[16] = {"CHOIR",   "GLASS", "ORGAN", "BOWED",    "VAPOR",   "SHIMMER",
                                         "REED",    "ABYSS", "GRAIN", "STRING",   "TUBE",    "TABLE",
                                         "PARTIALS", "XENAKIS", "FOLD", "FM6"};
@@ -702,7 +716,7 @@ static const char *const ETARGETS[14] = {"BRIGHT", "PITCH", "LEVEL", "PAN", "CUT
 static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE", "ATTRACTOR", "MATTER",
                                             "NEBULA",     "PLASMA",   "RECURSION", "QUASICRYSTAL", "MANDELBROT",
                                             "IFS",        "HYPERBOLIC", "BURNING SHIP", 0, "PHOENIX",
-                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "LIVING JULIA",
+                                            "LYAPUNOV",   "TRICORN",  "KALEIDO",   "CLIFFORD", "HALOS",
                                             "MULTIBROT",  "PHYSARUM", "CYCLIC CA", 0,
                                             "APOLLONIAN", "FLOW",    "MOIRE",     "FEEDBACK",
                                             "HARMONOGRAPH", "REACTION", "CHLADNI",
@@ -716,7 +730,7 @@ static const int SCALE_STEPS[10][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9
                                       {0, 1, 3, 6, 7, 8, 10}};
 
 enum { F_NUM, F_NOTE, F_SCALE, F_CHORD, F_FORM, F_MACH, F_GEN, F_MODE, F_SHAPE, F_TARGET, F_SYNC, F_CHAN, F_ONOFF,
-       F_COHERE, F_TIMBRE, F_TUNE, F_OCT, F_DIV, F_FIGURE, F_PNOTES, F_HNOTES,
+       F_COHERE, F_TIMBRE, F_INSTR, F_TUNE, F_OCT, F_DIV, F_FIGURE, F_PNOTES, F_HNOTES,
        F_ATT, F_REL, F_HZ, F_GATE, /* (a grid layer's 0 .. 250, said as what they mean) */
        F_KATT, F_KDEC, F_KREL, F_GLIDE, F_HZ2, /* (the KEYS page's times, GLIDE, the further LFOs' rate: 0 .. 200) */
        F_WORLD, F_DIRECT, F_STATE, F_WAVE };
@@ -733,7 +747,7 @@ typedef struct {
 } page_t;
 enum { P_HOME, P_SEQ, P_GLO, P_SETUP, P_FX, P_EDIT, P_ENV, P_LFO, P_MIX, P_CONVERGE, P_SHAPE, P_ESOUND, P_EENV,
        P_ETONE, P_EMIX, P_HALL, P_ECHO, P_ILLUSION, P_ILLUSION2, P_KEYS, P_PULSE, P_FIGURE, P_PHRASES, P_SENDS,
-       P_VISUALS, P_MACROS, P_DIRECTOR, P_LINES, P_LFO2, P_ELFO, P_WAVES, P_N };
+       P_VISUALS, P_MACROS, P_DIRECTOR, P_LINES, P_LFO2, P_ELFO, P_WAVES, P_SOUNDS, P_N };
 static const page_t PAGES[P_N] = {
     {"HOME", {{"ACTIVITY", 0, G_ACT, 2, F_NUM}, {"EVOLVE", 0, G_EVO, 2, F_NUM},
               {"COLOR", 0, G_COLOR, 2, F_NUM}, {"SPACE", 0, G_SPACE, 2, F_NUM}}},
@@ -802,6 +816,9 @@ static const page_t PAGES[P_N] = {
     /* the texture beside the notes (waves.inc) */
     {"WAVES", {{"WAVES", 0, G_FXP + FX_WAVE, 1, F_WAVE}, {"LEVEL", 0, G_FXP + FX_WLEVEL, 2, F_NUM},
                {"MOTION", 0, G_FXP + FX_WMOTION, 2, F_NUM}, {"TONE", 0, G_FXP + FX_WTONE, 2, F_NUM}}},
+    /* what plays the keys, and what plays the pulse and the phrases (ENV, a third time); how loud and how often those are */
+    {"SOUNDS", {{"KEYS SOUND", 0, G_FXP + FX_KSND, 1, F_INSTR}, {"LEAD SOUND", 0, G_FXP + FX_LSND, 1, F_INSTR},
+                {"PULSE LEVEL", 0, G_FXP + FX_PLEVEL, 2, F_NUM}, {"PHRASES", 0, G_FXP + FX_HOFTEN, 2, F_NUM}}},
 };
 
 static struct {
@@ -909,7 +926,7 @@ static void value_text(const control_t *c, int v, char *b)
     case F_SCALE: s = SCALES[(unsigned)v % 10u]; break;
     case F_CHORD: s = ROMAN[(unsigned)v % 7u]; break;
     case F_FORM: s = FORMS[(unsigned)v % 10u]; break;
-    case F_MACH: s = MACHINES[(unsigned)v % 8u]; break;
+    case F_MACH: s = MACHINES[(unsigned)v % 16u]; break;
     case F_GEN: s = GENS[(unsigned)v % 11u]; break;
     case F_MODE: s = MODES[(unsigned)v % 4u]; break;
     case F_SHAPE: s = SHAPES[(unsigned)v % 4u]; break;
@@ -920,6 +937,7 @@ static void value_text(const control_t *c, int v, char *b)
     case F_ONOFF: s = v ? "ON" : "OFF"; break;
     case F_COHERE: if (v < 0) s = "AUTO"; break;
     case F_TIMBRE: s = TIMBRES[(unsigned)v % 16u]; break;
+    case F_INSTR: s = v ? TIMBRES[(unsigned)(v - 1) % 16u] : "AS VOICES"; break;
     case F_WAVE: s = WAVES[(unsigned)clamp(v, 0, 8)]; break;
     case F_TUNE: s = TUNINGS[(unsigned)(v - 1) % 4u]; break;
     case F_OCT: {
@@ -1027,8 +1045,9 @@ static void turn(const control_t *c, int32_t e, int knob) /* knob: K1 .. K4 (0 .
         v = clamp(v, 0, 100); /* (the same values on the ensemble's pages: its own 0 .. 100) */
     char t[16];
     if (c->fmt == F_NOTE) v = ((v % 12) + 12) % 12;
-    if (c->fmt == F_MACH) v = clamp(v, 0, 7);  /* a synth's eight machines (the engine takes 15 for the ensemble) */
+    if (c->fmt == F_MACH) v = clamp(v, 0, 15);
     if (c->fmt == F_TIMBRE) v = clamp(v, 0, 15); /* (the name said must be the one that plays: no wrapping round) */
+    if (c->fmt == F_INSTR) v = clamp(v, 0, 16);
     if (c->fmt == F_FIGURE) v = clamp(v, 0, 3);
     if (c->fmt == F_WAVE) v = clamp(v, 0, 8);
     if (c->fmt == F_DIRECT) v = clamp(v, 0, 2);
@@ -1211,7 +1230,7 @@ static void button_down(uint32_t b, uint32_t btn)
                                           : P_FX;
         break;
     case B_EDIT: ui.page = ui.page == P_EDIT ? P_VISUALS : P_EDIT; break; /* SOUND (or TIMBRE), VISUALS */
-    case B_ENV: ui.page = ui.page == P_ENV ? P_KEYS : P_ENV; break; /* BREATH (or ENVELOPE), KEYS */
+    case B_ENV: ui.page = ui.page == P_ENV ? P_KEYS : ui.page == P_KEYS ? P_SOUNDS : P_ENV; break; /* BREATH (or ENVELOPE), KEYS, SOUNDS */
     case B_LFO: /* LFO, LFO 2; on the ensemble TONE, LFO 1, LFO 2 */
         ui.page = ui.page == P_LFO    ? (focus_gen() == GEN_CONVERGE ? P_ELFO : P_LFO2)
                   : ui.page == P_ELFO ? P_LFO2
@@ -1411,7 +1430,7 @@ static void draw_footer(void)
         text_cat(t, LAYER_NAME[f]);
         text_cat(t, " ");
         text_cat(t, snap_l[f][L_GEN] == GEN_CONVERGE ? TIMBRES[snap_l[f][L_MACHINE] % 16]
-                                                     : MACHINES[snap_l[f][L_MACHINE] % 8]);
+                                                     : MACHINES[snap_l[f][L_MACHINE] % 16]);
         text_cat(t, "/");
         text_cat(t, GENS[snap_l[f][L_GEN] % 11]);
         x = cv_text(x + 8, 2, &FONT_XS, t, (snap_g[G_MASK] >> f & 1) ? C_WHITE : C_DIM);

@@ -311,7 +311,7 @@ static void scene_data_test(void)
     morph_scene_set(0, 32 + 4 * LP + 128 + 47, 60); /* (inside the values: bounded) */
     morph_scene_set(0, 32 + 4 * LP + 128 + 48, 250); /* a second LFO's RATE: 0 .. 200 */
     CHECK(morph_scene_get(0, 32 + 4 * LP + 128 + 0) > 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 7) == 0 &&
-              morph_scene_get(0, 32 + 4 * LP + 128 + 47) == 0 && morph_scene_get(0, 32 + 4 * LP + 128 + 48) == 200 && morph_scene_get(0, 32 + 4 * LP + 128 + 68) == 0 &&
+              morph_scene_get(0, 32 + 4 * LP + 128 + 47) == 16 && morph_scene_get(0, 32 + 4 * LP + 128 + 48) == 200 && morph_scene_get(0, 32 + 4 * LP + 128 + 68) == 0 &&
               morph_scene_get(0, 32 + 4 * LP + 128 + 16) == 12, /* (past the end: 0; the keys' ATTACK, factory) */
           "scene hall data present, bounded");
     printf("scenes: data round trip and clamping\n");

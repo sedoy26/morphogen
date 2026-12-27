@@ -1,0 +1,39 @@
+# makes tests/host/v7.img.gz: a session saved by MORPHOGEN before the scenes had casts of their own (session version 7,
+# the other scenes' objects version 5): scene 2 with KEYS' RELEASE 57, scene 13 with ACTIVITY 87, the rest untouched, left
+# on scene 4, itself saved as it was
+wait 600
+turn PRESET 1
+wait 100
+expect scene 1
+tap ENV
+tap ENV
+wait 60
+expect page 19
+turn K4 2
+wait 100
+expect fx19 47
+tap SAVE
+wait 200
+expect save_rc 0
+turn PRESET 11
+wait 100
+expect scene 12
+press SEL
+turn SELECT 1
+release SEL
+wait 50
+tap HOME
+wait 50
+turn K1 5
+wait 100
+expect act 87
+tap SAVE
+wait 200
+expect save_rc 0
+turn PRESET -9
+wait 100
+expect scene 3
+tap SAVE
+wait 200
+expect save_rc 0
+flash_dump out:v7.img

@@ -59,6 +59,9 @@ typedef struct {
     float kainc, kdec;             /* ... those, a sample */
     float kenv, kvel;              /* ... its ADSR's level, its velocity (0 .. 1) */
     uint32_t korder;               /* ... when it was struck (the oldest taken first) */
+    int ktim;                      /* ... its timbre + 1 (0: the ensemble's) */
+    int kfab;                      /* ... struck by the fabric (LEAD SOUND): the pulse's sends, never held */
+    float klast, kstep;            /* ... its last sample; what a change of timbre would jump, let go over 3 ms */
 } CVoice;
 /* the keys' voices: KEY_N beside the ensemble's, the same timbre code, their own envelope (the keys' ADSR) */
 #define KEY_N 4
@@ -72,6 +75,9 @@ static int16_t cv_kline[KEY_N][2][KSTR_N];
 ENS_INL static int16_t *cv_ln(int j, int k) { return j < EN_N ? cv_line[j][k] : cv_kline[j - EN_N][k]; }
 ENS_INL static int cv_lnn(int j) { return j < EN_N ? STR_N : KSTR_N; }
 static int cv_key_timbre = -1; /* the timbre the key voices last played (the tests' look inside) */
+/* LEAD SOUND: the pulse and the phrases each on a key voice of their own, one note after another (unless a hand holds it) */
+#define KV_LEAD 1
+#define KV_PULSE 3
 static int cv_arp;             /* ARP: held keys feed the pulse (they do not pull the voices together) */
 static int arp_note[8], arp_n; /* ... the keys held under ARP, in the order pressed */
 static int arp_six;            /* ... the transport stopped: its own sixteenths (the countdown, then the count) */
@@ -124,6 +130,7 @@ static struct {
     float notes[7], cur, lift[EN_N];
     uint8_t lens[7];
 } sec = {-1, 0, 0, 0, 0, {0}, 0, {0}, {0}};
+static int phr_lead;       /* LEAD SOUND sings the phrase now: the voice it would have been stays in the drift */
 static int phr_rest;       /* SILENCE: the phrase's note now is a rest */
 static float phr_hush;     /* ... its voice drawn back (0 .. 1) */
 static int sec_logn, vary_log[4]; /* (the tests: second voices sung, the phrases varied, by kind) */
@@ -230,7 +237,7 @@ static void convergence_reset(void)
     arp_count = 0;
     phr.voice = phr.last = -1;
     sec.voice = -1;
-    phr_rest = 0;
+    phr_rest = phr_lead = 0;
     phr_hush = 0;
     sec_logn = 0;
     for (int k = 0; k < 4; k++) vary_log[k] = 0;
@@ -508,7 +515,8 @@ ENS_RAM static void illusion_bus(float *L, float *R)
 static void cv_voice_clear(CVoice *w, int j);
 ENS_INL static void cv_timbre_reset(void)
 {
-    for (int j = 0; j < EN_N + KEY_N; j++) cv_voice_clear(&cv[j], j);
+    for (int j = 0; j < EN_N + KEY_N; j++)
+        if (j < EN_N || !cv[j].ktim) cv_voice_clear(&cv[j], j); /* (a key voice with a timbre of its own plays on) */
     cv_tables();
 }
 ENS_INL static void cv_voice_clear(CVoice *w, int j)
@@ -756,6 +764,16 @@ ENS_INL static float key_pitch(int n)
     int iv = ((n - cfg[ROOT] - degree(cfg[CHORD])) % 12 + 12) % 12;
     return (float)n + (r == 1 || r == 4 ? ji[iv] : 0);
 }
+/* a key voice is to sound in timbre t (+ 1; 0 the ensemble's): its state clean if it was silent or played another */
+ENS_INL static void kv_timbre(CVoice *w, int j, int t)
+{
+    if (w->kenv >= .00001f && t == w->ktim) return;
+    if (w->kenv >= .00001f) w->kstep = w->klast; /* (what is left of the last one is in it) */
+    w->kenv = w->kenv >= .00001f ? .00001f : w->kenv;
+    cv_voice_clear(w, j);
+    if (t != w->ktim) w->t1 = w->t2 = 0;
+    w->ktim = t;
+}
 static void keys_on(int n, int vel)
 {
     if (cv_arp) { /* ARP: the key joins the pulse's figure (the oldest let go past eight) */
@@ -777,9 +795,10 @@ static void keys_on(int n, int vel)
             if (k < 0 || cv[EN_N + i].korder < cv[EN_N + k].korder) k = i;
     int j = EN_N + k;
     CVoice *w = &cv[j];
-    if (w->kenv < .00001f) cv_voice_clear(w, j); /* (silent: its timbre's state starts clean) */
+    kv_timbre(w, j, fxp[FX_KSND]);
     w->knote = n;
     w->kgate = 1;
+    w->kfab = 0;
     w->kstage = 1;
     w->kpulse = 0;
     cv_keys_on = 1;
@@ -854,14 +873,20 @@ ENS_RAM static int keys_live(void)
 ENS_RAM static void cv_make_room(int voices, int timbre)
 {
     int keys = 0, out = 0;
-    for (int k = 0; k < KEY_N; k++) keys += cv[EN_N + k].kgate || cv[EN_N + k].kenv > 0 || cv[EN_N + k].kstage == 1;
+    for (int k = 0; k < KEY_N; k++) keys += (cv[EN_N + k].kgate || cv[EN_N + k].kenv > 0 || cv[EN_N + k].kstage == 1) && !cv[EN_N + k].kfab;
+    if (fxp[FX_LSND]) { /* (the pulse's and the phrases' places kept while they play: the others not in and out with every note) */
+        if (cfg[RUN]) keys += (fxp[FX_PLEVEL] > 0) + (fxp[FX_HOFTEN] > 0);
+        else
+            for (int k = 0; k < KEY_N; k++) keys += cv[EN_N + k].kfab && cv[EN_N + k].kenv > 0;
+        if (keys > KEY_N) keys = KEY_N;
+    }
     if (!cv_share || (!keys && !cv_out)) {
         cv_out = 0;
         return;
     }
     const int want = keys ? bound(voices + keys - cv_cap + (timbre == 12), 0, voices - 2) : 0;
     uint32_t lead = 0;
-    if (phr.voice >= 0) lead |= 1u << phr.voice;
+    if (phr.voice >= 0 && !phr_lead) lead |= 1u << phr.voice;
     if (sec.voice >= 0) lead |= 1u << sec.voice;
     if (star.voice >= 0) lead |= 1u << star.voice;
     cv_out &= ~lead & ((1u << voices) - 1);
@@ -905,6 +930,28 @@ ENS_RAM static int pulse_notes(float *pitches, int *who, int voices)
     }
     return n;
 }
+/* a note of the fabric on key voice k, in LEAD SOUND: up fast (a blown, bowed or sung one softer), gone in tau seconds */
+static void kv_strike(int k, float pitch, float vel, float tau)
+{
+    const int j = EN_N + k, t = fxp[FX_LSND];
+    const int held = (0x2CDD >> (t - 1)) & 1; /* (CHOIR ORGAN BOWED VAPOR REED ABYSS TUBE TABLE XENAKIS: they sustain) */
+    CVoice *w = &cv[j];
+    kv_timbre(w, j, t);
+    w->kgate = 0;
+    w->kfab = w->kpulse = w->kstage = 1;
+    cv_keys_on = 1;
+    w->kvel = vel;
+    w->kainc = 1.f / ((held ? .018f : .003f) * sr);
+    w->kdec = cv_exp2(-1.4427f / (sr * tau * (held ? 1.5f : 1)));
+    w->korder = ++cv_korder;
+    w->target = w->pitch = pitch;
+    w->knote = (int)(pitch + 100.5f) - 100;
+    w->inc = cv_frequency(pitch) / sr;
+    w->pan = k == KV_LEAD ? .12f : -.3f;
+    w->amp = 1;
+    w->pluck = .4f + .6f * vel;
+    w->plucks = (int)minf(1 / maxf(w->inc, 1e-5f), KSTR_N);
+}
 /* a sixteenth: does the pulse strike, and which voice? Tension (settled .. apart) quickens the division (half notes
  * .. sixteenths, with RATE), strikes harder, lets STRAY bend a note a scale step off the chord */
 ENS_RAM static void pulse_step(int voices, const int *p, int step)
@@ -947,8 +994,9 @@ ENS_RAM static void pulse_step(int voices, const int *p, int step)
         int j = EN_N + kv;
         CVoice *w = &cv[j];
         float pitch = pit[lo + rank];
-        if (w->kenv < .00001f) cv_voice_clear(w, j);
+        kv_timbre(w, j, fxp[FX_KSND]);
         w->kgate = 0;
+        w->kfab = 0;
         w->kpulse = 1;
         w->kstage = 1;
         cv_keys_on = 1;
@@ -985,6 +1033,14 @@ ENS_RAM static void pulse_step(int voices, const int *p, int step)
     }
     int j = who[lo + rank];
     CVoice *w = &cv[j];
+    if (fxp[FX_LSND] && !cv[EN_N + KV_PULSE].kgate) { /* LEAD SOUND: the figure on an instrument of its own */
+        const float at = w->pitch + 12.f * (bound(p[OCTAVE], 0, 4) - 2);
+        const int midi = (int)(at + 100.5f) - 100;
+        ENS_FAR(kv_strike)(KV_PULSE, at, clampf(.25f + .55f * boost, .1f, 1) * minf(1, 3 * lev), tau);
+        heard_push(midi);
+        vis_note(bound(midi, 0, 127), cv_layer, .15f + .25f * tp, 0);
+        return;
+    }
     pul.atk[j] = 1;
     pul.ainc[j] = 1.f / (.003f * sr);
     pul.adec[j] = cv_exp2(-1.4427f / (sr * tau));
@@ -1241,13 +1297,19 @@ ENS_RAM static void second_step(void) /* a sixteenth */
     sec.wait = sec.lens[sec.i];
 }
 /* a sixteenth: the phrase's next note; at a bar, perhaps a new phrase (OFTEN, more when the music is busy) */
+static void phrase_note(float oct) /* the phrase's note now, on the lead's instrument if it has one */
+{
+    phr_lead = fxp[FX_LSND] && !cv[EN_N + KV_LEAD].kgate;
+    if (phr_lead) kv_strike(KV_LEAD, phr.cur + oct, .85f, (.35f + .55f * phr.lens[phr.i]) * 15.f / cfg[BPM]);
+    vis_sing = 1, vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0), vis_sing = 0;
+}
 static void phrase_step(int voices, const int *p)
 {
     float oct = 12.f * (bound(p[OCTAVE], 0, 4) - 2);
     if (phr.voice >= 0) {
         if (--phr.wait > 0) return;
         if (++phr.i >= phr.n) { /* the end: it glides back into the drift */
-            phr.last = phr.voice;
+            phr.last = phr_lead ? -1 : phr.voice;
             phr.voice = -1;
             return;
         }
@@ -1256,7 +1318,7 @@ static void phrase_step(int voices, const int *p)
         /* SILENCE: a note inside the phrase left out (its time kept) */
         phr_rest = phr.i < phr.n - 1 && !phr_rest && fxp[FX_SIL] && (int)(phr_next() % 160u) < fxp[FX_SIL];
         if (phr_rest) return;
-        vis_sing = 1, vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0), vis_sing = 0;
+        phrase_note(oct);
         return;
     }
     if (step % 16 || fxp[FX_HOFTEN] == 0) return;
@@ -1340,7 +1402,7 @@ static void phrase_step(int voices, const int *p)
     if (fxp[FX_SECOND]) second_begin(ds, voices);
     phr.cur = phr.notes[0];
     phr.wait = phr.lens[0];
-    vis_sing = 1, vis_note(bound((int)(phr.cur + oct + .5f), 0, 127), cv_layer, .3f, 0), vis_sing = 0;
+    phrase_note(oct);
 #ifdef PUL_LOG
     if (phr_logn < PHR_LOGN) {
         struct phr_entry *e = &phr_log[phr_logn];
@@ -1410,6 +1472,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
     } else if (cv_tfade < 1)
         cv_tfade = minf(1, cv_tfade + 1.f / (.006f * sr));
     timbre = cv_play;
+    const int ens_timbre = timbre;
     const int step = ens_step; /* (the sequencer's step at this sample: core.c ens_block) */
     uint32_t es = eclk ? eclk() : 0;
     if (step != cv_step) {
@@ -1512,6 +1575,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
         for (int j = j0; j < EN_N + KEY_N; j++) {
             CVoice *w = &cv[j];
             int key = j >= EN_N;
+            const int timbre = key && w->ktim ? w->ktim - 1 : ens_timbre;
             if (key ? !w->kgate && w->kenv <= 0 : j >= voices && w->env < .00001f) continue;
             if (!key && w->quiet && j < voices) { /* let in again: its timbre's state and its flight start clean */
                 float pt = w->pitch;
@@ -1535,7 +1599,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
                 w->wander += (w->wtarget - w->wander) * glide * w->speed * .6f;
                 float home = w->target + (p[RANGE] == 1 || p[RANGE] == 4 ? cv_just(w->deg) * cv_cohere : 0);
                 float desired = home + scatter * wide * (w->wander + w->sway);
-                if (j == phr.voice) /* singing a phrase: its notes, each glided into quickly */
+                if (j == phr.voice && !phr_lead) /* singing a phrase: its notes, each glided into quickly */
                     w->pitch += (phr.cur - w->pitch) * .3f;
                 else if (j == sec.voice && sec.on) /* the second voice */
                     w->pitch += (sec.cur - w->pitch) * .2f;
@@ -1640,8 +1704,8 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
                 w->panv = w->pan;
             } else {
                 w->amp = (.55f + .45f * cv_cohere) * (1 - .55f * scatter * own);
-                if (j == phr.voice || phr.lift[j] > 0) { /* the phrase's voice stands out, then sinks back */
-                    int up = j == phr.voice;
+                if ((j == phr.voice && !phr_lead) || phr.lift[j] > 0) { /* the phrase's voice stands out, then sinks back */
+                    int up = j == phr.voice && !phr_lead;
                     phr.lift[j] += (up - phr.lift[j]) * (up ? .03f : .006f);
                     if (!up && phr.lift[j] < .0005f) {
                         phr.lift[j] = 0;
@@ -1714,9 +1778,10 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
     il.vg = gainv;
     /* the keys: as loud as a voice of the ensemble at its fullest, whether the ensemble sounds or not; their
      * envelope's steps (attack linear, decay and release exponential: to -40 dB in their times) */
-    float kgain = cv_kbase * tg[timbre] * cv_tfade * el.ga, ka = cv_ka, kd = cv_kd, kr = cv_kr, ks = cv_ks;
+    const float kall = cv_kbase * tg[timbre] * cv_tfade * el.ga; /* (a key in the ensemble's timbre; one in its own: below) */
+    float ka = cv_ka, kd = cv_kd, kr = cv_kr, ks = cv_ks;
     /* the pulse: the struck voice stands out, the rest of the fabric recedes (LEVEL); 0: not a sample changed */
-    int pon = fxp[FX_PLEVEL] > 0 && j0 == 0;
+    int pon = fxp[FX_PLEVEL] > 0 && j0 == 0 && !fxp[FX_LSND]; /* (on an instrument of its own: nothing recedes) */
     float pduck = .5f * fxp[FX_PLEVEL] * .01f, pse = maxf(fxp[FX_SPE], echo) * .01f, psh = maxf(fxp[FX_SPH], room) * .01f; /* (the layer's DELAY and REVERB: the least of each) */
     float pmk = 1 / (1 - .95f * pduck); /* (made up: the fabric as loud as without the pulse, the strikes above it) */
     float pg0 = (1 - pduck) * pmk, psl = 0, psr = 0, psv = 0; /* (the unstruck gain; the strikes' sends, summed) */
@@ -1726,6 +1791,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
     for (int j = j0, jend = cv_keys_on ? EN_N + KEY_N : EN_N; j < jend; j++) {
         CVoice *w = &cv[j];
         int key = j >= EN_N;
+        const int timbre = key && w->ktim ? w->ktim - 1 : ens_timbre;
         if (key && !w->kgate && w->kenv == 0 && w->kstage != 1) continue; /* (an idle key voice: nothing to do) */
         float bright = bright_all, pa = 0; /* pa: how much a strike lifts the voice now */
         if (!key && phr.lift[j] > 0) bright += .2f * phr.lift[j];
@@ -1964,12 +2030,18 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
             z = lo + .35f * reso * .01f * bp;
         }
         if (key) { /* the keys: straight out (not through the illusions), their own sends */
-            z *= w->env * w->kvel * kgain;
+            z *= w->env * w->kvel * (w->ktim ? cv_kbase * el.ga * tg[timbre] * (timbre == 9 ? .4f : 1.f) : kall); /* (STRING held as a key rings far over a wander's pluck) */
+            w->klast = z;
+            if (w->kstep != 0) { /* (its place taken by another timbre: no jump) */
+                w->klast = z += w->kstep;
+                w->kstep *= .992f;
+                if (absf(w->kstep) < 1e-6f) w->kstep = 0;
+            }
             float pan = clampf(w->panv * spread + (p[PAN] - 50) * .009f + el.pa, -.95f, .95f);
             float l = z * (1 - pan), r = z * (1 + pan);
             *L += l;
             *R += r;
-            const float ke = clampf(maxf(fxp[FX_SKE], echo) + 100 * el.m[6], 0, 100), kh = clampf(maxf(fxp[FX_SKH], room) + 100 * el.m[7], 0, 100);
+            const float ke = clampf(maxf(fxp[w->kfab ? FX_SPE : FX_SKE], echo) + 100 * el.m[6], 0, 100), kh = clampf(maxf(fxp[w->kfab ? FX_SPH : FX_SKH], room) + 100 * el.m[7], 0, 100);
             *sl += l * ke * .01f;
             *srout += r * ke * .01f;
             *rev += z * kh * .01f;

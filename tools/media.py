@@ -74,7 +74,7 @@ SCREENS = {                            # a page: how to get there from HOME, PLA
 }
 SCREEN_AT = {"home": (0, "MANDELBROT"), "macros": (4, "QUASICRYSTAL"), "director": (7, "NEBULA"), "waves": (11, "ATTRACTOR"),
              "effects": (8, "CHLADNI"), "timbre": (17, "HYPERBOLIC"), "visuals": (15, "APOLLONIAN"), "pulse": (10, "MOIRE"),
-             "phrases": (18, "HARMONOGRAPH"), "keys": (23, "FLOW"), "harmony": (3, "LIVING JULIA"), "mixer": (19, "TUNNEL"),
+             "phrases": (18, "HARMONOGRAPH"), "keys": (23, "FLOW"), "harmony": (3, "HALOS"), "mixer": (19, "TUNNEL"),
              "lfo": (21, "STRUCTURE")}
 
 
@@ -89,7 +89,7 @@ def screen(name):
 VIDEO = [(0, "MANDELBROT", 9, "It plays by itself.", "Voices drift apart, and meet on the next chord."),
          (11, "NEBULA", 8, "24 scenes.", "DARK AMBIENT: a drone, and a hall that never ends."),
          (19, "TUNNEL", 8, "Each its own music.", "BERLIN SCHOOL: sequences, and a filter that opens."),
-         (17, "LIVING JULIA", 8, "Textures from space.", "ALIEN SIGNAL: whistlers falling through the hall."),
+         (17, "HALOS", 8, "Textures from space.", "ALIEN SIGNAL: whistlers falling through the hall."),
          (20, "HYPERBOLIC", 8, "Its own tunings.", "GAMELAN: struck metal, off the piano's keys."),
          (15, "STRUCTURE", 8, "36 visual worlds.", "Computed as you listen. Your playing steers them."),
          (3, "APOLLONIAN", 9, "MORPHOGEN", "Free firmware for the M-VAVE FM-1.")]

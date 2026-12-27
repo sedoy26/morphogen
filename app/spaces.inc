@@ -2,7 +2,7 @@
  * Included by core.c; drawn straight to the screen (direct.inc), the whole 240 x 240 while the bars are away
  * (app.c). Rows here are the screen's, 0 .. 239; what a picture needs is set up once (sp_prep), its rows then in any
  * order. All state is in the shared pool, the tail included.
- *   19 LIVING JULIA  each picture folded out of the last at z^2 + c (one step a pixel: the last picture holds the
+ *   19 HALOS         each picture folded out of the last at z^2 + c (one step a pixel: the last picture holds the
  *                    others); the notes drop rings, the set multiplies them; the tension and the chord move c
  *   31 RINGWORLD, 32 AURORA, 33 CANYON  a flight over a fractal land, a column at a time, front to back
  *   34 KLEINIAN      a limit set's spiral: in log-polar round its ends it repeats, so one tile is the endless dive
@@ -114,7 +114,7 @@ static float sp_chord(int fresh, float dt) /* the chord as a turn of the colours
 }
 static float sp_beat(void) { return minf(1, maxf(vis_kick, .7f * vis_hit)); }
 
-/* ------------------------------------------------------------------------------------------- LIVING JULIA --- */
+/* -------------------------------------------------------------------------------------------------- HALOS --- */
 #define JS 1.42f /* (half the view, z) */
 typedef struct {
     uint8_t edge[4];        /* (the last dot's right hand neighbour: read, never seen) */
@@ -125,7 +125,7 @@ typedef struct {
     float t, cr, ci, vr, vi;
     int cur, turn, nn;
 } SpJulia;
-_Static_assert(sizeof(SpJulia) <= sizeof pool, "LIVING JULIA");
+_Static_assert(sizeof(SpJulia) <= sizeof pool, "HALOS");
 #define spj (*(SpJulia *)(void *)&pool)
 static void sp_ring(uint8_t (*g)[240], float X, float Y, float R, float W, float k) /* a ring of light, on z and -z */
 {
