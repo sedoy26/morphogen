@@ -98,6 +98,10 @@ echo "== who plays what: the keys, the lead, the machines, the casts (ASan, UBSa
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sounds_test.c -o "$OUT/sounds_test" -lm
 "$OUT/sounds_test" | tee "$OUT/sounds.log" | tail -1
 grep -q "sounds: all ok" "$OUT/sounds.log" || { cat "$OUT/sounds.log"; fail sounds; }
+echo "== the six effects over the mix (ASan, UBSan)"
+cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/perf_test.c -o "$OUT/perf_test" -lm
+"$OUT/perf_test" | tee "$OUT/perf.log" | tail -1
+grep -q "perf: all ok" "$OUT/perf.log" || { cat "$OUT/perf.log"; fail perf; }
 echo "== the ensemble's sound (ASan, UBSan)"
 cc -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -ffp-contract=off tests/sound_test.c \
    -o "$OUT/sound_test" -lm
@@ -136,7 +140,7 @@ grep -E "^  ok|FAIL|^package|^build " "$OUT/build.log"
 grep -q "FAIL" "$OUT/build.log" && fail "build checks"
 
 scenarios() {   # $1: the simulator
-    for t in play sync save governor powercut worlds scenes scenes16 tone arp pages screen knobs visuals whole corrupt-a; do
+    for t in play sync save governor powercut worlds scenes scenes16 tone arp perf pages screen knobs visuals whole corrupt-a; do
         "$1" tests/host/$t.txt "$HO" > "$HO/$t.log" 2>&1 || true
         grep -q "FAIL\|ERROR\|runtime error" "$HO/$t.log" && { grep "FAIL\|ERROR\|runtime error" "$HO/$t.log" | head; fail "$t"; }
         echo "  ok   $t  $(grep '^host:' "$HO/$t.log" | cut -d, -f1)"

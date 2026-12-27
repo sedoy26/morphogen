@@ -127,7 +127,11 @@ there, in MIXER, for anyone who wants them); instead:
   sixteen machines, and that the scenes' parts are unlike each other.
 - **ARP**: on (lit), the held keys become the pulse's notes, shaped by tension (and running, at the tempo, with the
   transport stopped); they no longer pull the voices together. Let go, the pulse returns to the ensemble.
-  SEL + ARP steps the keyboard's layouts (NOTES, CHORDS, CHROMA), as ARP alone used to.
+  SEL + ARP steps the keyboard's layouts: PIANO (every key a semitone, from F; the first), NOTES, CHORDS.
+- **Effects over the mix** (`app/perf.inc`): SEL + FX, ENV, LFO, EDIT, GLO, HOME: DIVE, CRUSH, GATE, RING, WASH, RADIO,
+  after everything else and before the limiter, so every scene has them. A tap latches, a hold lasts while held; the
+  header names them; `perf_pic` (graphics.inc) bends the picture's rows. `tests/perf_test.c` measures each in all 24
+  scenes, on the keys alone and over every world; `tests/host/perf.txt` checks the buttons.
 - **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL. The ensemble's DELAY and REVERB (EFFECTS) are
   the least of each: turned up, they are heard on the keys and the pulse too.
 
@@ -312,14 +316,14 @@ playing and checks the sound never waits for the picture. `tests/zoom_test.c` ch
 
 ### The worlds of `app/spaces.inc`
 
-HALOS, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD and CURRENTS each keep a table or a field in the
+HALOS, TITAN, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD and CURRENTS each keep a table or a field in the
 shared pool and draw every pixel of the 240 x 240 screen from it, a row at a time, straight to the panel. The costly
 mathematics is done once, or a little a picture:
 
 - HALOS: a picture's pixel at z is the last picture's at z^2 + c, a shade darker, and the notes' rings drawn
   over it. The set is never iterated: it is what is left of the rings after many pictures. z and -z are alike, so half
   is kept.
-- RINGWORLD, AURORA, CANYON: a column marches over a height map front to back; the picture keeps tone and haze in a
+- TITAN, AURORA, CANYON: a column marches over a height map front to back; the picture keeps tone and haze in a
   byte, and sky, planet, curtains and the water's reflection are added as the rows go out.
 - KLEINIAN: near its two ends the limit set repeats under a spiral, so one tile of signed distances (made by
   `tools/spaces_data.c`) wraps for ever.
@@ -334,7 +338,7 @@ On the FM-1 the cost is the count of instructions, near three cycles each with t
 flash or RAM, and playing takes about half the time. So the rows are written in the panel's byte order
 (`morph_direct_be`), the loops unrolled by four, the colour tables hold light, white and dither's range at once and are
 remade half a picture. Pictures a second on the device, GAMELAN playing, the VISUALS page open: HALOS 22,
-KLEINIAN 18, BLACK HOLE 15, CANYON 15, AURORA 13, LOG FOLD 11, RINGWORLD 11, CURRENTS 9.
+KLEINIAN 18, BLACK HOLE 15, CANYON 15, AURORA 13, LOG FOLD 11, TITAN 11, CURRENTS 9.
 
 `tests/spaces_test.c` checks that they start from any memory, move without a jump, are sharp to the pixel, fill the
 whole screen and do their work in slices.

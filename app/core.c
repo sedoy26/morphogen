@@ -1215,6 +1215,7 @@ void morph_convergence_preset(void)
     int d[LPARAMS] = {0, 9, 1, 86, 50, 8, 8, 1, 35, 1, 50, 60, 45, 5, 45, 45, 15, 75, 25, 65, 0, 0, 35, 15, 0};
     for (int i = 0; i < LPARAMS; i++) lp[3][i] = d[i];
 }
+void morph_perf(int mask); /* (perf.inc) */
 static int keys_fabric(void); /* (ensemble.inc: the keys in the sound fabric) */
 static int keys_layer(void);     /* (... and the grid layer they play instead, or -1) */
 static void heard_push(int n);
@@ -1252,6 +1253,7 @@ void morph_panic(void)
     cfg[RUN] = 0;
     cfg[ARM] = 0;
     fxmask = 0;
+    morph_perf(0);
     morph_capture(0, 0);
     queued = root_pending = chord_pending = -1;
 }
@@ -1903,6 +1905,7 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
         rv[s] += (xl + xr) * hall;
     }
 }
+#include "perf.inc"
 void morph_render(float *out, int frames)
 {
     uint32_t (*const clk)(void) = morph_clock;
@@ -2068,6 +2071,7 @@ void morph_render(float *out, int frames)
     if (clk) t0 = clk();
     float loud = 0;
     const int waves = wv_in[1] > 0 || wv.g > 0;
+    perf_begin(fxn);
     for (int i = 0; i < fxn; i++) {
         float L = fv[0][i] + fe[0][i], R = fv[1][i] + fe[1][i], sendL = fv[2][i] + fe[2][i], sendR = fv[3][i] + fe[3][i],
               rev = fv[4][i] + fe[4][i];
@@ -2082,6 +2086,8 @@ void morph_render(float *out, int frames)
             space = .95f;
             feedback = .76f;
         }
+        const float wash = pfx.g[PF_WASH];
+        if (wash > 0) sendL += .4f * wash * L, sendR += .4f * wash * R, rev += .4f * wash * (L + R), space += (1 - space) * wash, feedback += (.8f - feedback) * wash;
         fxaccL += sendL;
         fxaccR += sendR;
         fxrev += rev;
@@ -2119,15 +2125,18 @@ void morph_render(float *out, int frames)
         duck += (1 - duck) * .0004f;
         volume += (fxs[5] * .01f - volume) * .003f;
         float hb = hallphase * .5f, hallmix = fxs[6] * (.003f + .00016f * fxs[6]) * (.45f + .55f * space);
+        if (wash > 0) hallmix += (maxf(hallmix, 1.f) - hallmix) * wash;
         const float hm = fxs[6] * .01f, near = fx_near += (1 - .55f * hm * hm * hm - fx_near) * .002f; /* (over 10 ms: a scene, a knob: no step) */
         fx_hallmix += (hallmix - fx_hallmix) * .002f;
         if (waves) {
             L += wvb[0][i & 31], R += wvb[1][i & 31];
         }
+        if (wash > 0) L *= 1 - wash, R *= 1 - wash; /* (the hall takes its place: below) */
         L = (L * duck * near + (prevWetL + (wetL - prevWetL) * blend) + (hallPL + (hallL - hallPL) * hb) * fx_hallmix) *
             volume;
         R = (R * duck * near + (prevWetR + (wetR - prevWetR) * blend) + (hallPR + (hallR - hallPR) * hb) * fx_hallmix) *
             volume;
+        if (pfx.live) perf_tick(&L, &R);
         /* DC blocker and conservative soft limiting retain attack and headroom. */
         float hl = L - prevL + .995f * dcL, hr = R - prevR + .995f * dcR;
         prevL = L;

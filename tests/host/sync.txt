@@ -28,10 +28,9 @@ wait 500
 expect run 1
 expect ext 0
 tap PLAY
-# SYNC INTERNAL (SEL + GLO, K1): a Start is ignored
-press SEL
+# SYNC INTERNAL (GLO twice, K2): a Start is ignored
 tap GLO
-release SEL
+tap GLO
 turn K2 1
 wait 50
 expect sync 1

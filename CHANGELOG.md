@@ -2,7 +2,7 @@
 
 ## Next
 
-- Seven new visual worlds, 36 in all: RINGWORLD, AURORA and CANYON, flights over a land with a sky; KLEINIAN, an
+- Seven new visual worlds, 36 in all: TITAN, AURORA and CANYON, flights over a land with a sky; KLEINIAN, an
   endless spiral of spheres; BLACK HOLE, its light bent as a real one's; LOG FOLD; CURRENTS, a body whose folds and
   detail stream.
 - HALOS takes CHORD JULIA's place: rings of light, one a note, repeating down into the set.
@@ -18,6 +18,10 @@
 - The keys have a sound of their own on D, and so do the pulse and the phrases, another in every scene. SOUNDS (ENV, third
   page) sets both.
 - Scenes you have changed and saved keep their sound. The others become the new ones.
+- The keys are a piano's: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
+- Six effects over everything, in every scene: hold SEL and press FX, ENV, LFO, EDIT, GLO or HOME for DIVE, CRUSH, GATE,
+  RING, WASH or RADIO. Tap or hold. The screen names them and each bends the picture.
+- SETUP is on GLO's second press.
 - SELECT turns through the visual worlds. The layer it used to choose is now SEL + SELECT: hold SEL and turn.
   HOME + ALGORITHM does nothing of its own any more.
 

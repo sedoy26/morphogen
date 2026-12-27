@@ -32,7 +32,7 @@ enum { FX_SIZE, FX_DAMP, FX_MIX, FX_TIME, FX_FDBK, FX_MOD, FX_HAAS, FX_TARTINI, 
 #define SCENE_FIELDS (32 + 4 * L_N + 128 + FX_N)
 
 /* ------------------------------------------------------------------ commands, UI -> render --- */
-enum { C_SET, C_LAYER, C_LOCAL, C_FX, C_PANIC, C_SCENE, C_STORE, C_CAPTURE, C_UNDO, C_CONVERGE };
+enum { C_SET, C_LAYER, C_LOCAL, C_FX, C_PANIC, C_SCENE, C_STORE, C_CAPTURE, C_UNDO, C_CONVERGE, C_PERF };
 typedef struct {
     uint8_t kind;
     int16_t a;
@@ -142,6 +142,7 @@ static void apply(const mg_cmd_t *c)
     case C_LAYER: morph_layer_set(c->a / 32, c->a % 32, c->b); break;
     case C_LOCAL: morph_local(c->a, c->b); break;
     case C_FX: morph_fx(c->a, c->b); break;
+    case C_PERF: morph_perf(c->a); break;
     case C_PANIC: morph_panic(); break;
     case C_SCENE: morph_scene(c->a, 0); break;
     case C_STORE: morph_scene(c->a, 1); break;
@@ -355,7 +356,7 @@ static uint32_t ses_sum(const session_t *s)
 }
 
 static struct {
-    int kbd;                                /* 0 scale notes, 1 chords and roots, 2 chromatic */
+    int kbd;                                /* 0 scale notes, 1 chords and roots, 2 a piano: every key a semitone */
     int octave;                             /* -2 .. +2 */
     uint8_t world[8];
     int dirty;                              /* changed since the last save: SAVE lit */
@@ -365,7 +366,10 @@ static struct {
     uint32_t saves;
     int screen;                             /* the screen effects on (HOME + the first row: bits 0 .. 5) */
     int vis[3];                             /* the VISUALS page: SPEED, REACT (50 the middle), COLOUR (0 none) */
-} st = {0, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}};
+} st = {2, 0, {9, 9, 9, 9, 9, 9, 9, 9}, 0, 0, 0, 0, 0, 0, {50, 50, 0}};
+/* the six effects over the mix (perf.inc), on SEL + OP1, OP3 .. OP6 and HOME (OP2 is SEL itself) */
+static const char *const PERF_FX[6] = {"DIVE", "CRUSH", "GATE", "RING", "WASH", "RADIO"};
+#define PERF_BITS 0x40F800 /* (their bits in a picture's effects: morph_post) */
 static const char *const SCREEN_FX[6] = {"MIRROR", "PIXELS", "POSTER", "DUOTONE", "STROBE", "HUE DRIFT"};
 /* the visual world is one for the whole instrument (kept in every scene's slot of the session, alike): the scenes
  * change the sound, SELECT the picture */
@@ -543,7 +547,7 @@ static int session_load(void)
     morph_set(G_CHAN, ses.chan & 15);
     morph_set(G_CMD, ses.cmd & 1);
     morph_set(G_SYNC, ses.sync & 1);
-    st.kbd = ses.kbd % 3u;
+    st.kbd = ses.rsv[0] & 2 ? ses.kbd % 3u : ses.kbd % 3u ? (int)(ses.kbd % 3u) : 2; /* (NOTES was the first, not a choice, before PIANO was) */
     morph_set(G_ARP, ses.rsv[0] & 1); /* (rsv[0]: ARP; 0 in sessions from before it) */
     st.screen = ses.rsv[1] & 63;      /* (rsv[1]: the screen effects; none in sessions from before them) */
     st.octave = clamp((int8_t)ses.octave, -2, 2);
@@ -590,7 +594,7 @@ static void session_build(void)            /* the engine's scenes into ses (the 
     ses.cmd = (uint8_t)snap_g[G_CMD];
     ses.sync = (uint8_t)snap_g[G_SYNC];
     ses.kbd = (uint8_t)st.kbd;
-    ses.rsv[0] = (uint8_t)(snap_g[G_ARP] & 1);
+    ses.rsv[0] = (uint8_t)((snap_g[G_ARP] & 1) | 2); /* (2: the layout was chosen with PIANO the first) */
     ses.rsv[1] = (uint8_t)(st.screen & 63);
     ses.octave = (uint8_t)(int8_t)st.octave;
     for (int s = 0; s < 8; s++) ses.world[s] = st.world[s];
@@ -720,9 +724,9 @@ static const char *const WORLDS[NWORLDS] = {"TUNNEL",     "TERRAIN",  "STRUCTURE
                                             "MULTIBROT",  "PHYSARUM", "CYCLIC CA", 0,
                                             "APOLLONIAN", "FLOW",    "MOIRE",     "FEEDBACK",
                                             "HARMONOGRAPH", "REACTION", "CHLADNI",
-                                            "RINGWORLD",  "AURORA",   "CANYON",    "KLEINIAN",
+                                            "TITAN",  "AURORA",   "CANYON",    "KLEINIAN",
                                             "BLACK HOLE", "LOG FOLD", "CURRENTS"};
-static const char *const KBDS[3] = {"NOTES", "CHORDS", "CHROMA"};
+static const char *const KBDS[3] = {"NOTES", "CHORDS", "PIANO"};
 static const char *const LAYER_NAME[4] = {"A", "B", "C", "D"};
 static const int SCALE_STEPS[10][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 10},
                                       {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 7, 9, 12, 14},
@@ -824,6 +828,8 @@ static const page_t PAGES[P_N] = {
 static struct {
     int page;
     uint32_t btn, keys;
+    int perf, perf_held;                    /* the effects over the mix that are on; whose button is down since it went on */
+    uint32_t perf_at[6];                    /* (since when) */
     int home_from;                          /* HOME pressed on this page of its own (P_HOME, MACROS, DIRECTOR: the
                                              * next at its release, if it was not held for something else); -1 */
     uint32_t sel_used;                      /* something else happened while SEL was held: no MIXER page on release */
@@ -1183,10 +1189,33 @@ static void key_up(uint32_t k)
     ui.keynote[k] = -1;
 }
 
+/* SEL + the first row or HOME: an effect over the mix. A tap: on, and again: off; held longer: while it is held */
+#define PERF_HOLD 400u
+static int perf_of(uint32_t b) { return b == B_FX ? 0 : b == B_ENV ? 1 : b == B_LFO ? 2 : b == B_EDIT ? 3 : b == B_GLO ? 4 : b == B_HOME ? 5 : -1; }
+static void perf_set(int mask)
+{
+    ui.perf = mask;
+    post(C_PERF, mask, 0);
+}
+static void perf_up(uint32_t b)
+{
+    const int i = perf_of(b);
+    if (i < 0 || !(ui.perf_held >> i & 1)) return;
+    ui.perf_held &= ~(1 << i);
+    if (plat_ms() - ui.perf_at[i] > PERF_HOLD) perf_set(ui.perf & ~(1 << i));
+}
 static void button_down(uint32_t b, uint32_t btn)
 {
     int sel = btn >> B_SEL & 1u;
     if (b != B_SEL && sel) ui.sel_used = 1;
+    if (sel && perf_of(b) >= 0 && (!(btn >> B_HOME & 1u) || b == B_HOME || (ui.perf_held >> 5 & 1))) {
+        const int i = perf_of(b), on = !(ui.perf >> i & 1);
+        perf_set(ui.perf ^ 1 << i);
+        if (on) ui.perf_held |= 1 << i, ui.perf_at[i] = plat_ms();
+        app_say(PERF_FX[i], on ? "ON" : "OFF");
+        ui.home_from = -1;
+        return;
+    }
     if (b != B_HOME) ui.home_from = -1;
     if ((btn >> B_HOME & 1u) && b <= B_GLO) { /* HOME + the first row (printed OP1 .. OP6): a screen effect on or off */
         static const uint8_t BIT[6] = {[B_FX] = 0, [B_SEL] = 1, [B_ENV] = 2, [B_LFO] = 3, [B_EDIT] = 4, [B_GLO] = 5};
@@ -1219,7 +1248,7 @@ static void button_down(uint32_t b, uint32_t btn)
             ui.page = page_now() == P_SEQ ? P_LINES : P_SEQ; /* (as shown: a pulse's page is SEQUENCE here) */
         }
         break;
-    case B_GLO: ui.page = sel ? P_SETUP : P_GLO; break;
+    case B_GLO: ui.page = ui.page == P_GLO ? P_SETUP : P_GLO; break; /* HARMONY, SETUP */
     case B_FX: /* FX, HALL, ECHO, WAVES, ILLUSION, ILLUSION 2, SENDS */
         ui.page = ui.page == P_FX         ? P_HALL
                   : ui.page == P_HALL     ? P_ECHO
@@ -1239,6 +1268,7 @@ static void button_down(uint32_t b, uint32_t btn)
     case B_PLAY:
         if (sel) {
             post(C_PANIC, 0, 0);
+            ui.perf = ui.perf_held = 0;
             app_say("PANIC", "ALL OFF");
         } else {
             post(C_SET, G_TOGGLE, 1);
@@ -1289,6 +1319,7 @@ static void input(void)
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
         if ((btn & bit) && !(ui.btn & bit)) button_down(k, btn);
+        else if (!(btn & bit) && (ui.btn & bit)) perf_up(k);
     }
     if (!(btn >> B_SEL & 1u) && (ui.btn >> B_SEL & 1u) && !ui.sel_used) ui.page = P_MIX;   /* SEL alone */
     if (!(btn >> B_HOME & 1u) && (ui.btn >> B_HOME & 1u) && ui.home_from >= 0) {            /* HOME alone, again */
@@ -1336,6 +1367,8 @@ static void lights(void)
     static const uint8_t W[16] = PLAT_WHITE_KEYS, B[11] = PLAT_BLACK_KEYS;
     uint32_t lit = ui.btn | 1u << PAGE_BTN[ui.page], keys = ui.keys;
     if (snap_g[G_RUN]) lit |= 1u << B_PLAY;
+    for (uint32_t b = 0; b < NB; b++)
+        if (perf_of(b) >= 0 && (ui.perf >> perf_of(b) & 1)) lit |= 1u << b;
     if (st.dirty || st.save_state) lit |= 1u << B_SAVE;
     if (snap_g[G_CAPTURE]) lit |= 1u << B_REC;
     if (snap_g[G_ARP]) lit |= 1u << B_ARP;
@@ -1356,7 +1389,7 @@ static int whole; /* (it has the bars' place now) */
 static int whole_may(void)
 {
     uint32_t now = plat_ms();
-    return morph_whole(the_world()) && now - ui.touched > WHOLE_AFTER && now >= ui.msg_until && !gov_bypass && !st.screen && !st.vis[2] &&
+    return morph_whole(the_world()) && now - ui.touched > WHOLE_AFTER && now >= ui.msg_until && !gov_bypass && !st.screen && !ui.perf && !st.vis[2] &&
            !(snap_g[G_FX] & (1 << 10 | 1 << 6)) && !ann_on() && page_now() != P_VISUALS;
 }
 void app_input_only(void)
@@ -1383,6 +1416,20 @@ static void draw_header(uint32_t now)
     if (gov_bypass) {
         cv_text(6, 2, &FONT_XS, "CPU LIMIT", C_HI);
         cv_text(80, 2, &FONT_XS, "PLAY, SCENE OR PANIC", C_GRAY);
+    } else if (ui.perf) { /* an effect over the mix: the bar lit, their names in it as long as they are on */
+        t[0] = 0;
+        char all[48] = "";
+        for (int i = 0; i < 6; i++)
+            if (ui.perf >> i & 1) text_cat(all, all[0] ? " + " : ""), text_cat(all, PERF_FX[i]);
+        cv_rect(0, 0, 240, 19, C_HI);
+        if (now < ui.msg_until) { /* (a word on something else, or which went on or off: a moment) */
+            int32_t x = cv_text(6, 2, &FONT_XS, ui.msg[0], C_BLACK);
+            cv_text(x + 8, 2, &FONT_XS, ui.msg[1], C_BLACK);
+        } else if (text_w(&FONT_XS, all) + 34 <= 236) {
+            int32_t x = cv_text(6, 2, &FONT_XS, "FX", C_BLACK);
+            cv_text(x + 8, 2, &FONT_XS, all, C_BLACK);
+        } else
+            cv_text(4, 5, &FONT_T, all, C_BLACK);
     } else if (now < ui.msg_until) {
         int32_t x = cv_text(6, 2, &FONT_XS, ui.msg[0], C_WHITE);
         cv_text(x + 8, 2, &FONT_XS, ui.msg[1], C_HI);
@@ -1460,7 +1507,7 @@ static uint32_t bars_hash(uint32_t now)
     uint32_t h = 2166136261u;
     int32_t v[] = {ui.page, page_now(), snap_g[G_SCENE], snap_g[G_EXT], snap_g[G_CLOCK], snap_g[G_BPM],
                    snap_g[G_RUN], snap_g[G_ROOT], snap_g[G_CHORD], snap_g[G_MASK], focus(), (int32_t)(now < ui.msg_until),
-                   (int32_t)ui.msg_until, gov_bypass, (int32_t)(snap_g[G_CAP] * 8 + gov_cvcap)};
+                   (int32_t)ui.msg_until, gov_bypass, (int32_t)(snap_g[G_CAP] * 8 + gov_cvcap), ui.perf};
     for (unsigned i = 0; i < sizeof v / sizeof *v; i++) h = (h ^ (uint32_t)v[i]) * 16777619u;
     const page_t *pg = &PAGES[page_now()];
     for (int i = 0; i < 4; i++) h = (h ^ (uint32_t)control_value(&pg->c[i])) * 16777619u;
@@ -1502,7 +1549,7 @@ static uint32_t blend565(uint32_t a, uint32_t b, uint32_t w) { return ((a * (32u
 static void lr_strip(void) /* the shown picture's next strip, to the screen */
 {
     uint32_t tb = plat_ticks24();
-    const int fx = pr_fx, post = (fx >> 16 & 63) || (fx >> 24 & 127) || (fx & (1 << 10 | 1 << 6)); /* (an effect) */
+    const int fx = pr_fx, post = (fx >> 16 & 63) || (fx >> 24 & 127) || (fx & PERF_BITS) || (fx & (1 << 10 | 1 << 6)); /* (an effect) */
     const int s0 = pr_strip * 12;
     /* the canvas's half this strip goes from, once whatever went last is out (the bars and the footer go from the
      * canvas too: written while it went, the footer's last line came out broken) */
@@ -1525,7 +1572,7 @@ static void pr_show(void) /* a picture whole: the last one's strips all out, the
 {
     while (pr_strip < LR_STRIPS) lr_strip();
     pr_base = pr_in = morph_pic(the_world()), pr_strip = 0;
-    pr_fx = snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
+    pr_fx = (snap_g[G_FX] & 0x7FF) | (ui.perf & 31) << 11 | (ui.perf >> 5) << 22 | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
     lr_strip();
 }
 static void lr_adapt(int world, uint32_t per) /* after a picture: its period; the next one's work */
@@ -1571,10 +1618,10 @@ static int dr_rows(int world)
         if (per < 12u * DR_PERIOD) b += per > DR_PERIOD ? -16 : per < DR_PERIOD * 85u / 100u ? 8 : 0;
         lr_budget[world] = (int16_t)(b < 48 ? 48 : b > DR_MOST ? DR_MOST : b);
         morph_budget = lr_budget[world];
-        pr_fx = snap_g[G_FX] | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
+        pr_fx = (snap_g[G_FX] & 0x7FF) | (ui.perf & 31) << 11 | (ui.perf >> 5) << 22 | st.screen << 16 | st.vis[2] << 24, pr_stp = snap_g[G_STEP] & 0xFFFF;
         whole = whole_may();
         from = whole ? -2 : 0, to = whole ? DR_ALL - 2 : LR_STRIPS;
-        panel = morph_direct_be(world, !((pr_fx >> 16 & 63) || (pr_fx >> 24 & 127) || (pr_fx & (1 << 10 | 1 << 6))));
+        panel = morph_direct_be(world, !((pr_fx >> 16 & 63) || (pr_fx >> 24 & 127) || (pr_fx & PERF_BITS) || (pr_fx & (1 << 10 | 1 << 6))));
         morph_direct_begin(world, (int)ui.tick, snap_g[G_ACT], snap_g[G_COLOR]);
         pic_cmp += plat_ticks24() - now;
         lr_k = 1;
@@ -1586,7 +1633,7 @@ static int dr_rows(int world)
         return 0;
     }
     if (whole && !whole_may()) whole = 0, ui.bar_at = 0, ui.bar_hash = 0; /* (a touch: the rest of it between the bars) */
-    const int fx = pr_fx, post = (fx >> 16 & 63) || (fx >> 24 & 127) || (fx & (1 << 10 | 1 << 6));
+    const int fx = pr_fx, post = (fx >> 16 & 63) || (fx >> 24 & 127) || (fx & PERF_BITS) || (fx & (1 << 10 | 1 << 6));
     lcd_sync(); /* (the bars go from the canvas too) */
     for (int n = 0; n < DR_STRIPS && lr_k <= to - from; n++, lr_k++) {
         const int s = lr_k - 1 + from;
@@ -1914,6 +1961,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "sick")) *got = snap_g[G_SICK];
     else if (!strcmp(what, "cvcap")) *got = gov_cvcap;
     else if (!strcmp(what, "fx")) *got = snap_g[G_FX];
+    else if (!strcmp(what, "perf")) *got = ui.perf;
     else if (!strcmp(what, "octave")) *got = st.octave;
     else if (what[0] == 'f' && what[1] == 'x' && what[2] >= '0' && what[2] <= '9') { /* fxN: effect value N */
         int i = atoi(what + 2);

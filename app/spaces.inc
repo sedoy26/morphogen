@@ -4,7 +4,7 @@
  * order. All state is in the shared pool, the tail included.
  *   19 HALOS         each picture folded out of the last at z^2 + c (one step a pixel: the last picture holds the
  *                    others); the notes drop rings, the set multiplies them; the tension and the chord move c
- *   31 RINGWORLD, 32 AURORA, 33 CANYON  a flight over a fractal land, a column at a time, front to back
+ *   31 TITAN, 32 AURORA, 33 CANYON  a flight over a fractal land, a column at a time, front to back
  *   34 KLEINIAN      a limit set's spiral: in log-polar round its ends it repeats, so one tile is the endless dive
  *   35 BLACK HOLE    light bent round it: a ray stays in a plane, so where it meets the disc is a table of two
  *                    numbers, and the eye goes round freely
@@ -697,7 +697,7 @@ static void hole_row(int y, uint16_t *out)
     }
 }
 
-/* ---------------------------------------------------------------------------------- RINGWORLD, AURORA, CANYON --- */
+/* ---------------------------------------------------------------------------------- TITAN, AURORA, CANYON --- */
 #define LD_NZ 124
 typedef struct {
     uint8_t pic[240][240];  /* the land: its tone << 4 | the haze (0 .. 13), 14 the water, 15 the sky */
@@ -721,7 +721,7 @@ typedef struct {
     int col, look;
     uint32_t u0, v0;
 } SpLand;
-_Static_assert(sizeof(SpLand) <= sizeof pool, "RINGWORLD");
+_Static_assert(sizeof(SpLand) <= sizeof pool, "TITAN");
 #define spl (*(SpLand *)(void *)&pool)
 typedef struct {
     Ink tone[4], zen, hor, glow, water;

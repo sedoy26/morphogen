@@ -109,7 +109,7 @@ static const char *const NAME[WORLD_N] = {[0] = "TUNNEL", [2] = "STRUCTURE", [10
                                      [21] = "PHYSARUM", [22] = "CYCLIC CA", [24] = "APOLLONIAN",
                                      [25] = "FLOW", [26] = "MOIRE", [27] = "FEEDBACK",
                                      [28] = "HARMONOGRAPH", [29] = "REACTION", [30] = "CHLADNI",
-                                     [19] = "HALOS", [31] = "RINGWORLD", [32] = "AURORA", [33] = "CANYON", [34] = "KLEINIAN",
+                                     [19] = "HALOS", [31] = "TITAN", [32] = "AURORA", [33] = "CANYON", [34] = "KLEINIAN",
                                      [35] = "BLACK HOLE", [36] = "LOG FOLD", [37] = "CURRENTS"};
 static void world_checks(int w)
 {

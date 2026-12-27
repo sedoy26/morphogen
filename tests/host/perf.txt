@@ -1,0 +1,101 @@
+# the six effects over the mix: SEL + OP1, OP3 .. OP6, HOME (FX, ENV, LFO, EDIT, GLO, HOME): a tap on, again off; held
+# longer, on while it is held, SEL let go or not; no page turned; PANIC ends them; SETUP on GLO's second press
+wait 7500
+expect perf 0
+expect page 9
+press SEL
+tap FX
+wait 60
+expect perf 1
+tap ENV
+wait 60
+expect perf 3
+release SEL
+wait 60
+expect page 9
+wait 1500
+shot perf-label.png
+# (the screen is not taken whole while one is on: its name stays)
+press SEL
+tap FX
+tap ENV
+release SEL
+wait 60
+expect perf 0
+# held
+press SEL
+press LFO
+release SEL
+wait 700
+expect perf 4
+release LFO
+wait 60
+expect perf 0
+expect page 9
+# SEL + HOME, then others with both held: effects, not the screen's
+press SEL
+tap HOME
+wait 60
+expect perf 32
+expect page 9
+tap EDIT
+tap GLO
+tap LFO
+tap ENV
+tap FX
+release SEL
+wait 1500
+expect perf 63
+expect screen 0
+shot perf-all.png
+tap PLAY
+wait 1500
+expect sick 0
+# they are over the music, not in the scene: another scene, still on; not saved
+turn PRESET 1
+wait 300
+expect perf 63
+press SEL
+tap PLAY
+release SEL
+wait 60
+expect perf 0
+# HOME + the first row: the screen effects, as ever
+press HOME
+tap FX
+wait 50
+expect screen 1
+expect perf 0
+tap FX
+release HOME
+wait 50
+expect screen 0
+# GLO: HARMONY, SETUP, HARMONY
+tap GLO
+wait 50
+expect page 2
+tap GLO
+wait 50
+expect page 3
+tap GLO
+wait 50
+expect page 2
+# the keys: a piano unless another layout was chosen; that one kept
+expect kbd 2
+key b4 down
+wait 50
+expect fx 0
+key b4 up
+press SEL
+tap ARP
+release SEL
+wait 50
+expect kbd 0
+tap SAVE
+wait 200
+expect save_rc 0
+reboot
+wait 800
+expect kbd 0
+expect perf 0
+expect sick 0

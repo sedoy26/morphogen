@@ -1679,11 +1679,49 @@ int morph_step = 1;
  * rows begun before (app.c fs_band): it measures nothing for the cameras and moves nothing on */
 const uint8_t *morph_need;
 int morph_budget = 256; /* a picture's own work (a deep zoom's refinement, NEBULA's field, FLOW's particles, REACTION's steps, CLIFFORD's points), /256 */
+/* the picture's rows, 20 .. 199, top to bottom; which of the six effects over the mix (perf.inc) are on: bits */
+static void perf_pic(int y, int on, uint16_t *row)
+{
+    static uint16_t in[240], top[240];
+    const float t = (float)(vis_ms % 100000u) * .001f;
+    const int yy = y - 20;
+    if (on >> PF_CRUSH & 1) {
+        if (yy % 12)
+            for (int x = 0; x < 240; x++) row[x] = top[x];
+        else
+            for (int x = 0; x < 240; x++) top[x] = row[x] = row[x - x % 12];
+    }
+    int move = 0;
+    if (on >> PF_DIVE & 1) move = (int)(9 * vs((float)yy * .07f + t * 3) + 4 * vs((float)yy * .19f - t * 2));
+    if (on >> PF_RADIO & 1) move += (int)((vis_ms / 40u * 7919u + (uint32_t)(yy / 9) * 104729u) % 11u) / 9 * 14; /* (a band slips) */
+    if (move || (on >> PF_RING & 1)) {
+        const int d = on >> PF_RING & 1 ? 7 + (int)(6 * vs(t * 2.4f)) : 0;
+        for (int x = 0; x < 240; x++) in[x] = row[x];
+        for (int x = 0; x < 240; x++) {
+            const int a = bound(x + move - d, 0, 239), b = bound(x + move + d, 0, 239);
+            row[x] = d ? (uint16_t)(((in[a] & 0xF7DE) >> 1) + ((in[b] & 0xF7DE) >> 1)) : in[a];
+        }
+    }
+    if (on >> PF_WASH & 1) {
+        int r = (row[0] >> 11) << 4, g = (row[0] >> 5 & 63) << 4, b = (row[0] & 31) << 4;
+        for (int x = 0; x < 240; x++) {
+            const uint16_t v = row[x];
+            r += (((v >> 11) << 4) - r) / 12, g += (((v >> 5 & 63) << 4) - g) / 12, b += (((v & 31) << 4) - b) / 12;
+            row[x] = (uint16_t)((r >> 4) << 11 | (g >> 4) << 5 | b >> 4);
+        }
+    }
+    if ((on >> PF_RADIO & 1) && yy % 3 == 0)
+        for (int x = 0; x < 240; x++) row[x] = (uint16_t)((row[x] & 0xE79C) >> 2);
+    if ((on >> PF_GATE & 1) && (yy + 3600 - (int)(vis_ms / 18u % 3600u)) % 36 < 15)
+        for (int x = 0; x < 240; x++) row[x] = 0;
+}
 void morph_post(int y, int st, int effect, uint16_t *row)
 {
     /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
     if ((effect >> 16 & 63 || effect >> 24 & 127) && y >= 20 && y < 200)
         screen_fx(y, (effect >> 16 & 63) | (effect >> 24 & 127) << 8, row);
+    /* (bits 11 .. 15 and 22: the six effects over the mix, perf.inc) */
+    if ((effect & 0x40F800) && y >= 20 && y < 200) perf_pic(y, (effect >> 11 & 31) | (effect >> 22 & 1) << 5, row);
     for (int x = 0; x < 240; x++) {
         if (effect & (1 << 10)) row[x] = pack(light(unpack(row[x]), .12f));
         if (effect & (1 << 6)) row[x] ^= 0xffff;

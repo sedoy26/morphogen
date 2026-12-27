@@ -12,6 +12,7 @@ void morph_undo(void);
 void morph_midi(int status, int a, int b);
 void morph_local(int n, int vel);
 void morph_fx(int key, int down);
+void morph_perf(int mask); /* the six effects over the mix (perf.inc): bits 0 .. 5 */
 void morph_panic(void);
 void morph_render(float *out, int frames);
 void morph_sync(void); /* the second core's pending ensemble block back: before anything touches the engine */

@@ -26,12 +26,12 @@ The browser version is the FM-1's own code, with sound, and it walks you through
 ## Your first five minutes
 
 1. Press **PLAY**.
-2. Hold a **white key**. Every key is in the scale. The voices gather round it.
+2. Hold a **key**: they are a piano's. The voices gather round it.
 3. Turn **PRESETS**. The next scene comes in at the bar.
 4. Turn **KNOB 1**: how together the voices are.
 5. Press **FX** four times and turn KNOB 1 for a texture.
 6. Turn **SELECT** for another world.
-7. Hold a **black key** to bend it all.
+7. Hold **SEL** and tap **FX**: everything under water. Again to end it.
 
 | ![DEEP CURRENT](app/docs/img/home.png) | ![Timbres](app/docs/img/timbre.png) | ![Waves](app/docs/img/waves.png) | ![The director](app/docs/img/director.png) |
 | :---: | :---: | :---: | :---: |

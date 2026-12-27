@@ -50,12 +50,12 @@ You can go back at any time. The installer's last section puts M-VAVE's own firm
 The [browser version](../emu/) walks you through these steps on the instrument itself.
 
 1. **Press PLAY.** The music starts and keeps changing. Give it half a minute.
-2. **Hold a white key, or a few.** Every key is in the scene's scale, so nothing sounds wrong. The voices gather round the chord you hold and drift off when you let go.
+2. **Hold a key, or a few.** They are laid out as a piano's. The voices gather round the chord you hold and drift off when you let go.
 3. **Turn PRESETS.** That's another scene. While music plays, it comes in at the next bar.
 4. **Turn KNOB 1** on the first screen. On most scenes it is COHERENCE: high, the voices lock into one chord; low, they wander.
 5. **Press FX four times** to reach WAVES and turn KNOB 1 for a texture: surf, solar wind, a pulsar. KNOB 2 is how loud.
 6. **Turn SELECT** for another picture.
-7. **Hold a black key** to bend the music while it is down.
+7. **Hold SEL and tap FX.** Everything goes under water, and the screen says DIVE. The same again ends it.
 8. **Press SAVE** if you like where you ended up. SAVE is lit whenever there is something to keep.
 
 ---
@@ -79,7 +79,8 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 | EDIT | TIMBRE (SOUND on layers A to C), then VISUALS. |
 | ENV | BREATH (ENVELOPE on layers A to C), then KEYS, then SOUNDS. |
 | LFO | TONE, LFO 1, LFO 2. On layers A to C: LFO, LFO 2. |
-| GLO | HARMONY. SEL + GLO: SETUP. |
+| GLO | HARMONY, then SETUP. |
+| SEL + FX, ENV, LFO, EDIT, GLO or HOME | An effect over everything: see Effects you play, in part 4. |
 | SEL | VOICES (MIXER on layers A to C). Hold it for the second functions. |
 | REC | Holds what is playing for 4 bars, so you can play over it. SEL + REC: only the current layer. |
 | ARP | Your held keys become the pulse's notes. |
@@ -92,11 +93,11 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 
 ## 4. Playing the keys
 
-The white keys play the scene's scale over three octaves, and sound with the music stopped too. They play the layer you have selected (SEL + SELECT): A, B and C each their own machine, D the scene's keys sound. So every scene gives you four instruments.
+The keys are a piano's: every key a semitone, white and black, from F. They sound with the music stopped too, and play the layer you have selected (SEL + SELECT): A, B and C each their own machine, D the scene's keys sound. So every scene gives you four instruments.
 
 While you hold keys, the voices pull together onto your chord. With **ARP** lit, your keys feed the pulse instead: hold a chord and it plays figures from it.
 
-**SEL + ARP** changes what the keys are: NOTES (the scale), CHORDS (white keys 1 to 7 choose the chord, the rest the root) or CHROMA (every key a semitone).
+**SEL + ARP** changes what the keys are: PIANO, NOTES (the white keys are the scene's scale, so nothing sounds wrong) or CHORDS (white keys 1 to 7 choose the chord, the rest the root). SAVE keeps your choice.
 
 ![The KEYS page: attack, decay, sustain and release](img/keys.png "KEYS: ENV, pressed twice")
 
@@ -104,7 +105,20 @@ The KEYS page sets how your notes start and end with layer D selected, from 1 ms
 
 **SOUNDS** (ENV, third page) picks who plays what. KEYS SOUND is the sound of your keys with layer D selected, LEAD SOUND that of the pulse and the phrases: any of the sixteen timbres, or AS VOICES, the same as the ensemble. PULSE LEVEL and PHRASES set how much of the lead you hear.
 
-**The black keys** act while you hold them. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
+**Effects you play.** Hold SEL and press one of these. They work on everything you hear, in every scene, on your keys too.
+
+| SEL + | Effect | What you hear | What you see |
+| --- | --- | --- | --- |
+| FX (OP1) | DIVE | Under water, wobbling | The picture ripples |
+| ENV (OP3) | CRUSH | Broken into coarse steps | Big blocks |
+| LFO (OP4) | GATE | Chopped in sixteenths, on the beat | Blinds run down |
+| EDIT (OP5) | RING | A robot's voice, in the chord | The picture doubled |
+| GLO (OP6) | WASH | All echo and hall, breathing with the beat | Smeared |
+| HOME | RADIO | A small, driven speaker, its reception coming and going | Lines and slipping bands |
+
+A tap turns one on, another tap turns it off. Hold the button longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it. SEL + PLAY ends them all. They are not saved.
+
+**The black keys, in NOTES and CHORDS,** act while you hold them. Many of them need layers A to C playing. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 
 ---
 
@@ -258,7 +272,7 @@ Press FX to step through these pages.
 
 Turn SELECT to choose one of 36 worlds: fractals you dive into, slime mould, sand on a vibrating plate, a tiled hyperbolic plane, strange attractors, impossible figures, flights over alien land, a black hole. Each is computed while you listen and moved by the music.
 
-Eight of them (HALOS, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
+Eight of them (HALOS, TITAN, AURORA, CANYON, KLEINIAN, BLACK HOLE, LOG FOLD, CURRENTS) take the whole screen when you have touched nothing for six seconds and no screen effect is on. Touch anything and the bars are back.
 
 When the voices drift apart the fractals dive in; when they settle, they rise out. Your last key picks the branch.
 
@@ -304,7 +318,7 @@ SAVE keeps all 24 scenes as you have changed them, the picture and its effects, 
 
 The FM-1 takes MIDI over USB and its MIDI input. Over USB, a computer can also record it as an audio input.
 
-**Clock.** On SETUP (SEL + GLO), SYNC is AUTO: an outside Start and clock take over, from an MPC or a DAW. INTERNAL ignores them.
+**Clock.** On SETUP (GLO, twice), SYNC is AUTO: an outside Start and clock take over, from an MPC or a DAW. INTERNAL ignores them.
 
 **Notes.** The channel is on SETUP; it is 16 until you change it. Notes play like the keys.
 

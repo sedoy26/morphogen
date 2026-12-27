@@ -1,4 +1,4 @@
-/* tests/spaces_test.c: the worlds of app/spaces.inc (HALOS, RINGWORLD, AURORA, CANYON, KLEINIAN, BLACK HOLE,
+/* tests/spaces_test.c: the worlds of app/spaces.inc (HALOS, TITAN, AURORA, CANYON, KLEINIAN, BLACK HOLE,
  * LOG FOLD, CURRENTS), drawn as the screen draws them: morph_direct_begin, morph_direct_work, 240 rows. It includes
  * core.c itself. For each world, entered with the pool full of another world's leavings, music playing, 30 pictures a
  * second:
@@ -130,7 +130,7 @@ static void one(int w)
 int main(int argc, char **argv)
 {
     static const int W[8] = {19, 31, 32, 33, 34, 35, 36, 37};
-    static const char *const N[8] = {"HALOS", "RINGWORLD", "AURORA", "CANYON", "KLEINIAN", "BLACK HOLE", "LOG FOLD", "CURRENTS"};
+    static const char *const N[8] = {"HALOS", "TITAN", "AURORA", "CANYON", "KLEINIAN", "BLACK HOLE", "LOG FOLD", "CURRENTS"};
     for (int i = 0; i < 8; i++)
         if (argc < 2 || W[i] == atoi(argv[1])) name = N[i], one(W[i]);
     printf(fails ? "spaces: %d FAILED\n" : "spaces: all ok\n", fails);
