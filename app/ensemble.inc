@@ -1459,7 +1459,7 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
             cv_assigned = 0;
             cv_key = -1;
         } else
-            active = -1, m = cv_gain < .001f ? 1 : m; /* (the sample the old layer's has gone at) */
+            active = -1;
     }
     int on = active >= 0 && active == cv_layer && cfg[RUN] && !(fxmask & (1 << 10));
     if (!on && phr.voice >= 0) { /* (stopped or muted: the phrase breaks off, its voice back to the drift) */
@@ -1468,16 +1468,15 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
     }
     if (!on) star.voice = sec.voice = -1;
     const float gto = on ? 1.f : 0.f, gdiv = 1 + sr * (on ? .25f : .6f);
-    if (!on && cv_gain > 0 && cv_gain < .0001f) m = 1; /* (the sample it ends at) */
     const int silent = cv_gain == 0;
     cv_gain += (gto - cv_gain) / gdiv;
     if (cv_gain < .00001f && !on) {
         cv_gain = 0;
         if (!keys_live() && !(cv_arp && arp_n)) { /* (the keys sound with the ensemble silent: stopped) */
 #ifdef PUL_LOG
-            pul_t += silent ? n - 1 : 0;
+            pul_t += (silent ? n : m) - 1;
 #endif
-            return silent ? n : 1;
+            return silent ? n : m;
         }
     }
     if (cv_layer < 0) return m;
@@ -1486,11 +1485,12 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
     int voices = bound(p[HITS], 2, cv_cap);
     int timbre = bound(p[MACHINE], 0, 15);
     if (cv_play < 0) cv_play = timbre;
-    if (timbre != cv_play || cv_tfade < 1) m = 1;
+    const float tstep = 1.f / (.006f * sr);
+    float tfd = 0; /* the change of timbre's fade, a line through the run (runs of one sample cost more than the block has) */
     if (timbre != cv_play) { /* the old timbre out over 6 ms, its successor's state cleared, then in */
-        cv_tfade -= 1.f / (.006f * sr);
+        cv_tfade -= tstep, tfd = -tstep;
         if (cv_tfade <= 0) {
-            cv_tfade = 0;
+            cv_tfade = 0, tfd = tstep;
             cv_play = timbre;
             uint32_t er = eclk ? eclk() : 0;
             ENS_FAR(cv_timbre_reset)();
@@ -1498,7 +1498,8 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
             cv_tick = cv_prun = 0; /* this sample a control tick: the new timbre on its own values from its first sample */
         }
     } else if (cv_tfade < 1)
-        cv_tfade = minf(1, cv_tfade + 1.f / (.006f * sr));
+        cv_tfade = minf(1, cv_tfade + tstep), tfd = tstep;
+    if (tfd != 0) m = bound((int)((tfd < 0 ? cv_tfade : 1 - cv_tfade) / tstep), 1, m); /* (to its end, not past) */
     timbre = cv_play;
     const int ens_timbre = timbre;
     const int step = ens_step; /* (the sequencer's step at this sample: core.c ens_block) */
@@ -1788,6 +1789,8 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
 #ifdef PUL_LOG
     pul_t += m - 1;
 #endif
+    const float tf0 = cv_tfade;
+    cv_tfade += (float)(m - 1) * tfd;
     if (cfg[RUN])
         for (int i = 1; i < m; i++) cv_fraction = clampf(cv_fraction + cfg[BPM] / (15.f * sr), 0, .999f);
     float grit = p[MUTATION] * .01f;
@@ -1809,20 +1812,20 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
     float *const gv = erun.gv, *const own = erun.own;
     const float ga0 = el.ga, gad = el.on ? el.gd : 0, pa0 = el.pa, pad = el.on ? el.pd : 0;
     {
-        const float lev = p[LEVEL] * .01f * (.30f + .10f * cfg[ACT] * .01f) / (1.2f + .35f * voices) * tg[timbre] * cv_tfade;
+        const float lev = p[LEVEL] * .01f * (.30f + .10f * cfg[ACT] * .01f) / (1.2f + .35f * voices) * tg[timbre];
         const float dry = send_dry(echo * .01f, room * .01f);
         for (int i = 0; i < m; i++) {
             if (i) cv_gain += (gto - cv_gain) / gdiv;
             own[i] = ens_dry += (dry - ens_dry) * .003f;
             el.ga += gad, el.pa += pad;
-            gv[i] = lev * cv_gain * el.ga;
+            gv[i] = lev * (tf0 + (float)i * tfd) * cv_gain * el.ga;
         }
         il.vg = gv[m - 1];
     }
     int ill = illusion_active();
     /* the keys: as loud as a voice of the ensemble at its fullest, whether the ensemble sounds or not; their
      * envelope's steps (attack linear, decay and release exponential: to -40 dB in their times) */
-    const float kall = cv_kbase * tg[timbre] * cv_tfade; /* (a key in the ensemble's timbre; one in its own: below) */
+    const float kall = cv_kbase * tg[timbre]; /* (a key in the ensemble's timbre; one in its own: below) */
     float ka = cv_ka, kd = cv_kd, kr = cv_kr, ks = cv_ks;
     /* the pulse: the struck voice stands out, the rest of the fabric recedes (LEVEL); 0: not a sample changed */
     int pon = fxp[FX_PLEVEL] > 0 && j0 == 0 && !fxp[FX_LSND]; /* (on an instrument of its own: nothing recedes) */
@@ -2181,11 +2184,11 @@ ENS_RAM static int convergence_render(int n, float *L, float *R, float *sl, floa
         }
         const float pan0 = w->panv * spread + (p[PAN] - 50) * .009f;
         if (key) { /* the keys: straight out (not through the illusions), their own sends */
-            const float g = w->kvel * (w->ktim ? cv_kbase * tg[timbre] * (timbre == 9 ? .4f : 1.f) : kall); /* (STRING held as a key rings far over a wander's pluck) */
+            const float g = w->kvel * (w->ktim ? cv_kbase * tg[timbre] * (timbre == 9 ? .4f : 1.f) : kall), kt0 = w->ktim ? 1 : tf0, ktd = w->ktim ? 0 : tfd; /* (STRING held as a key rings far over a wander's pluck) */
             const float ke = .01f * clampf(maxf(fxp[w->kfab ? FX_SPE : FX_SKE], echo) + 100 * el.m[6], 0, 100);
             const float kh = .01f * clampf(maxf(fxp[w->kfab ? FX_SPH : FX_SKH], room) + 100 * el.m[7], 0, 100);
             EACH {
-                float x = z[i] * env[i] * g * (ga0 + (float)(i + 1) * gad);
+                float x = z[i] * env[i] * g * (kt0 + (float)i * ktd) * (ga0 + (float)(i + 1) * gad);
                 w->klast = x;
                 if (w->kstep != 0) { /* (its place taken by another timbre: no jump) */
                     w->klast = x += w->kstep;
