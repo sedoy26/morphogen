@@ -47,7 +47,7 @@ Everything now goes through a mastering chain that listens to each scene and cor
 
 - **The keys are a piano's**: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
 - **They play the layer you have selected**: A, B and C each with their own machine and register, D with the keys' own sound. Four instruments in every scene.
-- **Six effects over everything you hear**: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH, GATE, RING, WASH or RADIO. Tap to keep one on, or hold it. The top of the screen names those that are on, and the picture plays along.
+- **Six effects over everything you hear**: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH, GATE, RING, WASH or RADIO. Tap to keep one on, or hold it. The top of the screen names those that are on, their keys glow, and the picture plays along.
 
 ### Changed controls
 

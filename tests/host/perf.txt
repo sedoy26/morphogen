@@ -9,11 +9,15 @@ wait 40
 key b0 up
 wait 60
 expect perf 1
+wait 60
+expect softkeys 2
 key b1 down
 wait 40
 key b1 up
 wait 60
 expect perf 3
+wait 60
+expect softkeys 10
 release SEL
 wait 60
 expect page 9
@@ -70,6 +74,7 @@ release SEL
 wait 1500
 expect perf 63
 shot perf-all.png
+expect softkeys 9514
 # the other black keys, SEL held: nothing
 press SEL
 key b6 down
@@ -90,6 +95,8 @@ tap PLAY
 release SEL
 wait 60
 expect perf 0
+wait 60
+expect softkeys 0
 # the buttons keep their own: SEL + FX the EFFECTS page, SEL + GLO SETUP; HOME + the first row the screen effects
 press SEL
 tap FX

@@ -116,7 +116,7 @@ The KEYS page sets how your notes start and end with layer D selected, from 1 ms
 | OP5 | WASH | All echo and hall, breathing with the beat |
 | OP6 | RADIO | A small, driven speaker, its reception coming and going |
 
-A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it, and the picture plays along: DIVE sways it, RING splits its colours. SEL + PLAY ends them all. They are not saved.
+A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it, its key glows, and the picture plays along: DIVE sways it, RING splits its colours. SEL + PLAY ends them all. They are not saved.
 
 **The master.** Everything goes through one mastering chain at the end. It listens to the scene and corrects it: lows and highs balanced like a finished record, a soft bass note under scenes that have none, a gentle compressor, quiet scenes brought nearer to loud ones. Its page is MASTER (SEL + GLO, twice), one for all scenes:
 

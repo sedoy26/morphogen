@@ -1368,7 +1368,7 @@ static void input(void)
     ui.keys = keys;
 }
 
-static uint32_t lit_last; /* (the scenarios: what lights() lit last) */
+static uint32_t lit_last, mid_last; /* (the scenarios: what lights() lit last; the keys it lit softly) */
 static void lights(void)
 {
     static const uint8_t PAGE_BTN[P_N] = {B_HOME, B_SEQ, B_GLO,  B_GLO,  B_FX,  B_EDIT, B_ENV, B_LFO, B_SEL,
@@ -1388,6 +1388,12 @@ static void lights(void)
         if (st.kbd != 2 && (snap_g[G_FX] >> i & 1)) keys |= 1u << B[i];
     plat_glow(1);
     plat_leds(lit, keys);
+    /* softly, as long as it is on: an effect's own black key (OP1 .. OP6), a screen effect's own button (FX .. GLO) */
+    uint32_t soft = 0;
+    for (int i = 0; i < 6; i++)
+        if (ui.perf >> i & 1) soft |= 1u << B[i];
+    mid_last = soft;
+    plat_lights_mid((uint32_t)st.screen & 63u & ~lit, soft & ~keys);
 }
 
 static void draw_world(uint32_t budget_ms);
@@ -1954,6 +1960,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "save_state")) *got = st.save_state;
     else if (!strcmp(what, "kbd")) *got = st.kbd;
     else if (!strcmp(what, "arp")) *got = snap_g[G_ARP];
+    else if (!strcmp(what, "softkeys")) *got = (int)mid_last;
     else if (!strcmp(what, "arplit")) *got = (int)(lit_last >> B_ARP & 1u);
     else if (!strcmp(what, "world")) *got = the_world();
     else if (!strcmp(what, "whole")) *got = whole;
