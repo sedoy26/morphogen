@@ -200,7 +200,7 @@ def video():
         ff("-ss", sum(v[2] for v in VIDEO[:6]) + 3, "-i", SITE / "morphogen.mp4", "-frames:v", 1, "-q:v", 4, SITE / "film.jpg")
 
 
-README = ["TITAN", "BLACK HOLE", "KLEINIAN", "HALOS", "PHOENIX", "ATTRACTOR", "CANYON", "TUNNEL"]
+README = ["TITAN", "BLACK HOLE", "KLEINIAN", "HALOS", "PHOENIX", "ATTRACTOR", "MANDELBROT", "TUNNEL"]
 
 
 def readme():
