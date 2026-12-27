@@ -133,10 +133,11 @@ there, in MIXER, for anyone who wants them); instead:
   held. Each moves the picture a little too while it is on, never its detail
   (`perf_pic`, graphics.inc); the header, lit, names them (`draw_header`, app.c).
   `tests/perf_test.c` measures each in all 24 scenes and on the keys alone; `tests/host/perf.txt` checks the keys.
-- **Mastering** (`app/master.inc`), after the effects, before the limiter, one for all scenes: three bands measured over
-  seconds and led toward a finished record's slope (5 dB an octave down, 100 Hz to 4 kHz: Pestana, Ma, Reiss, AES 135);
+- **Mastering** (`app/master.inc`), after the effects, before the limiter, one for all scenes: four bands (split at
+  110 Hz, 800 Hz, 3.2 kHz) measured over seconds and led to a slope darker than finished records' (5 dB an octave down:
+  Pestana, Ma, Reiss, AES 135), bursts in the upper two held within 15 ms; overtones of the lows (90 .. 300 Hz);
   a sine on the chord's root where a scene has no lows for a shelf to raise; mono lows; a 2:1 soft-knee log-domain
-  compressor; a slow level. `tests/master_test.c` measures it in every scene. AMOUNT 0 changes not a sample.
+  compressor; a slow level by the chain's own output; a last limiter that is straight up to .6. `tests/master_test.c` measures it in every scene. AMOUNT 0 changes not a sample.
 - **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL. The ensemble's DELAY and REVERB (EFFECTS) are
   the least of each: turned up, they are heard on the keys and the pulse too.
 

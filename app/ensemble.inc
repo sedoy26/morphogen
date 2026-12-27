@@ -2026,7 +2026,7 @@ ENS_RAM static void convergence_render(float *L, float *R, float *sl, float *sro
             texture = w->burst * scatter * ((float)(h & 65535) / 32768.f - 1) * (.15f + .85f * grit);
             w->burst *= 1.f - 1.f / (sr * (.03f + .10f * grit));
         }
-        z = z * (1 - .5f * w->burst * scatter) + texture * .5f;
+        z = z * (1 - .5f * w->burst * scatter) + texture * .3f;
         if (drive > .001f) z = soft(z * (1 + 6.f * drive)) / (1 + 1.6f * drive);
         if (filter) {
             float hp = (z - w->tr * w->t1 - w->tg * w->t1 - w->t2) * w->th;

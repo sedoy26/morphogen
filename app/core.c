@@ -1404,6 +1404,14 @@ ENS_INL static float soft(float x)
 {
     return x / (1 + .40f * absf(x));
 }
+/* the last limiter. With the mastering chain (on: 1), which holds the peaks: a straight line up to .6, so that nothing is
+ * added to the music, then round, never over .98. Without it (0) the music comes hotter: soft() all the way */
+ENS_INL static float last_soft(float x, float on)
+{
+    const float a = absf(x), o = maxf(a - .6f, 0), s = clampf(soft(x), -.98f, .98f);
+    const float y = minf(a, .6f) + o / (1 + o * (1 / .38f));
+    return s + ((x < 0 ? -y : y) - s) * on;
+}
 ENS_INL static float wrap(float x)
 {
     return x - (int)x;
@@ -2143,14 +2151,14 @@ void morph_render(float *out, int frames)
             volume;
         if (pfx.live) perf_tick(&L, &R);
         if (master) ma_tick(&L, &R, volume);
-        /* DC blocker and conservative soft limiting retain attack and headroom. */
+        /* the DC blocker, and the last limiter */
         float hl = L - prevL + .995f * dcL, hr = R - prevR + .995f * dcR;
         prevL = L;
         prevR = R;
         dcL = hl;
         dcR = hr;
-        out[2 * i] = clampf(soft(hl * 2.15f), -.98f, .98f);
-        out[2 * i + 1] = clampf(soft(hr * 2.15f), -.98f, .98f);
+        out[2 * i] = last_soft(hl * 2.15f, ma.on);
+        out[2 * i + 1] = last_soft(hr * 2.15f, ma.on);
         loud += absf(out[2 * i]) + absf(out[2 * i + 1]);
     }
     if (clk) {

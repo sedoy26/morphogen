@@ -29,7 +29,7 @@ static void neutral(void) /* the director off, the MACROS in the middle, no seco
 }
 static void start(int scene)
 {
-    morph_init(44100);
+    morph_init(44100), morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     morph_scene(scene, 0);
     fxp[FX_KSND] = fxp[FX_LSND] = 0; /* (all in the ensemble's sound, as saved scenes from before the two are; their own: sounds_test.c) */
     neutral(); /* (they then change not a sample: the hashes are from before them) */
@@ -95,18 +95,19 @@ static double engine_cost(int t, int illusions)
 }
 static double timbre_cost(int t) { return engine_cost(t, 0) - engine_cost(-1, 0); }
 /* taken at d95c028, before the new timbres and illusions */
+/* (re-recorded when the ensemble's noise grain was turned down, .5 to .3: with .5 every one was as before) */
 /* (re-recorded for the sound fabric: the factory scenes play the ensemble alone, the grid parts muted; then the
  * keys on their own voices, the rest bit for bit the same without them) */
 /* (4 and 8 since their COSMIC form) */
 /* (all of them since WAVES: the scenes made unlike each other, the echo and the hall heard; no texture in these) */
 /* (since the block in passes, the ensemble on the second core: it hears the steps at their samples, the rest of what
  * the sequencer did in the block from its start) */
-static const uint32_t GOLDEN_NOPULSE[8] = {0x9713ebdcu, 0x1298655au, 0x89b272f4u, 0x0da90e50u, 0xad827a54u, 0x7d336f9eu, 0x5fe68da7u, 0xdb88fabcu};
+static const uint32_t GOLDEN_NOPULSE[8] = {0x5fdd28bbu, 0x6aedc4b7u, 0x2da55121u, 0x3f5aedadu, 0x6c871c01u, 0xa46e75a3u, 0xad3432bdu, 0x71ad3541u};
 /* (re-recorded since the keys' decay and release last as long as they say, two keys being played: with the old steps
  * put back, bit for bit the hashes before) */
 /* (and with the pulse, each scene's own) */
 /* (since the motif phrases and the stars) */
-static const uint32_t GOLDEN[8] = {0x811301d7u, 0x466fbab5u, 0x4b0737c3u, 0x3cae5389u, 0xb681ec00u, 0xd053ab71u, 0x173c8064u, 0xe8be1060u};
+static const uint32_t GOLDEN[8] = {0xee8e696eu, 0xb584860bu, 0xb4f10e43u, 0x9deb4f58u, 0xa8efae7bu, 0x78572a15u, 0xaa598411u, 0x2baf1b62u};
 static double COST_MAX;
 
 /* the new scene values: illusions 70+6..10, the new timbres' controls 70+11..13, the ensemble's LFO 70+14, 15; timbres 0..15 */

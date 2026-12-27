@@ -32,9 +32,10 @@ PHOENIX's and TRICORN's finest threads show unbroken. KALEIDO's beads have clear
 
 Everything now goes through a mastering chain that listens to each scene and corrects it.
 
-- **Lows you can feel**: scenes that had nearly nothing under 80 Hz get a soft bass note on the chord's root. The others get the bass they were short of.
-- **Highs that sit in the mix**: led toward the balance of finished records, so high notes no longer stick out.
-- **Even scenes**: the quietest and the loudest used to be about 9 dB apart. Now it is about 3.
+- **Lows you can feel**: scenes that had nearly nothing under 80 Hz get a soft bass note on the chord's root. The others get the bass they were short of. Every bass gets overtones too, so a small speaker plays it.
+- **Highs that sit in the mix**: the upper mids and the highs are each led down to a darker balance, and sudden harsh notes are held.
+- **Cleaner**: the last limiter no longer bends every sound, only the peaks.
+- **Even scenes**: the quietest and the loudest used to be about 9 dB apart. Now it is about 4.
 - **Yours to turn**: LOWS, HIGHS, GLUE and AMOUNT on the MASTER page (SEL + GLO, twice). AMOUNT at 0 is the sound without it.
 
 ### Every scene its own cast
