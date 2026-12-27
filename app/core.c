@@ -578,9 +578,11 @@ void morph_scene(int s, int save)
         scene_load(s);
 }
 #include "presets.inc"
+static void ma_reset(void); /* (master.inc) */
 void morph_init(int rate)
 {
     sr = bound(rate, 8000, 96000);
+    ma_reset();
     for (int i = 0; i < 32; i++) cfg[i] = 0;
     cfg[ACT] = 54;
     cfg[EVO] = 18;
@@ -1254,6 +1256,7 @@ void morph_panic(void)
     cfg[ARM] = 0;
     fxmask = 0;
     morph_perf(0);
+    ma_reset(); /* (its low note too) */
     morph_capture(0, 0);
     queued = root_pending = chord_pending = -1;
 }
@@ -1906,6 +1909,7 @@ static void voice_run(int k, const LRun *c, int shed, int ph, int n, float (*vb)
     }
 }
 #include "perf.inc"
+#include "master.inc"
 void morph_render(float *out, int frames)
 {
     uint32_t (*const clk)(void) = morph_clock;
@@ -2072,6 +2076,7 @@ void morph_render(float *out, int frames)
     float loud = 0;
     const int waves = wv_in[1] > 0 || wv.g > 0;
     perf_begin(fxn);
+    const int master = fxn > 0 && ma_begin();
     for (int i = 0; i < fxn; i++) {
         float L = fv[0][i] + fe[0][i], R = fv[1][i] + fe[1][i], sendL = fv[2][i] + fe[2][i], sendR = fv[3][i] + fe[3][i],
               rev = fv[4][i] + fe[4][i];
@@ -2137,6 +2142,7 @@ void morph_render(float *out, int frames)
         R = (R * duck * near + (prevWetR + (wetR - prevWetR) * blend) + (hallPR + (hallR - hallPR) * hb) * fx_hallmix) *
             volume;
         if (pfx.live) perf_tick(&L, &R);
+        if (master) ma_tick(&L, &R, volume);
         /* DC blocker and conservative soft limiting retain attack and headroom. */
         float hl = L - prevL + .995f * dcL, hr = R - prevR + .995f * dcR;
         prevL = L;
@@ -2277,6 +2283,8 @@ void morph_render(float *out, int frames)
     }
     if (esick) sick = 1; /* (the ensemble's block heard here) */
     if (sick) {
+        pfx.lp[0][0] = 1e9f; /* (the effects over the mix start clean: perf_begin) */
+        ma_reset();
         fxclear();
         stat_sick++;
         for (int i = 0; i < frames * 2; i++) out[i] = 0;
@@ -2301,15 +2309,6 @@ void morph_block(int frames)
 #include "blocks.inc"
 #include "spaces.inc"
 #include "direct.inc"
-/* Explicit state export for browser session storage; no raw pointer/flash format. */
-int morph_pattern_get(int l, int i)
-{
-    return l >= 0 && l < 4 && i >= 0 && i < 32 ? seq[l][i] : 0;
-}
-void morph_pattern_set(int l, int i, int d)
-{
-    if (l >= 0 && l < 4 && i >= 0 && i < 32) seq[l][i] = bound(d, 0, 6);
-}
 int morph_scene_get(int s, int field)
 {
     if (s < 0 || s >= NSCENES || field < 0 || field >= 32 + 4 * LPARAMS + 128 + FXP_N) return 0;

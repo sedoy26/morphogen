@@ -1,0 +1,93 @@
+/* tests/master_test.c: the mastering chain (master.inc), in every scene and on the keys: lows where there were none, no
+ * scene's highs over its middle's, loudness near alike, never clipping, no click, the lows in the middle; AMOUNT 0: off.
+ * cc -O1 -fsanitize=address,undefined tests/master_test.c -o t -lm && ./t */
+#include <stdio.h>
+#include <math.h>
+#include <string.h>
+char *getenv(const char *); /* (stdlib.h: its signal() is a name of graphics.inc) */
+#include "../app/core.c"
+#define SEC 14
+#define TAIL 8
+#define N (172 * SEC * 256)
+static float a[2 * N], b[2 * N];
+static int fails;
+static void check(const char *w, int ok, double v) { printf("  %s %s (%.2f)\n", ok ? "ok" : "FAIL", w, v), fails += !ok; }
+static void play(int s, int amount, float *o)
+{
+    memset(&ma, 0, sizeof ma);
+    morph_init(44100);
+    for (int i = 0; i < 4; i++) morph_master(i, i == 3 ? amount : 50);
+    morph_scene(s, 0);
+    if (!morph_get(RUN)) morph_set(62, 0);
+    for (int i = 0; i < N; i += 256) morph_block(256), memcpy(o + 2 * i, morph_audio(), 512 * sizeof(float));
+}
+/* the last 8 s: rms dB of the band f0 .. f1 of (l + sign r) / 2, two-pole high- and low-pass each */
+static double band(const float *x, double f0, double f1, int sign)
+{
+    double h = 1 - exp(-6.2831853 * f0 / 44100), l = 1 - exp(-6.2831853 * f1 / 44100), s[4] = {0}, e = 0;
+    for (int i = N - 44100 * TAIL; i < N; i++) {
+        double v = .5 * (x[2 * i] + sign * x[2 * i + 1]);
+        s[0] += h * (v - s[0]), v -= s[0], s[1] += h * (v - s[1]), v -= s[1];
+        s[2] += l * (v - s[2]), s[3] += l * (s[2] - s[3]), e += s[3] * s[3];
+    }
+    return 10 * log10(e / (44100 * TAIL) + 1e-12);
+}
+/* the last 8 s' loudness, K-weighted (ITU-R BS.1770: its two filters, at 44.1 kHz), LUFS (no gate) */
+static double loudness(const float *x)
+{
+    static const double C[2][5] = {{1.5308412300503478, -2.6509799951547297, 1.1690790799215869, -1.6636551132560204, .7125954280732254},
+                                   {1, -2, 1, -1.9891696736297957, .9891990357870394}};
+    double z[2][2][2] = {{{0}}}, e = 0;
+    for (int i = N - 44100 * TAIL; i < N; i++)
+        for (int c = 0; c < 2; c++) {
+            double v = x[2 * i + c];
+            for (int f = 0; f < 2; f++) {
+                double y = C[f][0] * v + z[c][f][0];
+                z[c][f][0] = C[f][1] * v - C[f][3] * y + z[c][f][1], z[c][f][1] = C[f][2] * v - C[f][4] * y, v = y;
+            }
+            e += v * v;
+        }
+    return -.691 + 10 * log10(e / (44100 * TAIL) + 1e-12);
+}
+int main(void)
+{
+    double lowest = 99, was = 99, high = -99, lo = 99, hi = -99, lo0 = 99, hi0 = -99, peak = 0, side = -99, jump = 0;
+    for (int s = 0; s < 24; s++) {
+        play(s, 0, a), play(s, 100, b);
+        double r0 = band(a, 40, 110, 1) - band(a, 160, 800, 1), r1 = band(b, 40, 110, 1) - band(b, 160, 800, 1);
+        double h1 = band(b, 800, 9000, 1) - band(b, 160, 800, 1), l0 = loudness(a), l1 = loudness(b);
+        lowest = fmin(lowest, r1), was = fmin(was, r0), high = fmax(high, h1);
+        lo = fmin(lo, l1), hi = fmax(hi, l1), lo0 = fmin(lo0, l0), hi0 = fmax(hi0, l0);
+        side = fmax(side, band(b, 20, 70, -1) - band(b, 20, 70, 1));
+        double ja = 1e-3, jb = 0;
+        for (int i = 2; i < 2 * N; i++) {
+            peak = fmax(peak, fabs(b[i])), fails += !(fabsf(b[i]) <= .98f);
+            ja = fmax(ja, fabs(a[i] - a[i - 2])), jb = fmax(jb, fabs(b[i] - b[i - 2]));
+        }
+        jump = fmax(jump, jb / ja);
+        if (getenv("SHOW")) printf("%2d lows %6.1f -> %6.1f  highs %6.1f  loud %6.1f -> %6.1f\n", s + 1, r0, r1, h1, l0, l1);
+    }
+    check("lows in every scene (dB against the middle, the least)", lowest > -10, lowest);
+    check("... where some had none (without it)", was < -14, was);
+    check("no scene all highs (dB against the middle, the most)", high < 1, high);
+    check("scenes nearer in loudness (the spread, dB)", hi - lo < 5.5 && hi - lo < hi0 - lo0 - 3, hi - lo);
+    check("... than without it", 1, hi0 - lo0);
+    check("never clipping (the peak)", peak < .95, peak);
+    check("the lows in the middle (sides under 70 Hz, dB)", side < -3, side);
+    check("no click of its own (the greatest step over the greatest without it)", jump < 2.2, jump);
+    /* off: not a sample changed by it, whatever its other knobs say */
+    play(3, 0, a);
+    memset(&ma, 0, sizeof ma), morph_init(44100), morph_master(0, 100), morph_master(1, 0), morph_master(2, 100), morph_master(3, 0), morph_scene(3, 0);
+    if (!morph_get(RUN)) morph_set(62, 0);
+    int same = 1;
+    for (int i = 0; i < N; i += 256) morph_block(256), same &= !memcmp(a + 2 * i, morph_audio(), 512 * sizeof(float));
+    check("AMOUNT 0: not a sample changed", same, same);
+    /* silence stays silence */
+    morph_init(44100), morph_master(3, 100), morph_scene(8, 0);
+    if (morph_get(RUN)) morph_set(62, 0);
+    double q = 0;
+    for (int i = 0; i < 172 * 12; i++) { morph_block(256); if (i > 172 * 11) for (int k = 0; k < 512; k++) q = fmax(q, fabsf(morph_audio()[k])); }
+    check("stopped: silent", q < 2e-3, q);
+    printf(fails ? "master: %d FAILED\n" : "master: all ok\n", fails);
+    return fails != 0;
+}

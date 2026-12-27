@@ -79,7 +79,7 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 | EDIT | TIMBRE (SOUND on layers A to C), then VISUALS. |
 | ENV | BREATH (ENVELOPE on layers A to C), then KEYS, then SOUNDS. |
 | LFO | TONE, LFO 1, LFO 2. On layers A to C: LFO, LFO 2. |
-| GLO | HARMONY. SEL + GLO: SETUP. |
+| GLO | HARMONY. SEL + GLO: SETUP, and again: MASTER. |
 | SEL + OP1 to OP6 (the first six black keys) | An effect over everything: see Effects you play, in part 4. |
 | SEL | VOICES (MIXER on layers A to C). Hold it for the second functions. |
 | REC | Holds what is playing for 4 bars, so you can play over it. SEL + REC: only the current layer. |
@@ -116,7 +116,16 @@ The KEYS page sets how your notes start and end with layer D selected, from 1 ms
 | OP5 | WASH | All echo and hall, breathing with the beat |
 | OP6 | RADIO | A small, driven speaker, its reception coming and going |
 
-A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it. SEL + PLAY ends them all. They are not saved.
+A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it, and the picture plays along: DIVE sways it, RING splits its colours. SEL + PLAY ends them all. They are not saved.
+
+**The master.** Everything goes through one mastering chain at the end. It listens to the scene and corrects it: lows and highs balanced like a finished record, a soft bass note under scenes that have none, a gentle compressor, quiet scenes brought nearer to loud ones. Its page is MASTER (SEL + GLO, twice), one for all scenes:
+
+| Knob | What it does |
+| --- | --- |
+| LOWS | More or less bass than the chain would choose. 50 is its own choice. |
+| HIGHS | The same for the highs. |
+| GLUE | How much it holds the loud and the quiet together. |
+| AMOUNT | The whole chain. 0 is off: turn it to hear the difference. |
 
 **The black keys, in NOTES and CHORDS,** act while you hold them. Many of them need layers A to C playing. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 
@@ -310,7 +319,7 @@ ALGORITHM chooses how the layer writes: EUCLID, TURING, WALK, ARP, CHORD, DRONE,
 
 ## 11. Saving
 
-SAVE keeps all 24 scenes as you have changed them, the picture and its effects, the keys' layout and ARP. While music plays, it waits until you stop. Changing something never saves by itself; SAVE lights to remind you. In the browser, your work stays in that browser.
+SAVE keeps all 24 scenes as you have changed them, the picture, the MASTER page, the keys' layout and ARP. Effects are not saved, neither the sound's nor the screen's. While music plays, it waits until you stop. Changing something never saves by itself; SAVE lights to remind you. In the browser, your work stays in that browser.
 
 ---
 

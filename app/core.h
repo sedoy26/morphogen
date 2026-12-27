@@ -13,6 +13,8 @@ void morph_midi(int status, int a, int b);
 void morph_local(int n, int vel);
 void morph_fx(int key, int down);
 void morph_perf(int mask); /* the six effects over the mix (perf.inc): bits 0 .. 5 */
+void morph_master(int i, int v); /* the mastering chain (master.inc): 0 LOWS, 1 HIGHS, 2 GLUE, 3 AMOUNT, 0 .. 100 */
+int morph_master_get(int i);
 void morph_panic(void);
 void morph_render(float *out, int frames);
 void morph_sync(void); /* the second core's pending ensemble block back: before anything touches the engine */
@@ -39,8 +41,6 @@ int morph_direct_work(int world); /* (a slice of what a picture needs before its
 int morph_direct_be(int world, int want); /* before it: the rows in the panel's byte order? 1: they will be */
 void morph_direct_begin(int world, int tick, int energy, int color);
 void morph_direct_row(int yy, int world, uint16_t *out);
-int morph_pattern_get(int l, int i);
-void morph_pattern_set(int l, int i, int d);
 int morph_scene_get(int s, int field);
 void morph_scene_set(int s, int field, int value);
 

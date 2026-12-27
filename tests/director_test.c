@@ -42,6 +42,7 @@ static int run(int seconds) /* the notes the layers struck */
 }
 int main(void)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     plain(12);
     hash = 0, run(10);
     uint32_t h0 = hash;

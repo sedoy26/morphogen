@@ -918,6 +918,7 @@ static void review_test(void)
 }
 int main(int argc, char **argv)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     if (argc > 1 && !strcmp(argv[1], "cost"))
         cost_test();
     else {

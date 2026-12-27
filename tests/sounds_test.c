@@ -296,6 +296,7 @@ static void selected(void)
 }
 int main(void)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     selected();
     keys();
     lead();

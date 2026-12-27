@@ -82,6 +82,7 @@ static void runs_test(void)
 }
 int main(void)
 {
+    morph_master(3, 0); /* (the mastering chain off: tests/master_test.c's) */
     float own = tone();
     printf("the tone's own corners: %.5f\n", own);
     corner(3);

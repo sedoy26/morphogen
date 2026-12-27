@@ -1,0 +1,31 @@
+# the MASTER page (SEL + GLO twice): its four values, kept through a save and a start; SETUP still first
+wait 1500
+expect master0 50
+expect master3 100
+press SEL
+tap GLO
+tap GLO
+release SEL
+wait 60
+expect page 32
+turn K1 -1
+turn K2 -1
+turn K3 1
+turn K4 -1
+wait 60
+expect master0 49
+expect master1 49
+expect master2 51
+expect master3 99
+wait 300
+shot master.png
+tap SAVE
+wait 2500
+expect save_state 0
+reboot
+wait 1500
+expect master0 49
+expect master1 49
+expect master2 51
+expect master3 99
+expect sick 0

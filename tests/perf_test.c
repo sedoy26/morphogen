@@ -76,8 +76,11 @@ static float step_at(const float *x, int n0, int n1)
     for (int i = n0; i < n1; i++) m = fmaxf(m, fabsf(x[2 * i] - x[2 * i - 2]));
     return m;
 }
-int main(void)
+int main(int argc, char **argv)
 {
+    /* the mastering chain off; "master" given: on, as played (the effects somewhat evened out by it) */
+    const int chain = argc > 1 && !strcmp(argv[1], "master");
+    morph_master(3, chain ? 100 : 0);
     char what[96];
     double least[PF_N], quiet[PF_N], loud[PF_N], peak = 0, jump = 0, after = 0, two[PF_N][PF_N];
     int at[PF_N] = {0};
@@ -104,13 +107,13 @@ const float own = fmaxf(step_at(b, 100 * 256 + 1500, 380 * 256 - 1), step_at(a, 
     }
     for (int k = 0; k < PF_N; k++) {
         snprintf(what, sizeof what, "%s: heard in every scene and on the keys (dB in the bands; least in %d)", NAME[k], at[k]);
-        check(what, least[k] > 3, least[k]);
+        check(what, least[k] > (chain ? 2.5 : 3), least[k]);
         snprintf(what, sizeof what, "%s: neither lost nor leaping (its loudness, %.2f .. %.2f of the scene's)", NAME[k], quiet[k], loud[k]);
         check(what, quiet[k] > .3 && loud[k] < 2.1, loud[k]);
     }
     check("never clipping (the peak)", peak < .98, peak);
     check("in and out without a click (the step over the sound's own)", jump < 1.6, jump);
-    check("nothing left behind after it (WASH's tail aside)", after < .1, after);
+    check("nothing left behind after it (WASH's tail aside)", after < (chain ? 3 : .1), after);
     static float o[PF_N][BLOCKS * 512];
     for (int k = 0; k < PF_N; k++) play(9, 1, 1 << k, o[k], 0, -1);
     double near = 9;

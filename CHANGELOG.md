@@ -19,6 +19,8 @@
   page) sets both.
 - Scenes you have changed and saved keep their sound. The others become the new ones.
 - The keys are a piano's: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
+- A mastering chain over everything: deeper lows in every scene (a soft bass note where there were none), highs that no
+  longer stick out, gentle compression, and scenes of about the same loudness. SEL + GLO twice: the MASTER page.
 - Six effects over everything, in every scene: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH,
   GATE, RING, WASH or RADIO. Tap or hold. The top of the screen names those that are on.
 - SELECT turns through the visual worlds. The layer it used to choose is now SEL + SELECT: hold SEL and turn.

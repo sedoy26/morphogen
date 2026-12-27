@@ -130,8 +130,13 @@ there, in MIXER, for anyone who wants them); instead:
   SEL + ARP steps the keyboard's layouts: PIANO (every key a semitone, from F; the first), NOTES, CHORDS.
 - **Effects over the mix** (`app/perf.inc`): SEL + the first six black keys (printed OP1 .. OP6): DIVE, CRUSH, GATE, RING,
   WASH, RADIO, after everything else and before the limiter, so every scene has them. A tap latches, a hold lasts while
-  held. The picture is left as it is; the header, lit, names them (`draw_header`, app.c).
+  held. Each moves the picture a little too while it is on, never its detail
+  (`perf_pic`, graphics.inc); the header, lit, names them (`draw_header`, app.c).
   `tests/perf_test.c` measures each in all 24 scenes and on the keys alone; `tests/host/perf.txt` checks the keys.
+- **Mastering** (`app/master.inc`), after the effects, before the limiter, one for all scenes: three bands measured over
+  seconds and led toward a finished record's slope (5 dB an octave down, 100 Hz to 4 kHz: Pestana, Ma, Reiss, AES 135);
+  a sine on the chord's root where a scene has no lows for a shelf to raise; mono lows; a 2:1 soft-knee log-domain
+  compressor; a slow level. `tests/master_test.c` measures it in every scene. AMOUNT 0 changes not a sample.
 - **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL. The ensemble's DELAY and REVERB (EFFECTS) are
   the least of each: turned up, they are heard on the keys and the pulse too.
 
@@ -254,8 +259,8 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
   mark the rim by pitch class, a figure turns in the middle as loud as the music.
 
 Over any world, the screen effects: hold HOME and press a button of the first row (FX to GLO) to turn one
-on or off; several at once; saved with the session, like the world. FX: MIRROR (the left half mirrored); SEL:
-PIXELS (blocks of 4, 8 or 12 pixels, bigger as the music gets busy); ENV: POSTER (four levels a channel); LFO:
+on or off; several at once, named in the header; not saved, and PANIC ends them. FX: MIRROR (the left half mirrored); SEL:
+PIXELS (blocks of 2, 3 or 4 pixels, bigger as the music gets busy); ENV: POSTER (four levels a channel); LFO:
 DUOTONE (the brightness between two of the chord's colours); EDIT: STROBE (beats and hits flash the picture); GLO:
 HUE DRIFT (the colours turn, faster as the music moves). Drawn a row at a time after the world's own row, so they
 cost little and need no picture memory. `tests/screen_test.c` and `tests/host/screen.txt` check them.

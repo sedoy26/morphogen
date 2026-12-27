@@ -117,13 +117,6 @@ static void clearrow(Ink c)
     uint16_t q = pack(c);
     for (int x = 0; x < 240; x++) row[x] = q;
 }
-/* Thin vector segments, subpixel distance filter. Cached once per frame. */
-typedef struct {
-    float x0, y0, x1, y1;
-    Ink c;
-    float w;
-} Seg;
-static int nseg;
 typedef struct {
     float x[4], y[4], z;
     Ink c;
@@ -135,7 +128,6 @@ typedef struct {
 #define PIC_TAIL 11400 /* (half words) */
 static struct { /* the pool the worlds share, and after it the rest of the picture's buffer (blocks.inc) */
 union {
-    Seg segments[512];
     Quad polygons[336];
     uint8_t terrain[TD][TX];
     uint8_t fractal[14400];
@@ -204,42 +196,12 @@ union {
 uint16_t tail[PIC_TAIL];
 } pool MORPH_POOL;
 #define scratch pool.s
-#define segs scratch.segments
 #define quads scratch.polygons
 #define heights scratch.terrain
-static void seg(float x, float y, float a, float b, Ink c, float w)
-{
-    if (nseg < 512) segs[nseg++] = (Seg){x, y, a, b, c, w};
-}
-static void drawseg(int y, Seg *s)
-{
-    float w = s->w + 1;
-    if (y + .5f < minf(s->y0, s->y1) - w || y + .5f > maxf(s->y0, s->y1) + w) return;
-    float dx = s->x1 - s->x0, dy = s->y1 - s->y0, dd = dx * dx + dy * dy + .0001f;
-    float low = minf(s->x0, s->x1), hi = maxf(s->x0, s->x1);
-    if (vf(dy) > .001f) {
-        float p = sat((y + .5f - w - s->y0) / dy), q = sat((y + .5f + w - s->y0) / dy);
-        low = minf(s->x0 + p * dx, s->x0 + q * dx);
-        hi = maxf(s->x0 + p * dx, s->x0 + q * dx);
-    }
-    int a = bound((int)flr(low - w), 0, 239), b = bound((int)(hi + w), 0, 239);
-    for (int x = a; x <= b; x++) {
-        float u = x + .5f - s->x0, v = y + .5f - s->y0, k = sat((u * dx + v * dy) / dd);
-        float d = rootf((u - k * dx) * (u - k * dx) + (v - k * dy) * (v - k * dy));
-        blendpx(x, s->c, sat(s->w + .5f - d));
-    }
-}
 /* Terrain: a true projected height field. 40 depth slices, 120 sampled columns.
  * Near surfaces occlude far surfaces; per-slice slope lighting and atmospheric fog. */
 
-static float heightfield(float x, float z, float e)
-{
-    float broad = vs(x * .42f + z * .17f) + .67f * vc(x * .83f - z * .28f) + .36f * vs(x * 1.9f + z * .49f) +
-                  .15f * vc(x * 3.1f - z * .8f);
-    float ridge = 2.2f * vf(broad) + .24f * vs(x * 6.4f + z * 2.1f);
-    return .3f + ridge * (.65f + .45f * e);
-}
-static void terrainprep(float t, float e) /* heightfield(), its five waves turned on a column at a time */
+static void terrainprep(float t, float e) /* the height's five waves turned on a column at a time */
 {
     static const float K[5] = {.42f, .83f, 1.9f, 3.1f, 6.4f}, Z[5] = {.17f, -.28f, .49f, -.8f, 2.1f};
     for (int j = 0; j < TD; j++) {
@@ -373,13 +335,6 @@ static void box3(float x, float y, float z, float sx, float sy, float sz, float 
         }
         quadadd(q);
     }
-}
-static void frame3(float r, float w, float ax, float ay, float az, float t, Ink c)
-{
-    box3(0, -r + w / 2, 0, r, w / 2, w / 2, ax, ay, az, t, c);
-    box3(0, r - w / 2, 0, r, w / 2, w / 2, ax, ay, az, t, c);
-    box3(-r + w / 2, 0, 0, w / 2, r - w, w / 2, ax, ay, az, t, c);
-    box3(r - w / 2, 0, 0, w / 2, r - w, w / 2, ax, ay, az, t, c);
 }
 /* STRUCTURE: impossible figures built of blocks (a Penrose triangle, a stepped one, a star, a loop, a spiral):
  * each a path of cubes whose two ends meet only seen down the cube's diagonal, from where the picture looks. While the
@@ -725,40 +680,6 @@ static void polygonrow(int y, Quad *q)
     }
 }
 /* Plotter: bounded, correlated perturbations of an ordered lattice. */
-/* Pen plotter: nine interlocking curved string-art tiles, each built entirely
- * from straight chords. Controlled phase and palette instead of random boxes. */
-static void plotprep(float t, float e, float c)
-{
-    nseg = 0;
-    static const Ink p[9] = {{245, 78, 87},   {112, 174, 248}, {246, 205, 74},  {117, 224, 169}, {232, 234, 216},
-                             {190, 120, 246}, {244, 179, 93},  {105, 202, 240}, {236, 89, 158}};
-    for (int j = 0; j < 9; j++) {
-        int ix = j % 3, iy = j / 3;
-        float cx = 40 + ix * 80, cy = 40 + iy * 80;
-        float shift = .17f * vs(t * .28f + j * .61f);
-        float ang = (j % 4) * .785398f + .14f * vs(t * .19f + j * .3f);
-        float r = 29 + 6 * e + (j == 4 ? 4 : 0);
-        int n = 44;
-        for (int k = 0; k < n; k++) {
-            float u = (k + .5f) / n;
-            float a = 6.2831853f * u + shift;
-            float b = 6.2831853f * ((j % 3 == 0   ? 2.f
-                                     : j % 3 == 1 ? 3.f
-                                                  : 4.f) *
-                                        u +
-                                    .17f * vs(u * 6.2831853f + shift) + .16f + c * .13f);
-            float x = r * vc(a), y = r * vs(a), xx = r * vc(b), yy = r * vs(b); /* mildly squared circular boundary */
-            x *= 1 + .17f * vf(vc(a));
-            y *= 1 + .17f * vf(vs(a));
-            xx *= 1 + .17f * vf(vc(b));
-            yy *= 1 + .17f * vf(vs(b));
-            Ink col = mix(p[j], p[(j + 1) % 9], .12f + .22f * vs(a));
-            float bright = .47f + .53f * (k % 5 == 0 ? 1 : .7f);
-            seg(cx + x * vc(ang) - y * vs(ang), cy + x * vs(ang) + y * vc(ang), cx + xx * vc(ang) - yy * vs(ang),
-                cy + xx * vs(ang) + yy * vc(ang), light(col, bright), k % 7 == 0 ? .75f : .49f);
-        }
-    }
-}
 
 /* Matter: domain-warped continuous periodic field, contour ridges and
  * ordered stipple. This is a material shader, not a reaction-diffusion solver. */
@@ -779,50 +700,6 @@ static Ink matter(int x, int y, float t, float e, float c)
     col = mix(col, white, core * .95f);
     if (f > 1.75f && grain < .12f + e * .18f) col = mix(col, ink(239, 73, 40), .84f);
     return col;
-}
-/* Signal: a score-like matrix. Smooth continuous phase for scroll, grouped
- * data columns, microtextural ticks, stable panel hierarchy. */
-static Ink signal(int x, int y, float t, float e, float c, int step)
-{
-    (void)t;
-    (void)e;
-    (void)c;
-    Ink black = ink(7, 11, 13), grid = ink(23, 34, 37), paper = ink(220, 228, 214), red = ink(252, 88, 62);
-    static const Ink colors[4] = {{223, 229, 211}, {246, 193, 99}, {106, 215, 181}, {157, 166, 235}};
-    if (y < 16 || y >= 212) return black;
-    if (x >= 5 && x < 9) {
-        int l = (y - 16) / 49;
-        return ((y - 16) % 49 >= 5 && (y - 16) % 49 < 45) ? light(colors[l], (cfg[MASK] & (1 << l)) ? .85f : .2f)
-                                                          : black;
-    }
-    if (x < 12 || x >= 228) return black;
-    int lane = (y - 16) / 49, yy = (y - 16) % 49, l = bound(lane, 0, 3);
-    int slot = (x - 12) * 16 / 216;
-    int left = 12 + (slot * 216 + 15) / 16, right = 12 + ((slot + 1) * 216 + 15) / 16;
-    int s0 = step < 0 ? 0 : (step / 16) * 16;
-    int len = bound(lp[l][LENGTH], 1, 32), j = (s0 + slot + lp[l][ROTATE]) % len,
-        hits = bound(lp[l][HITS] + (cfg[ACT] - 50) / 14, 0, len);
-    int gate = arranged_gate(l, j, hits, len, s0 + slot);
-    if (lp[l][MODE] != 1) gate = 0;
-    int enabled = cfg[MASK] & (1 << l);
-    Ink col = enabled ? colors[l] : ink(75, 84, 86);
-    Ink a = black;
-    if (yy == 0 || yy == 48) a = grid;
-    if (x == left && slot % 4 == 0) a = grid;
-    if (yy == 44) {
-        a = enabled ? light(col, .32f) : grid;
-    }
-    if (x >= left + 1 && x < right - 1 && gate) {
-        int pitch = bound(seq[l][j], 0, 6);
-        int py = 35 - pitch * 4;
-        if (yy >= py && yy < py + 4) a = col;
-        if (yy >= 45 && yy <= 47) a = light(col, .7f);
-    }
-    if (slot == (step < 0 ? 0 : step % 16) && step >= 0) {
-        if (x == left) a = red;
-        if (gate && yy >= 35 - bound(seq[l][j], 0, 6) * 4 && yy < 39 - bound(seq[l][j], 0, 6) * 4) a = paper;
-    }
-    return a;
 }
 
 /* Plasma: smoothly warped scalar potential, perceptually ordered palette and
@@ -914,11 +791,8 @@ static const CamHome cam_home[WORLD_N] = {
     [14] = {0, 0, 1.25f, 2.7f, .04f, 1},       [15] = {3.47f, 3.05f, .5f, 1.0f, 0, 2},
     [16] = {-.25f, 0, 1.9f, 2.6f, .03f, 3},    [17] = {0, 0, .55f, .9f, .02f, 2},
     [18] = {0, 0, 2.7f, .6f, 0, 0}};
-/* the burning ship is noise almost everywhere deep down, the tricorn smooth bands: their known places are not (the
- * ship's armada and mini ships along the antenna; the tricorn's spiked filaments), found offline in float32 */
-static const float ship_spots[5][2] = {
-    {-1.7616f, -.0285f}, {-1.748125f, -.000625f}, {-1.617292f, -.002708f}, {-1.749375f, -.002292f},
-    {-1.555625f, -.006458f}};
+/* the tricorn is smooth bands almost everywhere deep down: its known places (spiked filaments), found offline in
+ * float32, are not */
 static const float tricorn_spots[5][2] = {
     {.745521f, 1.284479f}, {-1.079271f, .136562f}, {.650521f, 1.181562f}, {.674271f, -1.019271f},
     {.694063f, -.876771f}};
@@ -1218,7 +1092,7 @@ static void cam_frame(int world)
             cam.chord = music_chord();
             cam_seek(world, h->hx, h->hy, h->hs * .9f, 128, 56);
         } else if (h->mode == 3) {
-            const float(*spots)[2] = world == 16 ? tricorn_spots : ship_spots;
+            const float(*spots)[2] = tricorn_spots;
             cam.gx = spots[cam.journey % 5][0];
             cam.gy = spots[cam.journey % 5][1];
         } else {
@@ -1260,7 +1134,7 @@ static void cam_frame(int world)
             cam.chord = music_chord();
             cam_seek(world, h->hx, h->hy, h->hs * .9f, 128, 56);
         } else if (h->mode == 3) {
-            const float(*spots)[2] = world == 16 ? tricorn_spots : ship_spots;
+            const float(*spots)[2] = tricorn_spots;
             cam.gx = spots[cam.journey % 5][0];
             cam.gy = spots[cam.journey % 5][1];
         }
@@ -1466,27 +1340,6 @@ static Ink ifspixel(int x, int y, float c)
     col = mix(col, ink(235, 249, 218), a == 3 ? .55f : 0);
     return mix(ink(4, 9, 15), col, d);
 }
-/* A radial binary tree: shared branch lengths and angles, no random noise. */
-static void branch(float x, float y, float a, float len, int depth, float bend, float t, int side)
-{
-    float x1 = x + len * vc(a), y1 = y + len * vs(a);
-    Ink col = mix(ink(237, 193, 111), ink(62, 190, 196), (6 - depth) / 6.f);
-    if (side & 1) col = mix(col, ink(176, 110, 225), .28f);
-    seg(x, y, x1, y1, col, .38f + depth * .10f);
-    if (depth <= 0) return;
-    float k = .68f + .025f * vs(t * .18f + depth);
-    branch(x1, y1, a - bend - .10f * vs(depth * .7f + t * .13f), len * k, depth - 1, bend, t, side);
-    branch(x1, y1, a + bend + .08f * vc(depth * .9f + t * .15f), len * k, depth - 1, bend, t, side);
-}
-static void branchprep(float t, float e, float c)
-{
-    nseg = 0;
-    float bend = .47f + .25f * c;
-    for (int j = 0; j < 4; j++) {
-        float a = j * 1.5707963f + t * .035f;
-        branch(120 + 3 * vc(a), 120 + 3 * vs(a), a, 30 + 4 * e, 6, bend, t, j);
-    }
-}
 
 
 /* MORE FRACTALS, each tied to the music: the ensemble's coherence (cv_cohere: 0 scattered, 1 on the chord), the
@@ -1518,24 +1371,6 @@ static Ink aurora(float u)
     return mix(f[k & 7], f[(k + 1) & 7], a * a * (3 - 2 * a));
 }
 
-/* BURNING SHIP: the armada under the ship, the zoom breathing with the ensemble */
-static Ink burningship(int x, int y, float t, float e, float c)
-{
-    float a, b;
-    cam_map(x, y, &a, &b);
-    float zx = 0, zy = 0, m = 0;
-    int n = 0, limit = 64 + cam.iter;
-    for (; n < limit && m < 16; n++) {
-        float ax = vf(zx), ay = vf(zy);
-        float nx = ax * ax - ay * ay + a;
-        zy = 2 * ax * ay + b;
-        zx = nx;
-        m = zx * zx + zy * zy;
-    }
-    if (n == limit) return ink(4, 3, 8);
-    float sm = n + 1 - fract_log2(maxf(.5f, .5f * fract_log2(m)));
-    return light(fire(sm * .045f + .2f * c + .05f * e), .45f + .55f * sat(sm / 14));
-}
 /* CLIFFORD: a strange attractor; the chord picks one of four shapes, the ensemble bends it. A shape that has
  * collapsed onto a few points (an orbit that settled) is drawn again from the first */
 /* CLIFFORD: the attractor's points for the next picture are plotted a share at every row of this one (into
@@ -1610,7 +1445,7 @@ static void sp_prep(int world, float e, float c);
 static void sp_row(int y, uint16_t *out);
 static int cachew = -1, cachet = -1, cachee = -1, cachec = -1;
 /* THE SCREEN EFFECTS (HOME + the first row's buttons, FX .. GLO), over any world, a row at a time:
- * 1 MIRROR the left half mirrored onto the right; 2 PIXELS blocks of 4, 8 or 12 pixels (busier: bigger), the block's
+ * 1 MIRROR the left half mirrored onto the right; 2 PIXELS blocks of 2, 3 or 4 pixels (busier: bigger), the block's
  * top row kept for the rows under it; 4 POSTER four levels a channel; 8 DUOTONE the brightness between two colours of
  * the chord's; 16 STROBE a beat brightens the picture; 32 HUE DRIFT the colours turn round the grey axis, faster as
  * the music moves. What a picture needs is set at its first row (the picture's rows come in order, top down) */
@@ -1628,7 +1463,7 @@ static void screen_fx(int y, int fx, uint16_t *row) /* fx: the effects' bits, CO
         float now = vis_ms * .001f, dt = now - sfx.last;
         if (!(dt >= 0 && dt < .5f)) dt = 0;
         sfx.last = now;
-        sfx.block = vis_activity > .66f ? 12 : vis_activity > .33f ? 8 : 4;
+        sfx.block = vis_activity > .66f ? 4 : vis_activity > .33f ? 3 : 2;
         sfx.ang += dt * (.15f + .6f * vis_activity + .9f * vis_motion);
         if (sfx.ang > 6.2831853f) sfx.ang -= 6.2831853f;
         float an = (fx & 32 ? sfx.ang : 0) + bound(turn, 0, 100) * .062831853f;
@@ -1679,8 +1514,44 @@ int morph_step = 1;
  * rows begun before (app.c fs_band): it measures nothing for the cameras and moves nothing on */
 const uint8_t *morph_need;
 int morph_budget = 256; /* a picture's own work (a deep zoom's refinement, NEBULA's field, FLOW's particles, REACTION's steps, CLIFFORD's points), /256 */
+/* the picture's part of the six effects over the mix (perf.inc), while they are on; rows 20 .. 199, top to bottom; on:
+ * bits. None takes the picture's detail: DIVE sways its rows, CRUSH leaves fewer colours, GATE passes dimmer bands over
+ * it, RING parts its red and its blue, WASH draws its lights out, RADIO gives it lines and now and then a slip */
+static void perf_pic(int y, int on, uint16_t *row)
+{
+    static uint16_t in[240];
+    const float t = (float)(vis_ms % 100000u) * .001f;
+    const int yy = y - 20;
+    int move = 0;
+    if (on >> PF_DIVE & 1) move = (int)(5.5f * vs((float)yy * .05f + t * 2.4f) + 2.5f * vs((float)yy * .13f - t * 1.7f) + 100.5f) - 100;
+    if (on >> PF_RADIO & 1) move += (int)((vis_ms / 60u * 7919u + (uint32_t)(yy / 9) * 104729u) % 23u) / 22 * 8;
+    const int part = on >> PF_RING & 1 ? 3 + (int)(2.9f * vs(t * 2.4f)) : 0;
+    if (move || part) {
+        for (int x = 0; x < 240; x++) in[x] = row[x];
+        for (int x = 0; x < 240; x++)
+            row[x] = (uint16_t)((in[bound(x + move - part, 0, 239)] & 0xF800) | (in[bound(x + move, 0, 239)] & 0x07E0) |
+                                (in[bound(x + move + part, 0, 239)] & 0x001F));
+    }
+    if (on >> PF_CRUSH & 1) /* (eight levels a channel, black still black) */
+        for (int x = 0; x < 240; x++) row[x] = (uint16_t)((row[x] & 0xE71C) | (row[x] >> 3 & 0x18E3));
+    if (on >> PF_WASH & 1) {
+        int r = 0, g = 0, b = 0;
+        for (int x = 0; x < 240; x++) {
+            const int v = row[x], vr = (v >> 11) << 5, vg = (v >> 5 & 63) << 5, vb = (v & 31) << 5;
+            r -= (r >> 3) + 1, g -= (g >> 3) + 1, b -= (b >> 3) + 1;
+            if (vr > r) r = vr;
+            if (vg > g) g = vg;
+            if (vb > b) b = vb;
+            row[x] = (uint16_t)((r >> 5) << 11 | (g >> 5) << 5 | b >> 5);
+        }
+    }
+    if (((on >> PF_RADIO & 1) && yy % 3 == 0) || ((on >> PF_GATE & 1) && (yy + 3600 - (int)(vis_ms / 18u % 3600u)) % 36 < 15))
+        for (int x = 0; x < 240; x++) row[x] = (uint16_t)((row[x] & 0xF7DE) >> 1);
+}
 void morph_post(int y, int st, int effect, uint16_t *row)
 {
+    /* (bits 11 .. 15 and 22: the six effects over the mix) */
+    if ((effect & 0x40F800) && y >= 20 && y < 200) perf_pic(y, (effect >> 11 & 31) | (effect >> 22 & 1) << 5, row);
     /* (bits 24 .. 30: the VISUALS page's COLOUR, a turn of the colours, 0 .. 100 a whole turn) */
     if ((effect >> 16 & 63 || effect >> 24 & 127) && y >= 20 && y < 200)
         screen_fx(y, (effect >> 16 & 63) | (effect >> 24 & 127) << 8, row);
@@ -1769,7 +1640,6 @@ uint16_t *morph_row(int y, int world, int tick, int energy, int color, int st, i
             case 8: a = quasi_px(x, y, c); break;
             case 11: a = hyper_px(x, y, c); break;
             case 10: a = ifspixel(x, y, c); break;
-            case 12: a = burningship(x, y, t, e, c); break;
             case 18:
                 if (x == 0 && !morph_need) clifford_plot(cl.per);
                 a = cliffordpixel(x, y, c);

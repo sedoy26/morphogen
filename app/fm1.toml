@@ -28,5 +28,4 @@ screenshot = "docs/card.png"
 tags = ["synth", "generative", "sequencer", "ambient"]
 words = "words.tsv"
 ir_pass = "ir_pass.py"            # the IR unchanged: turns on the IR route the stack check reads
-stack_bounds = ["branch=7"]    # graphics.inc BRANCH: called with depth 6, returns at 0: 7 levels
 usb_serial = true              # the USB serial carries the configuration (a computer sees this firmware as its own device)
