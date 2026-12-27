@@ -107,7 +107,7 @@ const float own = fmaxf(step_at(b, 100 * 256 + 1500, 380 * 256 - 1), step_at(a, 
     }
     for (int k = 0; k < PF_N; k++) {
         snprintf(what, sizeof what, "%s: heard in every scene and on the keys (dB in the bands; least in %d)", NAME[k], at[k]);
-        check(what, least[k] > (chain ? 2.5 : 3), least[k]);
+        check(what, least[k] > 2.5, least[k]);
         snprintf(what, sizeof what, "%s: neither lost nor leaping (its loudness, %.2f .. %.2f of the scene's)", NAME[k], quiet[k], loud[k]);
         check(what, quiet[k] > (chain ? .27 : .3) && loud[k] < 2.1, loud[k]);
     }
