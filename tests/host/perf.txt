@@ -1,13 +1,17 @@
-# the six effects over the mix: SEL + OP1, OP3 .. OP6, HOME (FX, ENV, LFO, EDIT, GLO, HOME): a tap on, again off; held
-# longer, on while it is held, SEL let go or not; no page turned; PANIC ends them; SETUP on GLO's second press
+# the six effects over the mix: SEL + the first six black keys (printed OP1 .. OP6): a tap on, again off; held longer, on
+# while it is held, SEL let go or not; no page turned, no note played; PANIC ends them
 wait 7500
 expect perf 0
 expect page 9
 press SEL
-tap FX
+key b0 down
+wait 40
+key b0 up
 wait 60
 expect perf 1
-tap ENV
+key b1 down
+wait 40
+key b1 up
 wait 60
 expect perf 3
 release SEL
@@ -15,43 +19,69 @@ wait 60
 expect page 9
 wait 1500
 shot perf-label.png
-# (the screen is not taken whole while one is on: its name stays)
 press SEL
-tap FX
-tap ENV
+key b0 down
+wait 40
+key b0 up
+key b1 down
+wait 40
+key b1 up
 release SEL
 wait 60
 expect perf 0
+wait 300
+shot perf-off.png
 # held
 press SEL
-press LFO
+key b2 down
 release SEL
 wait 700
 expect perf 4
-release LFO
+key b2 up
 wait 60
 expect perf 0
-expect page 9
-# SEL + HOME, then others with both held: effects, not the screen's
+# all six
 press SEL
-tap HOME
-wait 60
-expect perf 32
-expect page 9
-tap EDIT
-tap GLO
-tap LFO
-tap ENV
-tap FX
+key b0 down
+wait 40
+key b0 up
+wait 40
+key b1 down
+wait 40
+key b1 up
+wait 40
+key b2 down
+wait 40
+key b2 up
+wait 40
+key b3 down
+wait 40
+key b3 up
+wait 40
+key b4 down
+wait 40
+key b4 up
+wait 40
+key b5 down
+wait 40
+key b5 up
+wait 40
 release SEL
 wait 1500
 expect perf 63
-expect screen 0
 shot perf-all.png
+# the other black keys, SEL held: nothing
+press SEL
+key b6 down
+wait 40
+key b6 up
+release SEL
+wait 60
+expect perf 63
 tap PLAY
 wait 1500
 expect sick 0
-# they are over the music, not in the scene: another scene, still on; not saved
+# they are over the music, not in the scene: another scene, still on
 turn PRESET 1
 wait 300
 expect perf 63
@@ -60,7 +90,18 @@ tap PLAY
 release SEL
 wait 60
 expect perf 0
-# HOME + the first row: the screen effects, as ever
+# the buttons keep their own: SEL + FX the EFFECTS page, SEL + GLO SETUP; HOME + the first row the screen effects
+press SEL
+tap FX
+release SEL
+wait 60
+expect page 4
+expect perf 0
+press SEL
+tap GLO
+release SEL
+wait 60
+expect page 3
 press HOME
 tap FX
 wait 50
@@ -70,16 +111,6 @@ tap FX
 release HOME
 wait 50
 expect screen 0
-# GLO: HARMONY, SETUP, HARMONY
-tap GLO
-wait 50
-expect page 2
-tap GLO
-wait 50
-expect page 3
-tap GLO
-wait 50
-expect page 2
 # the keys: a piano unless another layout was chosen; that one kept
 expect kbd 2
 key b4 down

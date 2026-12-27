@@ -1,12 +1,13 @@
-/* app/perf.inc: the six effects on the buttons (SEL + the first row and HOME), over the finished mix, so that they are
- * heard in every scene, on every layer, on the keys, running or stopped; and what each does to the picture.
- *   DIVE   everything under water: a resonant low-pass that wobbles  the picture ripples
- *   CRUSH  few samples, few levels, fewer and more by sixteenths     the picture in blocks
- *   GATE   chopped in sixteenths, on the beat                        blinds run down the picture
- *   RING   multiplied by a figure of the chord's root and fifth     the picture doubled
- *   WASH   all of it into the echo and the hall, breathing on the beatthe picture smeared
- *   RADIO  a small speaker, driven, its reception coming and going   lines and static
- * Off, not a sample is changed. (The picture's part: perf_pic, graphics.inc) */
+/* app/perf.inc: the six effects on SEL + OP1 .. OP6 (the first six black keys), over the finished mix, so that they
+ * are heard in every scene, on every layer, on the keys, running or stopped. The picture is left as it is, sharp: the
+ * screen's top bar names them (app.c draw_header).
+ *   DIVE   everything under water: a resonant low-pass that wobbles
+ *   CRUSH  few samples, few levels, fewer and more by sixteenths
+ *   GATE   chopped in sixteenths, on the beat
+ *   RING   multiplied by a figure of the chord's root and fifth
+ *   WASH   all of it into the echo and the hall, breathing on the beat
+ *   RADIO  a small speaker, driven, its reception coming and going
+ * Off, not a sample is changed. */
 enum { PF_DIVE, PF_CRUSH, PF_GATE, PF_RING, PF_WASH, PF_RADIO, PF_N };
 static int pf_on; /* bits */
 static struct {

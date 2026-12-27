@@ -49,8 +49,8 @@
       done: (e) => { if (e.press === "FX") { count++; note(count < 4 ? `FX: ${count} of 4` : "Now turn KNOB 1."); } return count >= 4 && (e.turn === E.KNOB1 || e.turn === E.KNOB2); } },
     { title: "Change the picture", text: "Turn SELECT. There are 36 worlds, all computed as you listen.",
       ring: () => [K("SELECT")], done: (e) => e.turn === E.SELECT },
-    { title: "Bend it", text: "Hold SEL (right-click keeps it down) and press FX: everything goes under water, and the screen says so. Press FX again to end it. ENV, LFO, EDIT, GLO and HOME do others.",
-      ring: () => [Bt("SEL"), Bt("FX")], done: (e) => e.press === "FX" },
+    { title: "Bend it", text: "Hold SEL (right-click keeps it down) and press the first black key: everything goes under water, and the screen says DIVE. The same again ends it. The next five do others.",
+      ring: () => [Bt("SEL"), keys[PANEL_BLACK_K[0]]], done: (e) => e.black },
   ];
 
   // ------------------------------------------------------------ the card

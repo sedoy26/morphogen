@@ -19,9 +19,8 @@
   page) sets both.
 - Scenes you have changed and saved keep their sound. The others become the new ones.
 - The keys are a piano's: every key a semitone. NOTES (the scene's scale) and CHORDS are still there, on SEL + ARP.
-- Six effects over everything, in every scene: hold SEL and press FX, ENV, LFO, EDIT, GLO or HOME for DIVE, CRUSH, GATE,
-  RING, WASH or RADIO. Tap or hold. The screen names them and each bends the picture.
-- SETUP is on GLO's second press.
+- Six effects over everything, in every scene: hold SEL and press OP1 to OP6, the first six black keys, for DIVE, CRUSH,
+  GATE, RING, WASH or RADIO. Tap or hold. The top of the screen names those that are on.
 - SELECT turns through the visual worlds. The layer it used to choose is now SEL + SELECT: hold SEL and turn.
   HOME + ALGORITHM does nothing of its own any more.
 

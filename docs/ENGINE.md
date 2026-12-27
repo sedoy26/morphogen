@@ -128,10 +128,10 @@ there, in MIXER, for anyone who wants them); instead:
 - **ARP**: on (lit), the held keys become the pulse's notes, shaped by tension (and running, at the tempo, with the
   transport stopped); they no longer pull the voices together. Let go, the pulse returns to the ensemble.
   SEL + ARP steps the keyboard's layouts: PIANO (every key a semitone, from F; the first), NOTES, CHORDS.
-- **Effects over the mix** (`app/perf.inc`): SEL + FX, ENV, LFO, EDIT, GLO, HOME: DIVE, CRUSH, GATE, RING, WASH, RADIO,
-  after everything else and before the limiter, so every scene has them. A tap latches, a hold lasts while held; the
-  header names them; `perf_pic` (graphics.inc) bends the picture's rows. `tests/perf_test.c` measures each in all 24
-  scenes, on the keys alone and over every world; `tests/host/perf.txt` checks the buttons.
+- **Effects over the mix** (`app/perf.inc`): SEL + the first six black keys (printed OP1 .. OP6): DIVE, CRUSH, GATE, RING,
+  WASH, RADIO, after everything else and before the limiter, so every scene has them. A tap latches, a hold lasts while
+  held. The picture is left as it is; the header, lit, names them (`draw_header`, app.c).
+  `tests/perf_test.c` measures each in all 24 scenes and on the keys alone; `tests/host/perf.txt` checks the keys.
 - **Sends** (FX: … ILLUSION 2, SENDS): PULSE ECHO, PULSE HALL, KEYS ECHO, KEYS HALL. The ensemble's DELAY and REVERB (EFFECTS) are
   the least of each: turned up, they are heard on the keys and the pulse too.
 
@@ -253,7 +253,7 @@ Every picture is computed, none stored: a formula or a small simulation, its sta
 - **FEEDBACK**: video feedback, each picture the last one zoomed, turned and fading, its colours drifting; the notes
   mark the rim by pitch class, a figure turns in the middle as loud as the music.
 
-Over any world, the screen effects: hold HOME and press a button of the first row (printed OP1 … OP6) to turn one
+Over any world, the screen effects: hold HOME and press a button of the first row (FX to GLO) to turn one
 on or off; several at once; saved with the session, like the world. FX: MIRROR (the left half mirrored); SEL:
 PIXELS (blocks of 4, 8 or 12 pixels, bigger as the music gets busy); ENV: POSTER (four levels a channel); LFO:
 DUOTONE (the brightness between two of the chord's colours); EDIT: STROBE (beats and hits flash the picture); GLO:

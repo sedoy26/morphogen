@@ -1,6 +1,6 @@
-/* tests/perf_test.c: the six effects over the mix (perf.inc: SEL + the first row and HOME). In every scene, and on the
+/* tests/perf_test.c: the six effects over the mix (perf.inc: SEL + OP1 .. OP6, black keys). In every scene, and on the
  * keys alone, each is plainly heard, never clips, comes and goes without a click, and leaves nothing behind it; off,
- * not a sample is changed; each moves the picture. It includes core.c itself. */
+ * not a sample is changed. It includes core.c itself. */
 #include "../app/core.c"
 #include <math.h>
 #include <stdio.h>
@@ -76,7 +76,6 @@ static float step_at(const float *x, int n0, int n1)
     for (int i = n0; i < n1; i++) m = fmaxf(m, fabsf(x[2 * i] - x[2 * i - 2]));
     return m;
 }
-static uint16_t pa[180][240], pb[180][240];
 int main(void)
 {
     char what[96];
@@ -124,24 +123,6 @@ const float own = fmaxf(step_at(b, 100 * 256 + 1500, 380 * 256 - 1), step_at(a, 
     check("all six at once: bounded, heard", p <= .98 && rms(b, 44100, 88200) > .003, p);
     morph_panic();
     check("PANIC: all off", !pf_on, pf_on);
-    /* the pictures: every world's, each effect over it */
-    for (int k = 0; k < PF_N; k++) {
-        double small = 1e9;
-        int w0 = 0;
-        for (int w = 0; w < WORLD_N; w++) {
-            if (w == 13 || w == 23) continue; /* (gone) */
-            for (int y = 0; y < 180; y++) memcpy(pa[y], morph_row(y + 20, w, 500, 60, 50, -1, 0), 480), memcpy(pb[y], pa[y], 480);
-            double d = 0, var = 0;
-            for (int y = 0; y < 180; y++) {
-                morph_post(y + 20, -1, k < 5 ? 1 << (11 + k) : 1 << 22, pb[y]);
-                for (int x = 0; x < 240; x++) d += pa[y][x] != pb[y][x], var += x && pa[y][x] != pa[y][x - 1];
-            }
-            d /= 43200, var /= 43200;
-            if (var > .2 && d < small) small = d, w0 = w;
-        }
-        snprintf(what, sizeof what, "%s: seen over every world (the dots changed; least in %d)", NAME[k], w0);
-        check(what, small > .12, small);
-    }
     printf(fails ? "perf: %d FAILED\n" : "perf: all ok\n", fails);
     return fails != 0;
 }

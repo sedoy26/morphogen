@@ -55,7 +55,7 @@ The [browser version](../emu/) walks you through these steps on the instrument i
 4. **Turn KNOB 1** on the first screen. On most scenes it is COHERENCE: high, the voices lock into one chord; low, they wander.
 5. **Press FX four times** to reach WAVES and turn KNOB 1 for a texture: surf, solar wind, a pulsar. KNOB 2 is how loud.
 6. **Turn SELECT** for another picture.
-7. **Hold SEL and tap FX.** Everything goes under water, and the screen says DIVE. The same again ends it.
+7. **Hold SEL and tap OP1,** the first black key. Everything goes under water, and the screen says DIVE. The same again ends it.
 8. **Press SAVE** if you like where you ended up. SAVE is lit whenever there is something to keep.
 
 ---
@@ -79,8 +79,8 @@ Turn a knob slowly for single steps. Spin it and the steps grow, so one quick sp
 | EDIT | TIMBRE (SOUND on layers A to C), then VISUALS. |
 | ENV | BREATH (ENVELOPE on layers A to C), then KEYS, then SOUNDS. |
 | LFO | TONE, LFO 1, LFO 2. On layers A to C: LFO, LFO 2. |
-| GLO | HARMONY, then SETUP. |
-| SEL + FX, ENV, LFO, EDIT, GLO or HOME | An effect over everything: see Effects you play, in part 4. |
+| GLO | HARMONY. SEL + GLO: SETUP. |
+| SEL + OP1 to OP6 (the first six black keys) | An effect over everything: see Effects you play, in part 4. |
 | SEL | VOICES (MIXER on layers A to C). Hold it for the second functions. |
 | REC | Holds what is playing for 4 bars, so you can play over it. SEL + REC: only the current layer. |
 | ARP | Your held keys become the pulse's notes. |
@@ -105,18 +105,18 @@ The KEYS page sets how your notes start and end with layer D selected, from 1 ms
 
 **SOUNDS** (ENV, third page) picks who plays what. KEYS SOUND is the sound of your keys with layer D selected, LEAD SOUND that of the pulse and the phrases: any of the sixteen timbres, or AS VOICES, the same as the ensemble. PULSE LEVEL and PHRASES set how much of the lead you hear.
 
-**Effects you play.** Hold SEL and press one of these. They work on everything you hear, in every scene, on your keys too.
+**Effects you play.** Hold SEL and press one of the first six black keys, printed OP1 to OP6. They work on everything you hear, in every scene, on your keys too.
 
-| SEL + | Effect | What you hear | What you see |
-| --- | --- | --- | --- |
-| FX (OP1) | DIVE | Under water, wobbling | The picture ripples |
-| ENV (OP3) | CRUSH | Broken into coarse steps | Big blocks |
-| LFO (OP4) | GATE | Chopped in sixteenths, on the beat | Blinds run down |
-| EDIT (OP5) | RING | A robot's voice, in the chord | The picture doubled |
-| GLO (OP6) | WASH | All echo and hall, breathing with the beat | Smeared |
-| HOME | RADIO | A small, driven speaker, its reception coming and going | Lines and slipping bands |
+| SEL + | Effect | What you hear |
+| --- | --- | --- |
+| OP1 | DIVE | Under water, wobbling |
+| OP2 | CRUSH | Broken into coarse steps |
+| OP3 | GATE | Chopped in sixteenths, on the beat |
+| OP4 | RING | A robot's voice, in the chord |
+| OP5 | WASH | All echo and hall, breathing with the beat |
+| OP6 | RADIO | A small, driven speaker, its reception coming and going |
 
-A tap turns one on, another tap turns it off. Hold the button longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it. SEL + PLAY ends them all. They are not saved.
+A tap turns one on, another tap turns it off. Hold the key longer and it lasts as long as you hold it; you can let go of SEL. Use several at once if you like. While any is on, the top of the screen is lit and names it. SEL + PLAY ends them all. They are not saved.
 
 **The black keys, in NOTES and CHORDS,** act while you hold them. Many of them need layers A to C playing. From left to right: RATCHET, HALF-RATE, DOUBLE, REVERSE, FREEZE, MUTATE, MIRROR, GATE, DRIFT, DUB (the echoes pile up into the hall) and VOID (the parts drop out).
 
@@ -318,7 +318,7 @@ SAVE keeps all 24 scenes as you have changed them, the picture and its effects, 
 
 The FM-1 takes MIDI over USB and its MIDI input. Over USB, a computer can also record it as an audio input.
 
-**Clock.** On SETUP (GLO, twice), SYNC is AUTO: an outside Start and clock take over, from an MPC or a DAW. INTERNAL ignores them.
+**Clock.** On SETUP (SEL + GLO), SYNC is AUTO: an outside Start and clock take over, from an MPC or a DAW. INTERNAL ignores them.
 
 **Notes.** The channel is on SETUP; it is 16 until you change it. Notes play like the keys.
 

@@ -49,7 +49,9 @@ tap GLO
 wait 60
 expect page 2
 shot page-harmony.png
+press SEL
 tap GLO
+release SEL
 wait 60
 expect page 3
 shot page-setup.png

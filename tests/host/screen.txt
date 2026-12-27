@@ -1,4 +1,4 @@
-# HOME + the first row's buttons (printed OP1 .. OP6): the screen effects on and off, kept through a reboot; the
+# HOME + the first row's buttons (FX .. GLO): the screen effects on and off, kept through a reboot; the
 # buttons alone still open their pages; old sessions start with none on. (page 9: HOME, this scene's CONVERGE)
 wait 600
 expect screen 0
